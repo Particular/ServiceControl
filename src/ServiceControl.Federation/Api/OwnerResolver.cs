@@ -12,10 +12,10 @@ using Members;
 using Microsoft.AspNetCore.Http;
 using Routing;
 
-/// <summary>
-/// Finds the members that hold records addressed by id. Commands must only reach the owner, because
-/// members do not tolerate unknown ids (for example <c>ArchiveMessageHandler</c> dereferences the
-/// failed message without a null check).
+/// Finds the members that hold records addressed by id. A command for a record must reach only its
+/// owners, because members do not tolerate ids they do not hold (for example <c>ArchiveMessageHandler</c>
+/// dereferences the failed message without a null check). An id that no member holds reaches the lead
+/// member alone, as it would reach a single instance.
 /// </summary>
 public sealed class OwnerResolver(MemberRegistry registry, MemberGateway gateway, OwnerCache cache, FederationSettings settings)
 {

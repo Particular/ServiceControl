@@ -23,7 +23,8 @@ public sealed record MemberRequest(
     string? Authorization,
     byte[]? Body = null,
     string? ContentType = null,
-    string? Accept = null);
+    string? Accept = null,
+    TimeSpan? Timeout = null);
 
 /// <summary>
 /// A buffered member response. Bodies of aggregated calls are small JSON documents, so they are read in

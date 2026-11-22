@@ -43,7 +43,7 @@ public sealed class MemberGateway(IHttpClientFactory httpClientFactory, Federati
         }
 
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        timeout.CancelAfter(settings.MemberTimeout);
+        timeout.CancelAfter(request.Timeout ?? settings.MemberTimeout);
 
         try
         {
@@ -55,7 +55,8 @@ public sealed class MemberGateway(IHttpClientFactory httpClientFactory, Federati
 
             var status = (int)response.StatusCode;
             FailureReason? failure = status == 504 ? FailureReason.Timeout : null;
-            if (status is >= 500 and not 504)
+            // 501 is the member's answer that it does not support the operation, not a failure
+            if (status is >= 500 and not 504 and not 501)
             {
                 failure = FailureReason.Error;
             }
@@ -81,7 +82,7 @@ public sealed class MemberGateway(IHttpClientFactory httpClientFactory, Federati
             }
 
             // Intentional: the per-member timeout fired
-            logger.LogWarning("Member {Member} timed out after {Timeout} for {Method} {Path}", member.Key, settings.MemberTimeout, request.Method, request.PathAndQuery);
+            logger.LogWarning("Member {Member} timed out after {Timeout} for {Method} {Path}", member.Key, request.Timeout ?? settings.MemberTimeout, request.Method, request.PathAndQuery);
             return MemberResponse.Failed(member, FailureReason.Timeout);
         }
     }

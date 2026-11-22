@@ -79,7 +79,7 @@ public sealed class Federator(
             return true;
         }
 
-        var clientError = responses.FirstOrDefault(r => r.Failure == null && r.Status is >= 400 and < 500 and not 404);
+        var clientError = responses.FirstOrDefault(r => r.Failure == null && r.Status is (>= 400 and < 500 and not 404) or 501);
         if (clientError != null)
         {
             await ProxyResponse.Relay(context, clientError, context.RequestAborted);
@@ -147,9 +147,9 @@ public sealed class Federator(
     /// <summary>
     /// B: the command goes to every member (or the given ones); see <see cref="CommandOutcome"/>.
     /// </summary>
-    public async Task Broadcast(HttpContext context, Surface surface, IReadOnlyList<Member>? targets = null)
+    public async Task Broadcast(HttpContext context, Surface surface, IReadOnlyList<Member>? targets = null, TimeSpan? timeout = null)
     {
-        var request = await ProxyRequest.Repeat(context, Prefix(surface), context.RequestAborted);
+        var request = await ProxyRequest.Repeat(context, Prefix(surface), context.RequestAborted) with { Timeout = timeout };
         var responses = await gateway.SendAll(targets ?? Members(surface), surface, request, context.RequestAborted);
         await RelayOutcome(context, surface, responses);
     }
@@ -348,20 +348,21 @@ public sealed class Federator(
     }
 
     /// <summary>
-    /// R: the command goes only to the members holding the record.
+    /// R: the command goes only to the members holding the record. When no member holds it, the lead
+    /// member answers, so an unknown id gets the answer a single instance gives, such as a validation error.
     /// </summary>
     public async Task RouteToOwners(HttpContext context, Surface surface, OwnedRecord kind, string id)
     {
         var request = await ProxyRequest.Repeat(context, Prefix(surface), context.RequestAborted);
         var resolution = await resolver.Resolve(context, kind, [id], context.RequestAborted);
+        IEnumerable<Member> targets = resolution.Owners.Keys;
         if (resolution.Owners.Count == 0)
         {
-            logger.LogWarning("No member holds {Kind} {Id}; {Method} {Path} was not forwarded", kind, id, context.Request.Method, context.Request.Path);
-            await ProxyResponse.Problem(context, StatusCodes.Status404NotFound, $"No member holds {kind} '{id}'.", cancellationToken: context.RequestAborted);
-            return;
+            logger.LogInformation("No member holds {Kind} {Id}; the lead member answers {Method} {Path}", kind, id, context.Request.Method, context.Request.Path);
+            targets = Members(surface).Take(1);
         }
 
-        var responses = await gateway.SendAll(resolution.Owners.Keys, surface, request, context.RequestAborted);
+        var responses = await gateway.SendAll(targets, surface, request, context.RequestAborted);
         await RelayOutcome(context, surface, responses);
     }
 

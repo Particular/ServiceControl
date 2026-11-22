@@ -99,6 +99,24 @@ class FederationEndToEndTests
     }
 
     [Test]
+    public async Task An_id_no_member_holds_is_answered_by_the_lead_member()
+    {
+        memberA.Respond("GET", "/api/redirects", ctx => Results.Json(Array.Empty<object>()));
+        memberB.Respond("GET", "/api/redirects", ctx => Results.Json(Array.Empty<object>()));
+        memberA.Respond("PUT", "/api/redirects/{id}", _ => Results.BadRequest());
+        memberB.Respond("PUT", "/api/redirects/{id}", _ => Results.BadRequest());
+
+        var response = await client.PutAsync("api/redirects/unknown", Json("{\"tophysicaladdress\":\"\"}"));
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest), "the lead member's own answer");
+            Assert.That(memberA.Requests, Has.Some.StartsWith("PUT"));
+            Assert.That(memberB.Requests, Has.None.StartsWith("PUT"));
+        }
+    }
+
+    [Test]
     public async Task Root_document_points_at_the_proxy_and_separates_display_and_gating_versions()
     {
         memberA.Version = "6.12.0";

@@ -532,7 +532,7 @@ static class PrimaryHandlers
             .OfType<JsonNode>()
             .Select(op => op.DeepClone())]);
 
-        await ProxyResponse.WriteJson(context, result, f.Meta(Primary, responses), context.RequestAborted);
+        await ProxyResponse.WriteJson(context, result, f.Meta(Primary, responses, totalCount: responses.Max(r => r.TotalCount)), context.RequestAborted);
     }
 
     /// <summary>

@@ -112,7 +112,8 @@ public static class PrimaryRoutes
         Get("notifications/email", S.Lead, (f, c) => f.Lead(c, Surface.Primary)),
         Post("notifications/email", S.Broadcast, Broadcast),
         Post("notifications/email/toggle", S.Broadcast, Broadcast),
-        Post("notifications/email/test", S.Broadcast, Broadcast),
+        // Waits for the members' SMTP servers, which may take longer than an aggregated read
+        Post("notifications/email/test", S.Broadcast, (f, c) => f.Broadcast(c, Surface.Primary, timeout: f.Settings.TransferTimeout)),
 
         // Retention maintenance
         Post("maintenance/retention/purge", S.Broadcast, Broadcast),

@@ -35,12 +35,20 @@ public sealed class OwnerCache
             owners.Clear();
         }
 
-        owners.AddOrUpdate((kind, id), _ => [memberKey], (_, existing) => existing.Contains(memberKey) ? existing : existing.Add(memberKey));
+        owners.AddOrUpdate((kind, Key(kind, id)), _ => [memberKey], (_, existing) => existing.Contains(memberKey) ? existing : existing.Add(memberKey));
     }
 
-    public IReadOnlySet<string>? Find(OwnedRecord kind, string id) => owners.TryGetValue((kind, id), out var members) ? members : null;
+    public IReadOnlySet<string>? Find(OwnedRecord kind, string id) => owners.TryGetValue((kind, Key(kind, id)), out var members) ? members : null;
 
-    public void Forget(OwnedRecord kind, string id) => owners.TryRemove((kind, id), out _);
+    public void Forget(OwnedRecord kind, string id) => owners.TryRemove((kind, Key(kind, id)), out _);
+
+    /// <summary>
+    /// Custom checks are listed by document id, such as <c>CustomChecks/{guid}</c> on RavenDB, but deleted by the bare guid.
+    /// </summary>
+    static string Key(OwnedRecord kind, string id) =>
+        kind == OwnedRecord.CustomCheck && id.StartsWith(CustomCheckDocumentPrefix, StringComparison.OrdinalIgnoreCase) ? id[CustomCheckDocumentPrefix.Length..] : id;
+
+    const string CustomCheckDocumentPrefix = "CustomChecks/";
 
     readonly ConcurrentDictionary<(OwnedRecord Kind, string Id), ImmutableHashSet<string>> owners = new(new KeyComparer());
 

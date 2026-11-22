@@ -150,7 +150,7 @@
         /// </summary>
         public MemberSettings[] FederatedInstances { get; set; }
 
-        public FederationSettings CreateFederationSettings() => new() { Members = [.. FederatedInstances] };
+        public FederationSettings CreateFederationSettings() => new() { DisplayName = InstanceName, Members = [.. FederatedInstances] };
 
         //HINT: acceptance tests only
         public Func<MessageContext, bool> MessageFilter { get; set; }
