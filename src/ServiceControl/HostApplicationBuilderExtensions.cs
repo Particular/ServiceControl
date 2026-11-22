@@ -95,9 +95,7 @@
 
             services.AddHttpContextAccessor();
 
-            services.AddHttpForwarding();
             services.AddHttpClient();
-            services.AddRemoteInstancesHttpClients(settings);
 
             // Core registers the message dispatcher to be resolved from the transport seam. The dispatcher
             // is only available though after the NServiceBus hosted service has started. Any hosted service

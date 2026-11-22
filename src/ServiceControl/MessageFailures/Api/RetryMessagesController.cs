@@ -3,7 +3,6 @@
     using System;
     using System.Collections.Generic;
     using System.Linq;
-    using System.Net.Http;
     using System.Threading;
     using System.Threading.Tasks;
     using Infrastructure.Auth;
@@ -11,54 +10,28 @@
     using InternalMessages;
     using Microsoft.AspNetCore.Authorization;
     using Microsoft.AspNetCore.Http;
-    using Microsoft.AspNetCore.Http.Extensions;
     using Microsoft.AspNetCore.Mvc;
-    using Microsoft.Extensions.Logging;
     using NServiceBus;
     using Recoverability;
-    using ServiceBus.Management.Infrastructure.Settings;
-    using Yarp.ReverseProxy.Forwarder;
 
     [ApiController]
     [Route("api")]
     public class RetryMessagesController(
-        Settings settings,
-        HttpMessageInvoker httpMessageInvoker,
-        IHttpForwarder forwarder,
         IMessageSession messageSession,
-        ILogger<RetryMessagesController> logger,
         ICurrentUserAccessor userAccessor,
         IMessageActionAuditLog auditLog) : ControllerBase
     {
         [Authorize(Policy = Permissions.ErrorMessagesRetry)]
         [Route("errors/{failedMessageId:required:minlength(1)}/retry")]
         [HttpPost]
-        public async Task<IActionResult> RetryMessageBy([FromQuery(Name = "instance_id")] string instanceId, string failedMessageId, CancellationToken cancellationToken = default)
+        public async Task<IActionResult> RetryMessageBy(string failedMessageId, CancellationToken cancellationToken = default)
         {
-            if (string.IsNullOrWhiteSpace(instanceId) || instanceId == settings.InstanceId)
-            {
-                var user = userAccessor.Resolve(User);
-                var operationId = this.AuditOperationId();
-                await auditLog.AuditedOperation(user, MessageActionKind.Retry, Permissions.ErrorMessagesRetry, MessageActionScope.Single,
-                    resource: failedMessageId, count: 1, operationId: operationId,
-                    ct => messageSession.Send<RetryMessage>(m => m.FailedMessageId = failedMessageId, AuditHeaders.LocalSendOptions(user, operationId), ct), cancellationToken);
-                return Accepted();
-            }
-
-            var remote = settings.RemoteInstances.SingleOrDefault(r => r.InstanceId == instanceId);
-
-            if (remote == null)
-            {
-                return BadRequest();
-            }
-
-            var forwarderError = await forwarder.SendAsync(HttpContext, remote.BaseAddress, httpMessageInvoker);
-            if (forwarderError != ForwarderError.None && HttpContext.GetForwarderErrorFeature()?.Exception is { } exception)
-            {
-                logger.LogWarning(exception, "Failed to forward the request to remote instance at {RemoteInstanceUrl}", remote.BaseAddress + HttpContext.Request.GetEncodedPathAndQuery());
-            }
-
-            return Empty;
+            var user = userAccessor.Resolve(User);
+            var operationId = this.AuditOperationId();
+            await auditLog.AuditedOperation(user, MessageActionKind.Retry, Permissions.ErrorMessagesRetry, MessageActionScope.Single,
+                resource: failedMessageId, count: 1, operationId: operationId,
+                ct => messageSession.Send<RetryMessage>(m => m.FailedMessageId = failedMessageId, AuditHeaders.LocalSendOptions(user, operationId), ct), cancellationToken);
+            return Accepted();
         }
 
         [Authorize(Policy = Permissions.ErrorMessagesRetry)]

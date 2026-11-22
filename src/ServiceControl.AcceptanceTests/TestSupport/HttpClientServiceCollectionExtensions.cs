@@ -8,16 +8,15 @@ using ServiceBus.Management.Infrastructure.Settings;
 
 static class HttpClientServiceCollectionExtensions
 {
+    /// <summary>
+    /// Registers a handler factory per remote instance, keyed by its instance id, that reaches this instance's
+    /// test server. A test that hosts the remote instance registers its own factory under the same key.
+    /// </summary>
     public static void AddHttpClientDefaultsOverrides(this IServiceCollection services, Settings settings)
     {
-        services.AddKeyedSingleton<Func<HttpMessageHandler>>("Forwarding", (provider, _) => () => provider.GetRequiredService<TestServer>().CreateHandler());
-        services.AddSingleton(p => new HttpMessageInvoker(p.GetRequiredKeyedService<Func<HttpMessageHandler>>("Forwarding")()));
-
         foreach (var remoteInstance in settings.RemoteInstances)
         {
             services.AddKeyedSingleton<Func<HttpMessageHandler>>(remoteInstance.InstanceId, (provider, _) => () => provider.GetRequiredService<TestServer>().CreateHandler());
-            var remoteInstanceHttpClientBuilder = services.AddHttpClient(remoteInstance.InstanceId);
-            remoteInstanceHttpClientBuilder.ConfigurePrimaryHttpMessageHandler(p => p.GetRequiredKeyedService<Func<HttpMessageHandler>>(remoteInstance.InstanceId)());
         }
     }
 }

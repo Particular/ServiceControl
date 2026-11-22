@@ -4,11 +4,12 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
-using System.Net.Http;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Threading;
 using System.Threading.Tasks;
 using Configuration;
+using Federation.Members;
 using Microsoft.Extensions.Logging;
 using Monitoring.HeartbeatMonitoring;
 using Particular.LicensingComponent.Contracts;
@@ -18,7 +19,7 @@ using ServiceControl.Api;
 using ServiceControl.Api.Contracts;
 using ServiceControl.Persistence;
 
-class ConfigurationApi(ActiveLicense license, Settings settings, IHttpClientFactory httpClientFactory, MassTransitConnectorHeartbeatStatus connectorHeartbeatStatus, IEnumerable<IStorageIdentityProvider> storageIdentityProviders, ILogger<ConfigurationApi> logger) : IConfigurationApi
+class ConfigurationApi(ActiveLicense license, Settings settings, IAuditInstances auditInstances, MassTransitConnectorHeartbeatStatus connectorHeartbeatStatus, IEnumerable<IStorageIdentityProvider> storageIdentityProviders, ILogger<ConfigurationApi> logger) : IConfigurationApi
 {
     public Task<RootUrls> GetUrls(string baseUrl, CancellationToken cancellationToken = default)
     {
@@ -100,124 +101,107 @@ class ConfigurationApi(ActiveLicense license, Settings settings, IHttpClientFact
 
     public async Task<RemoteConfiguration[]> GetRemoteConfigs(CancellationToken cancellationToken = default)
     {
-        var remotes = settings.RemoteInstances;
-        var tasks = remotes
-            .Select(async remote =>
-            {
-                string status = "online";
-                var version = "Unknown";
-                HttpClient httpClient = httpClientFactory.CreateClient(remote.InstanceId);
-                JsonNode config = null;
+        var responses = await auditInstances.Get("configuration", cancellationToken);
 
+        return [.. responses.Select(response =>
+        {
+            var status = response.Failure == FailureReason.Unavailable ? "unavailable" : "error";
+            var version = response.Status == 0 ? "Unknown" : response.Header("X-Particular-Version") ?? "Missing";
+            JsonNode config = null;
+
+            if (response.IsSuccess)
+            {
                 try
                 {
-                    using var response = await httpClient.GetAsync("/api/configuration", cancellationToken);
-
-                    if (response.Headers.TryGetValues("X-Particular-Version", out var values))
-                    {
-                        version = values.FirstOrDefault() ?? "Missing";
-                    }
-
-                    await using Stream stream = await response.Content.ReadAsStreamAsync(cancellationToken);
-                    config = await JsonNode.ParseAsync(stream, cancellationToken: cancellationToken);
+                    config = JsonNode.Parse(response.Body);
+                    status = "online";
                 }
-                catch (HttpRequestException ex)
-                {
-                    status = ex.StatusCode >= System.Net.HttpStatusCode.InternalServerError ? "error" : "unavailable";
-                }
-                catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-                {
-                    throw;
-                }
-                catch (Exception)
+                catch (JsonException)
                 {
                     status = "error";
                 }
+            }
 
-                return new RemoteConfiguration
-                {
-                    ApiUri = remote.BaseAddress,
-                    Version = version,
-                    Status = status,
-                    Configuration = config
-                };
-            });
-
-        var results = await Task.WhenAll(tasks);
-
-        return results;
+            return new RemoteConfiguration
+            {
+                ApiUri = ApiUri(response),
+                Version = version,
+                Status = status,
+                Configuration = config
+            };
+        })];
     }
 
     public async Task<RemoteEnvironment[]> GetRemoteEnvironments(CancellationToken cancellationToken = default)
     {
         var localMachineNameHash = MachineIdentity.Hash;
         var localStorageIdentity = await LocalStorageIdentity(cancellationToken);
+        var responses = await auditInstances.Get("environment", cancellationToken);
 
-        var tasks = settings.RemoteInstances
-            .Select(async remote =>
+        return [.. responses.Select(response =>
+        {
+            var apiUri = ApiUri(response);
+            Dictionary<string, string> environmentData = null;
+
+            // An unreachable remote and one predating the endpoint both leave the data null,
+            // and the report omits their keys rather than guessing.
+            if (response.IsSuccess)
             {
-                Dictionary<string, string> environmentData = null;
-                HttpClient httpClient = httpClientFactory.CreateClient(remote.InstanceId);
-
                 try
                 {
-                    using var response = await httpClient.GetAsync("/api/environment", cancellationToken);
+                    var body = JsonNode.Parse(response.Body);
 
-                    // An unreachable remote and one predating the endpoint both leave the data null,
-                    // and the report omits their keys rather than guessing.
-                    if (response.IsSuccessStatusCode)
+                    if (body?.AsObject().TryGetPropertyValue("environment_data", out var data) == true && data is JsonObject dataObject)
                     {
-                        await using Stream stream = await response.Content.ReadAsStreamAsync(cancellationToken);
-                        var body = await JsonNode.ParseAsync(stream, cancellationToken: cancellationToken);
+                        Dictionary<string, string> collected = [];
 
-                        if (body?.AsObject().TryGetPropertyValue("environment_data", out var data) == true && data is JsonObject dataObject)
+                        foreach (var pair in dataObject)
                         {
-                            Dictionary<string, string> collected = [];
-
-                            foreach (var pair in dataObject)
+                            if (pair.Value is not null)
                             {
-                                if (pair.Value is not null)
-                                {
-                                    collected[pair.Key] = pair.Value.GetValue<string>();
-                                }
+                                collected[pair.Key] = pair.Value.GetValue<string>();
                             }
-
-                            var remoteStorageIdentity = ReadStorageIdentity(body);
-
-                            collected["SameMachine"] = AuditSharingClassifier.SameMachine(localMachineNameHash, ReadString(body, "machine_name_hash"));
-                            collected["DatabaseSharing"] = AuditSharingClassifier.DatabaseSharing(localStorageIdentity, remoteStorageIdentity);
-
-                            if (remoteStorageIdentity is not null)
-                            {
-                                collected[AuditEnvironmentMetadata.DatabaseKey] = AuditSharingClassifier.StoreKey(remoteStorageIdentity);
-                            }
-
-                            environmentData = collected;
                         }
-                    }
-                    else if (response.StatusCode != System.Net.HttpStatusCode.NotFound)
-                    {
-                        logger.LogWarning("Audit instance {RemoteApiUri} answered {StatusCode} for its environment data, so the usage report leaves it out", remote.BaseAddress, (int)response.StatusCode);
-                    }
-                }
-                catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-                {
-                    throw;
-                }
-                catch (Exception e)
-                {
-                    logger.LogWarning(e, "Could not read the environment data of audit instance {RemoteApiUri}, so the usage report leaves it out", remote.BaseAddress);
-                }
 
-                return new RemoteEnvironment
-                {
-                    ApiUri = remote.BaseAddress,
-                    EnvironmentData = environmentData
-                };
-            });
+                        var remoteStorageIdentity = ReadStorageIdentity(body);
 
-        return await Task.WhenAll(tasks);
+                        collected["SameMachine"] = AuditSharingClassifier.SameMachine(localMachineNameHash, ReadString(body, "machine_name_hash"));
+                        collected["DatabaseSharing"] = AuditSharingClassifier.DatabaseSharing(localStorageIdentity, remoteStorageIdentity);
+
+                        if (remoteStorageIdentity is not null)
+                        {
+                            collected[AuditEnvironmentMetadata.DatabaseKey] = AuditSharingClassifier.StoreKey(remoteStorageIdentity);
+                        }
+
+                        environmentData = collected;
+                    }
+                }
+                catch (Exception e) when (e is JsonException or InvalidOperationException or FormatException)
+                {
+                    logger.LogWarning(e, "Could not read the environment data of audit instance {RemoteApiUri}, so the usage report leaves it out", apiUri);
+                }
+            }
+            else if (response.Status == 0)
+            {
+                logger.LogWarning("Could not read the environment data of audit instance {RemoteApiUri}, so the usage report leaves it out", apiUri);
+            }
+            else if (!response.IsNotFound)
+            {
+                logger.LogWarning("Audit instance {RemoteApiUri} answered {StatusCode} for its environment data, so the usage report leaves it out", apiUri, response.Status);
+            }
+
+            return new RemoteEnvironment
+            {
+                ApiUri = apiUri,
+                EnvironmentData = environmentData
+            };
+        })];
     }
+
+    /// <summary>
+    /// The audit instance address without <c>api/</c>, as RemoteInstances lists it.
+    /// </summary>
+    static string ApiUri(MemberResponse response) => new Uri(response.Member.BaseUri(Surface.Audit)!, "..").ToString();
 
     async Task<HashedStorageIdentity> LocalStorageIdentity(CancellationToken cancellationToken)
     {

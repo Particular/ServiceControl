@@ -40,13 +40,13 @@ public class GetMessages2Controller(
                 result = await allMessagesApi.Execute(
                     new ScatterGatherApiMessageViewWithSystemMessagesContext(pagingInfo,
                         sortInfo, false, new DateTimeRange(from, to)),
-                    Request.GetEncodedPathAndQuery(), cancellationToken);
+                    cancellationToken);
             }
             else
             {
                 result = await searchApi.Execute(
                     new SearchApiContext(pagingInfo, sortInfo, q, new DateTimeRange(from, to)),
-                    Request.GetEncodedPathAndQuery(), cancellationToken);
+                    cancellationToken);
             }
         }
         else
@@ -56,18 +56,17 @@ public class GetMessages2Controller(
                 result = await allMessagesEndpointApi.Execute(
                     new AllMessagesForEndpointContext(pagingInfo, sortInfo, false,
                         endpointName, new DateTimeRange(from, to)),
-                    Request.GetEncodedPathAndQuery(), cancellationToken);
+                    cancellationToken);
             }
             else
             {
                 result = await searchEndpointApi.Execute(new SearchEndpointContext(pagingInfo, sortInfo, q, endpointName, new DateTimeRange(from, to)),
-                    Request.GetEncodedPathAndQuery(), cancellationToken);
+                    cancellationToken);
             }
         }
 
         Response.WithTotalCount(result.QueryStats.TotalCount);
         Response.WithEtag(result.QueryStats.Version);
-        Response.WithIncompleteResults(result.IncompleteInstances);
 
         return result.Results;
     }

@@ -133,6 +133,60 @@ static class PrimaryHandlers
     }
 
     /// <summary>
+    /// The lead member's connection details, with every audit member's details added to its <c>settings</c>.
+    /// A key two audit instances share gets a numeric suffix on the second, and an audit instance that does
+    /// not answer is named in <c>errors</c>.
+    /// </summary>
+    public static async Task Connection(Federator f, HttpContext context)
+    {
+        var auditsTask = f.FanOut(context, AuditOnly, "connection");
+        var lead = await f.Gateway.Send(f.Members(Primary)[0], Primary, ProxyRequest.Get(context, "connection"), context.RequestAborted);
+        var audits = await auditsTask;
+        if (!lead.IsSuccess || lead.Json() is not JsonObject leadBody)
+        {
+            await f.RelayOutcome(context, Primary, [lead]);
+            return;
+        }
+
+        var result = leadBody.DeepClone().AsObject();
+        if (result["settings"] is not JsonObject settings)
+        {
+            settings = [];
+            result["settings"] = settings;
+        }
+
+        if (result["errors"] is not JsonArray errors)
+        {
+            errors = [];
+            result["errors"] = errors;
+        }
+
+        foreach (var audit in audits)
+        {
+            if (audit.IsSuccess && audit.Json() is JsonObject details)
+            {
+                foreach (var (key, value) in details)
+                {
+                    var name = key;
+                    for (var suffix = 1; settings.ContainsKey(name); suffix++)
+                    {
+                        name = $"{key}{suffix}";
+                    }
+
+                    settings[name] = value?.DeepClone();
+                }
+            }
+            else
+            {
+                var connectionUri = new Uri(audit.Member.BaseUri(Surface.Audit)!, "../connection");
+                errors.Add($"Unable to get connection details from ServiceControl Audit instance at {connectionUri}.");
+            }
+        }
+
+        await ProxyResponse.WriteJson(context, result, f.Meta(Primary, [lead]), context.RequestAborted);
+    }
+
+    /// <summary>
     /// The audit members, the audit instances of the other member primaries, and every non-lead member
     /// primary as a remote error instance, which ServicePulse already shows in platform health.
     /// </summary>

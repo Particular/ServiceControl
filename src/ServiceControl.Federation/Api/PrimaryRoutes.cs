@@ -20,7 +20,7 @@ public static class PrimaryRoutes
         Get("instance-info", S.Synthesised, PrimaryHandlers.Configuration) with { Anonymous = true },
         Get("configuration/remotes", S.Union, PrimaryHandlers.Remotes) with { Anonymous = true },
         Get("authentication/configuration", S.Lead, (f, c) => f.Lead(c, Surface.Primary)) with { Anonymous = true },
-        Get("connection", S.Lead, (f, c) => f.Lead(c, Surface.Primary)),
+        Get("connection", S.Synthesised, PrimaryHandlers.Connection),
         Get("my/routes", S.Synthesised, PrimaryHandlers.MyRoutes),
 
         // License

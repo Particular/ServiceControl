@@ -25,9 +25,9 @@ namespace ServiceControl.CompositeViews.Messages
         {
             QueryResult<IList<MessagesView>> result = await byConversationApi.Execute(
                 new MessagesByConversationContext(pagingInfo, sortInfo, includeSystemMessages, conversationId),
-                Request.GetEncodedPathAndQuery(), cancellationToken);
+                cancellationToken);
 
-            Response.WithScatterGatherResult(result, pagingInfo);
+            Response.WithQueryStatsAndPagingInfo(result.QueryStats, pagingInfo);
             return result.Results;
         }
     }

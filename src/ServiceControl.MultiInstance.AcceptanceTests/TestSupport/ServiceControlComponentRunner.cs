@@ -90,11 +90,6 @@ namespace ServiceControl.MultiInstance.AcceptanceTests.TestSupport
                 },
                 primaryHostBuilder =>
                 {
-                    // The http message invoker is a singleton and can invoke any arbitrary destination. Hard wiring things to the audit instance
-                    // is not ideal. Once we are introducing more instances than just the audit and the primary this code would have to change.
-                    // For example one way to deal with this is to have a custom invoker that figures out the right target based on the base address
-                    // in the request URI.
-                    primaryHostBuilder.Services.AddKeyedSingleton("Forwarding", () => auditInstanceComponentRunner.InstanceTestServer.CreateHandler());
                     foreach (var remoteInstance in ((PrimaryInstanceSettings)SettingsPerInstance[PrimaryInstanceSettings.DEFAULT_INSTANCE_NAME]).RemoteInstances)
                     {
                         if (TestServerPerRemoteInstance.TryGetValue(remoteInstance.InstanceId, out var testServer))

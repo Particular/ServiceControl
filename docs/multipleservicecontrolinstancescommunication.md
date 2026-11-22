@@ -28,16 +28,19 @@ The first primary instance is the lead member. It answers requests that cannot b
 
 Message lists, search, conversations and `messages2` reach the primary instances, for their failed messages, and the audit instances. Saga history and audit counts reach only the audit instances. Each instance answers from its own store; the federation de-duplicates and orders the rows.
 
-The federation also sets `instance_id` on every row and on its `body_url` to `{memberKey}~{memberInstanceId}`. An empty `memberInstanceId` means the member's own store, which is the case for every audit instance row.
+The federation also sets `instance_id` on every row and on its `body_url` to `{memberKey}~{memberInstanceId}`. An empty `memberInstanceId` means the member's own store. Instances answer from their own store, so it is empty unless the member is an older primary instance that still aggregates its audit instances.
 
 ### Routed requests
 
 A request that names an `instance_id`, such as a message body or a retry, goes to the member the key identifies. A command for a record, such as archiving a failed message, goes to the members that hold it. When no member holds it, the lead member answers.
 
-## Remaining direct interactions
+### Connection details
 
-These parts of the primary instance still call the audit instances in `RemoteInstances` directly:
+`/api/connection` combines the lead member's connection details with each audit instance's details, and names an audit instance that does not answer in `errors`.
 
- * the licensing component's audit throughput collection, through `GetAuditCountsForEndpointApi` and `ConfigurationApi`
- * the `CheckRemotes` custom check, which reports audit instances that cannot be reached
- * `RemotePlatformConnectionDetailsProvider`, which adds the audit instances' connection details to `/api/instance/connection`
+## Work outside API requests
+
+Parts of the primary instance that need the audit instances outside an API request use the federation's member list rather than `RemoteInstances`:
+
+ * the licensing component's audit throughput collection, which sends its requests through `IAuditInstances` and the federation's HTTP client
+ * the `CheckRemotes` custom check, which reports the federated instances that the federation's health probes cannot reach

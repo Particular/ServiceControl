@@ -12,7 +12,6 @@ namespace Particular.ServiceControl
         public override void Configure(Settings settings, ITransportCustomization transportCustomization, IHostApplicationBuilder hostBuilder)
         {
             var services = hostBuilder.Services;
-            services.AddPlatformConnectionProvider<RemotePlatformConnectionDetailsProvider>();
             services.AddSingleton<IPlatformConnectionBuilder, PlatformConnectionBuilder>();
         }
 

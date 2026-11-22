@@ -3,26 +3,24 @@ namespace ServiceControl.UnitTests.MessageFailures;
 
 using System.Linq;
 using System.Threading.Tasks;
-using Microsoft.Extensions.Logging.Abstractions;
 using NServiceBus.Testing;
 using NUnit.Framework;
 using ServiceControl.Infrastructure.Auth;
 using ServiceControl.MessageFailures.Api;
 using ServiceControl.UnitTests.Recoverability;
-using ServiceBus.Management.Infrastructure.Settings;
 
 [TestFixture]
 public class RetryMessagesControllerAuditTests
 {
     static RetryMessagesController Create(TestableMessageSession session, RecordingMessageActionAuditLog audit) =>
-        new(new Settings(), null, null, session, NullLogger<RetryMessagesController>.Instance,
+        new(session,
             new StubCurrentUserAccessor(new AuditUser("alice-sub", "Alice")), audit);
 
     [Test]
-    public async Task RetryMessageBy_local_emits_single_operation()
+    public async Task RetryMessageBy_emits_single_operation()
     {
         var audit = new RecordingMessageActionAuditLog();
-        await Create(new TestableMessageSession(), audit).RetryMessageBy(null, "msg-1");
+        await Create(new TestableMessageSession(), audit).RetryMessageBy("msg-1");
 
         var op = audit.Operations.Single();
         Assert.That(op.Kind, Is.EqualTo(MessageActionKind.Retry));

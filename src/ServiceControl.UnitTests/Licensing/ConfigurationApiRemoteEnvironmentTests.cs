@@ -3,9 +3,6 @@ namespace ServiceControl.UnitTests.Licensing;
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Net;
-using System.Net.Http;
-using System.Text;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -16,7 +13,8 @@ using ServiceBus.Management.Infrastructure.Settings;
 using ServiceControl.Infrastructure;
 using ServiceControl.Infrastructure.Api;
 using ServiceControl.Monitoring.HeartbeatMonitoring;
-using ServiceControl.UnitTests.ScatterGather;
+using ServiceControl.UnitTests.Infrastructure.Api;
+using Answer = ServiceControl.UnitTests.Infrastructure.Api.FakeAuditInstances.Answer;
 
 [TestFixture]
 class ConfigurationApiRemoteEnvironmentTests
@@ -24,8 +22,6 @@ class ConfigurationApiRemoteEnvironmentTests
     [Test]
     public async Task Reads_the_machine_hash_and_the_store_from_an_audit_response()
     {
-        var remote = new RemoteInstanceSetting("http://audit.example:44444/api");
-        var settings = new Settings { RemoteInstances = [remote] };
         var body = $$"""
             {
               "environment_data": { "Storage.Type": "SQLServer" },
@@ -33,11 +29,7 @@ class ConfigurationApiRemoteEnvironmentTests
               "storage_identity": { "engine": "SQLServer", "server_hash": "s", "database_hash": "d", "schema_hash": "x" }
             }
             """;
-        var httpClientFactory = new FakeHttpClientFactory();
-        httpClientFactory.Register(remote, (request, _) => Task.FromResult(request.RequestUri?.AbsolutePath == "/api/environment"
-            ? new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(body, Encoding.UTF8, "application/json") }
-            : new HttpResponseMessage(HttpStatusCode.NotFound)));
-        var api = new ConfigurationApi(new ActiveLicense(null, NullLogger<ActiveLicense>.Instance), settings, httpClientFactory, new MassTransitConnectorHeartbeatStatus(), [], NullLogger<ConfigurationApi>.Instance);
+        var (api, _) = Api(target => target == "environment" ? Answer.Json(body) : Answer.WithStatus(404));
 
         var environment = (await api.GetRemoteEnvironments()).Single().EnvironmentData;
 
@@ -52,7 +44,7 @@ class ConfigurationApiRemoteEnvironmentTests
     [Test]
     public async Task Logs_a_warning_and_reports_nothing_when_the_body_is_not_json()
     {
-        var (api, logger) = Api(_ => new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("<html>proxy error</html>", Encoding.UTF8, "text/html") });
+        var (api, logger) = Api(_ => Answer.Json("<html>proxy error</html>"));
 
         var environment = (await api.GetRemoteEnvironments()).Single().EnvironmentData;
 
@@ -60,7 +52,7 @@ class ConfigurationApiRemoteEnvironmentTests
         {
             Assert.That(environment, Is.Null);
             Assert.That(logger.Warnings, Has.Count.EqualTo(1));
-            Assert.That(logger.Warnings.Single().Message, Does.Contain(Remote.BaseAddress));
+            Assert.That(logger.Warnings.Single().Message, Does.Contain(RemoteRoot));
             Assert.That(logger.Warnings.Single().Exception, Is.Not.Null);
         }
     }
@@ -74,7 +66,7 @@ class ConfigurationApiRemoteEnvironmentTests
               "storage_identity": { "engine": "SQLServer", "server_hash": "s", "database_hash": "d", "schema_hash": "x" }
             }
             """;
-        var (api, logger) = Api(_ => new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(body, Encoding.UTF8, "application/json") });
+        var (api, logger) = Api(_ => Answer.Json(body));
 
         var environment = (await api.GetRemoteEnvironments()).Single().EnvironmentData;
 
@@ -85,11 +77,11 @@ class ConfigurationApiRemoteEnvironmentTests
         }
     }
 
-    [TestCase(HttpStatusCode.InternalServerError, 1)]
-    [TestCase(HttpStatusCode.NotFound, 0)]
-    public async Task Logs_a_warning_for_an_error_status_but_not_for_an_instance_without_the_endpoint(HttpStatusCode status, int expectedWarnings)
+    [TestCase(500, 1)]
+    [TestCase(404, 0)]
+    public async Task Logs_a_warning_for_an_error_status_but_not_for_an_instance_without_the_endpoint(int status, int expectedWarnings)
     {
-        var (api, logger) = Api(_ => new HttpResponseMessage(status));
+        var (api, logger) = Api(_ => Answer.WithStatus(status));
 
         var environment = (await api.GetRemoteEnvironments()).Single().EnvironmentData;
 
@@ -100,14 +92,27 @@ class ConfigurationApiRemoteEnvironmentTests
         }
     }
 
-    static readonly RemoteInstanceSetting Remote = new("http://audit.example:44444/api");
-
-    static (ConfigurationApi Api, RecordingLogger Logger) Api(Func<HttpRequestMessage, HttpResponseMessage> respond)
+    [Test]
+    public async Task Logs_a_warning_for_an_instance_that_cannot_be_reached()
     {
-        var httpClientFactory = new FakeHttpClientFactory();
-        httpClientFactory.Register(Remote, (request, _) => Task.FromResult(respond(request)));
+        var (api, logger) = Api(_ => Answer.Unreachable());
+
+        var environment = (await api.GetRemoteEnvironments()).Single();
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(environment.EnvironmentData, Is.Null);
+            Assert.That(environment.ApiUri, Is.EqualTo(RemoteRoot), "the address as RemoteInstances lists it");
+            Assert.That(logger.Warnings, Has.Count.EqualTo(1));
+        }
+    }
+
+    const string RemoteRoot = "http://audit.example:44444/";
+
+    static (ConfigurationApi Api, RecordingLogger Logger) Api(Func<string, Answer> respond)
+    {
         var logger = new RecordingLogger();
-        var api = new ConfigurationApi(new ActiveLicense(null, NullLogger<ActiveLicense>.Instance), new Settings { RemoteInstances = [Remote] }, httpClientFactory, new MassTransitConnectorHeartbeatStatus(), [], logger);
+        var api = new ConfigurationApi(new ActiveLicense(null, NullLogger<ActiveLicense>.Instance), new Settings(), new FakeAuditInstances(($"{RemoteRoot}api/", respond)), new MassTransitConnectorHeartbeatStatus(), [], logger);
 
         return (api, logger);
     }

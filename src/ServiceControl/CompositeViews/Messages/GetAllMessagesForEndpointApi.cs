@@ -1,14 +1,10 @@
 namespace ServiceControl.CompositeViews.Messages
 {
     using System.Collections.Generic;
-    using System.Net.Http;
     using System.Threading;
     using System.Threading.Tasks;
-    using Microsoft.AspNetCore.Http;
-    using Microsoft.Extensions.Logging;
     using Persistence;
     using Persistence.Infrastructure;
-    using ServiceBus.Management.Infrastructure.Settings;
 
     public record AllMessagesForEndpointContext(
         PagingInfo PagingInfo,
@@ -18,13 +14,9 @@ namespace ServiceControl.CompositeViews.Messages
         DateTimeRange TimeSentRange = null)
         : ScatterGatherApiMessageViewWithSystemMessagesContext(PagingInfo, SortInfo, IncludeSystemMessages, TimeSentRange);
 
-    public class GetAllMessagesForEndpointApi : ScatterGatherApiMessageView<IMessagesViewDataStore, AllMessagesForEndpointContext>
+    public class GetAllMessagesForEndpointApi(IMessagesViewDataStore dataStore) : IApi
     {
-        public GetAllMessagesForEndpointApi(IMessagesViewDataStore dataStore, Settings settings, IHttpClientFactory httpClientFactory, IHttpContextAccessor httpContextAccessor, ILogger<GetAllMessagesForEndpointApi> logger)
-            : base(dataStore, settings, httpClientFactory, httpContextAccessor, logger)
-        {
-        }
-
-        protected override Task<QueryResult<IList<MessagesView>>> LocalQuery(AllMessagesForEndpointContext input, CancellationToken cancellationToken = default) => DataStore.GetAllMessagesForEndpoint(input.EndpointName, input.PagingInfo, input.SortInfo, input.IncludeSystemMessages, input.TimeSentRange, cancellationToken);
+        public Task<QueryResult<IList<MessagesView>>> Execute(AllMessagesForEndpointContext input, CancellationToken cancellationToken = default) =>
+            dataStore.GetAllMessagesForEndpoint(input.EndpointName, input.PagingInfo, input.SortInfo, input.IncludeSystemMessages, input.TimeSentRange, cancellationToken);
     }
 }

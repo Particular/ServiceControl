@@ -10,6 +10,7 @@ namespace Particular.ServiceControl
         public static void AddServiceControlApis(this IHostApplicationBuilder hostBuilder)
         {
             hostBuilder.Services.AddSingleton<IConfigurationApi, ConfigurationApi>();
+            hostBuilder.Services.AddSingleton<IAuditInstances, FederatedAuditInstances>();
             hostBuilder.Services.AddSingleton<IAuditCountApi, AuditCountApi>();
             hostBuilder.Services.AddSingleton<IEndpointsApi, EndpointsApi>();
             hostBuilder.Services.AddSingleton<IRetentionApi, RetentionApi>();
