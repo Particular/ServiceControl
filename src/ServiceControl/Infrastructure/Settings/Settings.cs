@@ -69,6 +69,7 @@
             MaximumConcurrencyLevel = SettingsReader.Read<int?>(SettingsRootNamespace, MaximumConcurrencyLevelKey);
             RetryHistoryDepth = SettingsReader.Read(SettingsRootNamespace, RetryHistoryDepthKey, 10);
             AllowMessageEditing = SettingsReader.Read<bool>(SettingsRootNamespace, "AllowMessageEditing");
+            RemoteInstances = GetRemoteInstances().ToArray();
             EnableFederation = SettingsReader.Read(SettingsRootNamespace, "EnableFederation", false);
             FederatedInstances = FederationSettings.ParseMembers(SettingsReader.Read<string>(SettingsRootNamespace, "FederatedInstances"));
             if (EnableFederation && ValidateConfiguration)
@@ -94,7 +95,6 @@
                 }
             }
             NotificationsFilter = SettingsReader.Read<string>(SettingsRootNamespace, "NotificationsFilter");
-            RemoteInstances = GetRemoteInstances().ToArray();
             TimeToRestartErrorIngestionAfterFailure = GetTimeToRestartErrorIngestionAfterFailure();
             HeartbeatGracePeriod = GetHeartbeatGracePeriod();
             ErrorIngestionBatchSize = IngestionSettingsReader.ReadBatchSize(SettingsRootNamespace, nameof(ErrorIngestionBatchSize), ValidateConfiguration);
@@ -146,11 +146,30 @@
         public bool EnableFederation { get; set; }
 
         /// <summary>
-        /// The installations to federate, as JSON in the style of RemoteInstances. The first is the lead member.
+        /// Instances to federate besides this instance and its <see cref="RemoteInstances"/>, as JSON in the
+        /// style of RemoteInstances. The first primary instance listed is the lead member.
         /// </summary>
         public MemberSettings[] FederatedInstances { get; set; }
 
-        public FederationSettings CreateFederationSettings() => new() { DisplayName = InstanceName, Members = [.. FederatedInstances] };
+        /// <summary>
+        /// This instance, the instances in <see cref="FederatedInstances"/>, and every <see cref="RemoteInstances"/>
+        /// entry as an audit instance. This instance leads unless <see cref="FederatedInstances"/> lists it as local.
+        /// </summary>
+        public FederationSettings CreateFederationSettings()
+        {
+            var members = new List<MemberSettings>();
+            if (!FederatedInstances.Any(member => member.Local))
+            {
+                members.Add(new MemberSettings { Key = LocalMemberKey, Local = true, PrimaryUrl = FederationSettings.DefaultLocalPrimaryUrl });
+            }
+
+            members.AddRange(FederatedInstances);
+            members.AddRange(RemoteInstances.Select(remote => FederationSettings.AuditMember($"{remote.BaseAddress.TrimEnd('/')}/api/")));
+
+            return new FederationSettings { DisplayName = InstanceName, Members = members };
+        }
+
+        const string LocalMemberKey = "local";
 
         //HINT: acceptance tests only
         public Func<MessageContext, bool> MessageFilter { get; set; }

@@ -55,4 +55,41 @@ class FederationSettingsTests
 
         Assert.That(settings.Validate, Throws.InstanceOf<InvalidOperationException>().With.Message.Contains("api_uri"));
     }
+
+    [Test]
+    public void Instance_types_are_parsed()
+    {
+        var members = FederationSettings.ParseMembers("""
+            [
+              { "api_uri": "http://sc:33333/api/" },
+              { "api_uri": "http://audit:44444/api/", "type": "audit" },
+              { "api_uri": "http://mon:33633/", "type": "monitoring" }
+            ]
+            """);
+
+        Assert.That(members.Select(m => m.Type), Is.EqualTo(new[] { MemberType.Primary, MemberType.Audit, MemberType.Monitoring }));
+    }
+
+    [TestCase("""[{ "api_uri": "http://audit:44444/api/", "type": "audit" }]""", "lead member")]
+    [TestCase("""[{ "api_uri": "http://sc:33333/api/" }, { "api_uri": "http://audit:44444/api/", "type": "audit", "monitoring_uri": "http://mon:33633/" }]""", "monitoring_uri")]
+    [TestCase("""[{ "api_uri": "http://sc:33333/api/" }, { "api_uri": "http://audit:44444/api/", "type": "audit", "local": true }]""", "local")]
+    public void Type_rules_are_validated(string json, string reason)
+    {
+        var settings = new FederationSettings { Members = [.. FederationSettings.ParseMembers(json)] };
+
+        Assert.That(settings.Validate, Throws.InvalidOperationException.With.Message.Contains(reason));
+    }
+
+    [Test]
+    public void An_audit_member_serves_only_the_audit_surface()
+    {
+        var member = new Members.Member(FederationSettings.AuditMember("http://audit:44444/api/"), isLead: false);
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(member.Key, Is.EqualTo("audit-44444"));
+            Assert.That(Enum.GetValues<Members.Surface>().Where(member.Serves), Is.EqualTo(new[] { Members.Surface.Audit }));
+            Assert.That(member.BaseUri(Members.Surface.Audit), Is.EqualTo(new Uri("http://audit:44444/api/")));
+        }
+    }
 }

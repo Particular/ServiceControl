@@ -38,7 +38,10 @@ public sealed class Federator(
 
     public ILogger Logger => logger;
 
-    public string Prefix(Surface surface) => surface == Surface.Primary ? settings.PrimaryPathBase : settings.MonitoringPathBase;
+    /// <summary>
+    /// The path base clients address a surface under. The audit routes are part of the primary API.
+    /// </summary>
+    public string Prefix(Surface surface) => surface == Surface.Monitoring ? settings.MonitoringPathBase : settings.PrimaryPathBase;
 
     public IReadOnlyList<Member> Members(Surface surface) => registry.Serving(surface);
 

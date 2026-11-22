@@ -50,7 +50,7 @@ public class FederationSettings
 
     public string MonitoringPathBase { get; set; } = DefaultMonitoringPathBase;
 
-    public bool HasMonitoring => Members.Any(m => !string.IsNullOrWhiteSpace(m.MonitoringUrl));
+    public bool HasMonitoring => Members.Any(m => m.Type == MemberType.Monitoring || !string.IsNullOrWhiteSpace(m.MonitoringUrl));
 
     public void Validate()
     {
@@ -75,6 +75,21 @@ public class FederationSettings
             {
                 throw new InvalidOperationException($"Federated instance '{member.Key}' has an invalid monitoring_uri '{member.MonitoringUrl}'.");
             }
+
+            if (member.Type != MemberType.Primary && !string.IsNullOrWhiteSpace(member.MonitoringUrl))
+            {
+                throw new InvalidOperationException($"Federated instance '{member.Key}' is of type '{member.Type}' and cannot have a monitoring_uri. List the Monitoring instance as its own instance of type 'monitoring'.");
+            }
+
+            if (member.Type != MemberType.Primary && member.Local)
+            {
+                throw new InvalidOperationException($"Federated instance '{member.Key}' is of type '{member.Type}' and cannot be 'local'. Only the hosting primary instance is served in process.");
+            }
+        }
+
+        if (Members[0].Type != MemberType.Primary)
+        {
+            throw new InvalidOperationException($"The first federated instance, '{Members[0].Key}', is the lead member and must be a primary instance.");
         }
 
         if (Members.Count(m => m.Local) > 1)
@@ -98,6 +113,7 @@ public class FederationSettings
     /// Parses the <c>FederatedInstances</c> setting, a JSON array in the style of <c>RemoteInstances</c>:
     /// <c>[{"api_uri": "http://host:33333/api/", "monitoring_uri": "http://host:33633/", "key": "eu", "name": "Europe"}]</c>.
     /// Only <c>api_uri</c> is required. A missing key is derived from the host and port of <c>api_uri</c>.
+    /// <c>type</c> is <c>primary</c> (the default), <c>audit</c> or <c>monitoring</c>.
     /// </summary>
     public static MemberSettings[] ParseMembers(string? json)
     {
@@ -119,6 +135,11 @@ public class FederationSettings
 
         return members;
     }
+
+    /// <summary>
+    /// An audit instance member with a key derived from its URL, as a <c>RemoteInstances</c> entry becomes one.
+    /// </summary>
+    public static MemberSettings AuditMember(string apiUrl) => new() { Type = MemberType.Audit, PrimaryUrl = apiUrl, Key = KeyFrom(apiUrl) };
 
     /// <summary>
     /// A key that stays the same while the URL does, so ids that embed it remain routable.
@@ -153,7 +174,14 @@ public class MemberSettings
     public string? Name { get; set; }
 
     /// <summary>
-    /// The primary instance API root, for example <c>http://host:33333/api/</c>.
+    /// The instance type, which decides the API that <c>api_uri</c> serves. Defaults to <c>primary</c>.
+    /// </summary>
+    [JsonPropertyName("type")]
+    public MemberType Type { get; set; } = MemberType.Primary;
+
+    /// <summary>
+    /// The API root of the instance, for example <c>http://host:33333/api/</c> for a primary instance,
+    /// <c>http://host:44444/api/</c> for an audit instance or <c>http://host:33633/</c> for a Monitoring instance.
     /// </summary>
     [JsonPropertyName("api_uri")]
     public string PrimaryUrl { get; set; } = "";
@@ -171,4 +199,17 @@ public class MemberSettings
     /// </summary>
     [JsonPropertyName("monitoring_uri")]
     public string? MonitoringUrl { get; set; }
+}
+
+[JsonConverter(typeof(JsonStringEnumConverter<MemberType>))]
+public enum MemberType
+{
+    [JsonStringEnumMemberName("primary")]
+    Primary,
+
+    [JsonStringEnumMemberName("audit")]
+    Audit,
+
+    [JsonStringEnumMemberName("monitoring")]
+    Monitoring
 }

@@ -201,7 +201,7 @@ static class LicensingHandlers
         context.Response.Headers.ContentDisposition = $"attachment; filename=\"federated.throughput-reports-{stamp}.zip\"";
         if (failures.Count > 0)
         {
-            context.Response.Headers[ProxyResponse.IncompleteResultsHeader] = string.Join(", ", failures.Select(failure => $"{failure.Member.PrimaryUri.ToString().TrimEnd('/')}:error"));
+            context.Response.Headers[ProxyResponse.IncompleteResultsHeader] = string.Join(", ", failures.Select(failure => $"{failure.Member.BaseUri(Surface.Primary)!.ToString().TrimEnd('/')}:error"));
         }
 
         bundle.Position = 0;

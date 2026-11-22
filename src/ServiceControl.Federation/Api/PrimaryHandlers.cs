@@ -34,7 +34,7 @@ static class PrimaryHandlers
         var successes = responses.Where(r => r.IsSuccess).ToList();
         var source = successes[0];
         var body = source.Json()!.DeepClone().AsObject();
-        var memberBase = source.Member.PrimaryUri.ToString();
+        var memberBase = source.Member.BaseUri(Primary)!.ToString();
         var proxyBase = ProxyRequest.BaseUrl(context, f.Prefix(Primary));
 
         foreach (var property in body.ToList())
@@ -155,7 +155,7 @@ static class PrimaryHandlers
             var member = configuration.Member;
             var entry = new JsonObject
             {
-                ["api_uri"] = member.PrimaryUri.ToString(),
+                ["api_uri"] = member.BaseUri(Primary)!.ToString(),
                 ["version"] = member.Version(Primary) ?? "Unknown",
                 ["status"] = configuration.IsSuccess ? "online" : "unavailable"
             };
@@ -218,7 +218,7 @@ static class PrimaryHandlers
     static List<JsonNode> RebasedRoutes(Member member, Surface surface, JsonNode? json)
     {
         var memberBase = member.BaseUri(surface)?.AbsolutePath ?? "/";
-        var clientBase = surface == Primary ? "/api/" : "/";
+        var clientBase = surface == Surface.Monitoring ? "/" : "/api/";
         var routes = new List<JsonNode>();
         foreach (var route in (JsonValues.At(json, "routes") as JsonArray ?? []).OfType<JsonNode>())
         {

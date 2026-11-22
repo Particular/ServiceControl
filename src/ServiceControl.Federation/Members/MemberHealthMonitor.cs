@@ -29,7 +29,7 @@ sealed class MemberHealthMonitor(MemberRegistry registry, MemberGateway gateway,
             do
             {
                 var probes = registry.All
-                    .SelectMany(member => new[] { Surface.Primary, Surface.Monitoring }.Where(member.Serves).Select(surface => gateway.Probe(member, surface, cancellationToken)));
+                    .SelectMany(member => Enum.GetValues<Surface>().Where(member.Serves).Select(surface => gateway.Probe(member, surface, cancellationToken)));
                 await Task.WhenAll(probes);
             }
             while (await WaitForNextTick(timer, cancellationToken));

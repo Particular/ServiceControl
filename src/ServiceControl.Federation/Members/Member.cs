@@ -1,19 +1,23 @@
 namespace ServiceControl.Federation.Members;
 
 using System;
+using System.Collections.Generic;
 using Configuration;
 
 /// <summary>
-/// Which of a member's two HTTP surfaces a request targets.
+/// One of the APIs a ServiceControl instance type exposes. A member serves the surfaces of its type:
+/// a primary instance the primary surface and, optionally, the monitoring surface of the Monitoring
+/// instance installed with it; an audit instance the audit surface; a Monitoring instance the monitoring surface.
 /// </summary>
 public enum Surface
 {
     Primary,
+    Audit,
     Monitoring
 }
 
 /// <summary>
-/// Runtime view of one configured installation, including its last observed health and version.
+/// Runtime view of one configured instance, including its last observed health and version per surface.
 /// </summary>
 public sealed class Member : IEquatable<Member>
 {
@@ -21,19 +25,30 @@ public sealed class Member : IEquatable<Member>
     {
         Key = settings.Key;
         Name = string.IsNullOrWhiteSpace(settings.Name) ? settings.Key : settings.Name;
-        PrimaryUri = WithTrailingSlash(settings.PrimaryUrl);
-        MonitoringUri = string.IsNullOrWhiteSpace(settings.MonitoringUrl) ? null : WithTrailingSlash(settings.MonitoringUrl);
+        Type = settings.Type;
         IsLead = isLead;
         IsLocal = settings.Local;
+
+        var apiSurface = settings.Type switch
+        {
+            MemberType.Audit => Surface.Audit,
+            MemberType.Monitoring => Surface.Monitoring,
+            MemberType.Primary => Surface.Primary,
+            _ => throw new ArgumentOutOfRangeException(nameof(settings), settings.Type, "Unknown member type")
+        };
+        surfaces[apiSurface] = new SurfaceState(WithTrailingSlash(settings.PrimaryUrl));
+
+        if (settings.Type == MemberType.Primary && !string.IsNullOrWhiteSpace(settings.MonitoringUrl))
+        {
+            surfaces[Surface.Monitoring] = new SurfaceState(WithTrailingSlash(settings.MonitoringUrl));
+        }
     }
 
     public string Key { get; }
 
     public string Name { get; }
 
-    public Uri PrimaryUri { get; }
-
-    public Uri? MonitoringUri { get; }
+    public MemberType Type { get; }
 
     public bool IsLead { get; }
 
@@ -44,44 +59,31 @@ public sealed class Member : IEquatable<Member>
 
     public bool IsServedInProcess(Surface surface) => IsLocal && surface == Surface.Primary;
 
-    public Uri? BaseUri(Surface surface) => surface == Surface.Primary ? PrimaryUri : MonitoringUri;
+    public Uri? BaseUri(Surface surface) => surfaces.TryGetValue(surface, out var state) ? state.BaseUri : null;
 
-    public bool Serves(Surface surface) => BaseUri(surface) != null;
+    public bool Serves(Surface surface) => surfaces.ContainsKey(surface);
 
     /// <summary>
     /// Set when a connection attempt failed. Requests skip the member until the health probe succeeds,
     /// so a dead member does not cost a timeout on every poll.
     /// </summary>
-    public bool IsUnavailable(Surface surface) => surface == Surface.Primary ? primaryUnavailable : monitoringUnavailable;
+    public bool IsUnavailable(Surface surface) => surfaces.TryGetValue(surface, out var state) && state.Unavailable;
 
     public void MarkUnavailable(Surface surface, bool unavailable)
     {
-        if (surface == Surface.Primary)
+        if (surfaces.TryGetValue(surface, out var state))
         {
-            primaryUnavailable = unavailable;
-        }
-        else
-        {
-            monitoringUnavailable = unavailable;
+            state.Unavailable = unavailable;
         }
     }
 
-    public string? Version(Surface surface) => surface == Surface.Primary ? primaryVersion : monitoringVersion;
+    public string? Version(Surface surface) => surfaces.TryGetValue(surface, out var state) ? state.Version : null;
 
     public void RecordVersion(Surface surface, string? version)
     {
-        if (string.IsNullOrWhiteSpace(version))
+        if (!string.IsNullOrWhiteSpace(version) && surfaces.TryGetValue(surface, out var state))
         {
-            return;
-        }
-
-        if (surface == Surface.Primary)
-        {
-            primaryVersion = version;
-        }
-        else
-        {
-            monitoringVersion = version;
+            state.Version = version;
         }
     }
 
@@ -95,8 +97,14 @@ public sealed class Member : IEquatable<Member>
 
     static Uri WithTrailingSlash(string url) => new(url.EndsWith('/') ? url : url + "/");
 
-    volatile bool primaryUnavailable;
-    volatile bool monitoringUnavailable;
-    volatile string? primaryVersion;
-    volatile string? monitoringVersion;
+    readonly Dictionary<Surface, SurfaceState> surfaces = [];
+
+    sealed class SurfaceState(Uri baseUri)
+    {
+        public Uri BaseUri { get; } = baseUri;
+
+        public volatile bool Unavailable;
+
+        public volatile string? Version;
+    }
 }
