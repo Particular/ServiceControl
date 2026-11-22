@@ -6,8 +6,6 @@ using System.Linq;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
-using Federation.Http;
-using Federation.Members;
 using ServiceControl.Api;
 using ServiceControl.Api.Contracts;
 using WebApi;
@@ -25,7 +23,7 @@ class AuditCountApi(IAuditInstances auditInstances) : IAuditCountApi
         {
             var message = $"The audit counts for endpoint '{endpoint}' are incomplete: {string.Join(", ", missing.Select(Describe))}";
 
-            throw missing.Any(response => response.Failure == FailureReason.Timeout)
+            throw missing.Any(response => response.Failure == AuditInstanceFailure.Timeout)
                 ? new TimeoutException(message)
                 : new InvalidOperationException(message);
         }
@@ -39,6 +37,12 @@ class AuditCountApi(IAuditInstances auditInstances) : IAuditCountApi
             .ToList();
     }
 
-    static string Describe(MemberResponse response) =>
-        $"{response.Member.BaseUri(Surface.Audit)} {(response.Failure is { } reason ? ProxyResponse.ReasonName(reason) : $"answered {response.Status}")}";
+    static string Describe(AuditInstanceResponse response) => $"{response.ApiRoot} {response.Failure switch
+    {
+        AuditInstanceFailure.Timeout => "timed out",
+        AuditInstanceFailure.Unavailable => "is unavailable",
+        AuditInstanceFailure.Error => "failed",
+        null => $"answered {response.Status}",
+        _ => "failed"
+    }}";
 }

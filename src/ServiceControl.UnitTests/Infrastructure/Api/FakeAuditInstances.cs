@@ -6,29 +6,30 @@ using System.Linq;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
-using ServiceControl.Federation.Configuration;
-using ServiceControl.Federation.Members;
 using ServiceControl.Infrastructure.Api;
 
 /// <summary>
-/// Audit instances whose answers are scripted per instance URL and request target.
+/// Audit instances whose answers are scripted per instance API root and request target.
 /// </summary>
-class FakeAuditInstances(params (string Url, Func<string, FakeAuditInstances.Answer> Respond)[] instances) : IAuditInstances
+class FakeAuditInstances(params (string ApiRoot, Func<string, FakeAuditInstances.Answer> Respond)[] instances) : IAuditInstances
 {
-    public Task<MemberResponse[]> Get(string target, CancellationToken cancellationToken = default) =>
-        Task.FromResult(instances.Select(instance => Response(new Member(FederationSettings.AuditMember(instance.Url), isLead: false), instance.Respond(target))).ToArray());
+    public Task<AuditInstanceResponse[]> Get(string target, CancellationToken cancellationToken = default) =>
+        Task.FromResult(instances.Select(instance => Response(new Uri(instance.ApiRoot), instance.Respond(target))).ToArray());
 
-    static MemberResponse Response(Member member, Answer answer) =>
-        new(member, Surface.Audit, answer.Status, new Dictionary<string, string>(answer.Headers, StringComparer.OrdinalIgnoreCase), Encoding.UTF8.GetBytes(answer.Body), answer.Failure);
+    static AuditInstanceResponse Response(Uri apiRoot, Answer answer) =>
+        new(apiRoot, answer.Status, answer.Failure, new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase), Encoding.UTF8.GetBytes(answer.Body));
 
-    public sealed record Answer(int Status, string Body = "", FailureReason? Failure = null)
+    public sealed record Answer(int Status, string Body = "", AuditInstanceFailure? Failure = null)
     {
-        public IReadOnlyDictionary<string, string> Headers { get; init; } = new Dictionary<string, string>();
-
         public static Answer Json(string body) => new(200, body);
 
-        public static Answer WithStatus(int status) => new(status, Failure: status is >= 500 and not 504 and not 501 ? FailureReason.Error : status == 504 ? FailureReason.Timeout : null);
+        public static Answer WithStatus(int status) => new(status, Failure: status switch
+        {
+            504 => AuditInstanceFailure.Timeout,
+            >= 500 and not 501 => AuditInstanceFailure.Error,
+            _ => null
+        });
 
-        public static Answer Unreachable() => new(0, Failure: FailureReason.Unavailable);
+        public static Answer Unreachable() => new(0, Failure: AuditInstanceFailure.Unavailable);
     }
 }

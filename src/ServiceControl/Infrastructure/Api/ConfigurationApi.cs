@@ -9,7 +9,6 @@ using System.Text.Json.Nodes;
 using System.Threading;
 using System.Threading.Tasks;
 using Configuration;
-using Federation.Members;
 using Microsoft.Extensions.Logging;
 using Monitoring.HeartbeatMonitoring;
 using Particular.LicensingComponent.Contracts;
@@ -105,7 +104,7 @@ class ConfigurationApi(ActiveLicense license, Settings settings, IAuditInstances
 
         return [.. responses.Select(response =>
         {
-            var status = response.Failure == FailureReason.Unavailable ? "unavailable" : "error";
+            var status = response.Failure == AuditInstanceFailure.Unavailable ? "unavailable" : "error";
             var version = response.Status == 0 ? "Unknown" : response.Header("X-Particular-Version") ?? "Missing";
             JsonNode config = null;
 
@@ -124,7 +123,7 @@ class ConfigurationApi(ActiveLicense license, Settings settings, IAuditInstances
 
             return new RemoteConfiguration
             {
-                ApiUri = ApiUri(response),
+                ApiUri = response.Address,
                 Version = version,
                 Status = status,
                 Configuration = config
@@ -140,7 +139,7 @@ class ConfigurationApi(ActiveLicense license, Settings settings, IAuditInstances
 
         return [.. responses.Select(response =>
         {
-            var apiUri = ApiUri(response);
+            var apiUri = response.Address;
             Dictionary<string, string> environmentData = null;
 
             // An unreachable remote and one predating the endpoint both leave the data null,
@@ -197,11 +196,6 @@ class ConfigurationApi(ActiveLicense license, Settings settings, IAuditInstances
             };
         })];
     }
-
-    /// <summary>
-    /// The audit instance address without <c>api/</c>, as RemoteInstances lists it.
-    /// </summary>
-    static string ApiUri(MemberResponse response) => new Uri(response.Member.BaseUri(Surface.Audit)!, "..").ToString();
 
     async Task<HashedStorageIdentity> LocalStorageIdentity(CancellationToken cancellationToken)
     {
