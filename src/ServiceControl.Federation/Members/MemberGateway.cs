@@ -34,12 +34,12 @@ public sealed class MemberGateway(IHttpClientFactory httpClientFactory, Federati
         var baseUri = member.BaseUri(surface);
         if (baseUri == null)
         {
-            return MemberResponse.Failed(member, FailureReason.Unavailable);
+            return MemberResponse.Failed(member, surface, FailureReason.Unavailable);
         }
 
         if (member.IsUnavailable(surface))
         {
-            return MemberResponse.Failed(member, FailureReason.Unavailable);
+            return MemberResponse.Failed(member, surface, FailureReason.Unavailable);
         }
 
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
@@ -66,13 +66,13 @@ public sealed class MemberGateway(IHttpClientFactory httpClientFactory, Federati
                 logger.LogWarning("Member {Member} answered {Status} for {Method} {Path}", member.Key, status, request.Method, request.PathAndQuery);
             }
 
-            return new MemberResponse(member, status, headers, body, failure);
+            return new MemberResponse(member, surface, status, headers, body, failure);
         }
         catch (HttpRequestException ex)
         {
             logger.LogWarning(ex, "Member {Member} is unreachable at {BaseUri}; skipping it until the health probe succeeds", member.Key, baseUri);
             member.MarkUnavailable(surface, true);
-            return MemberResponse.Failed(member, FailureReason.Unavailable);
+            return MemberResponse.Failed(member, surface, FailureReason.Unavailable);
         }
         catch (OperationCanceledException) when (timeout.Token.IsCancellationRequested)
         {
@@ -83,7 +83,7 @@ public sealed class MemberGateway(IHttpClientFactory httpClientFactory, Federati
 
             // Intentional: the per-member timeout fired
             logger.LogWarning("Member {Member} timed out after {Timeout} for {Method} {Path}", member.Key, request.Timeout ?? settings.MemberTimeout, request.Method, request.PathAndQuery);
-            return MemberResponse.Failed(member, FailureReason.Timeout);
+            return MemberResponse.Failed(member, surface, FailureReason.Timeout);
         }
     }
 

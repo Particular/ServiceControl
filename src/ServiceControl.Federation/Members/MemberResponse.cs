@@ -32,19 +32,25 @@ public sealed record MemberRequest(
 /// </summary>
 public sealed class MemberResponse
 {
-    public MemberResponse(Member member, int status, IReadOnlyDictionary<string, string> headers, byte[] body, FailureReason? failure)
+    public MemberResponse(Member member, Surface surface, int status, IReadOnlyDictionary<string, string> headers, byte[] body, FailureReason? failure)
     {
         Member = member;
+        Surface = surface;
         Status = status;
         Headers = headers;
         Body = body;
         Failure = failure;
     }
 
-    public static MemberResponse Failed(Member member, FailureReason reason) =>
-        new(member, 0, new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase), [], reason);
+    public static MemberResponse Failed(Member member, Surface surface, FailureReason reason) =>
+        new(member, surface, 0, new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase), [], reason);
 
     public Member Member { get; }
+
+    /// <summary>
+    /// The member surface that answered.
+    /// </summary>
+    public Surface Surface { get; }
 
     /// <summary>
     /// 0 when no HTTP response was received.

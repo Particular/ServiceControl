@@ -38,7 +38,7 @@
                 })
                 .Run();
 
-            var expectedRemote1InstanceId = InstanceIdGenerator.FromApiUrl(SettingsPerInstance[ServiceControlAuditInstanceName].RootUrl);
+            var expectedRemote1InstanceId = FederatedInstanceIds.OfAudit(SettingsPerInstance[ServiceControlAuditInstanceName].RootUrl);
 
             var remote1Message = response.SingleOrDefault(msg => msg.MessageId == context.Remote1MessageId);
 

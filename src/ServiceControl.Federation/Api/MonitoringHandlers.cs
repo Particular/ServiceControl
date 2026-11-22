@@ -118,7 +118,7 @@ static class MonitoringHandlers
         await ProxyResponse.WriteJson(context, JsonValue.Create(disconnected), f.Meta(Monitoring, responses), context.RequestAborted);
     }
 
-    public static Task MyRoutes(Federator f, HttpContext context) => PrimaryHandlers.MyRoutes(f, context, Monitoring, "api/my/routes");
+    public static Task MyRoutes(Federator f, HttpContext context) => PrimaryHandlers.MyRoutes(f, context, Monitoring, [Monitoring], "api/my/routes");
 
     public static Task License(Federator f, HttpContext context) => PrimaryHandlers.License(f, context, Monitoring);
 

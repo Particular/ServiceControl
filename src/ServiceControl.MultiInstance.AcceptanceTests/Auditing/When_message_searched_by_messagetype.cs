@@ -39,8 +39,8 @@
                 })
                 .Run();
 
-            var expectedMasterInstanceId = InstanceIdGenerator.FromApiUrl(SettingsPerInstance[ServiceControlInstanceName].RootUrl);
-            var expectedAuditInstanceId = InstanceIdGenerator.FromApiUrl(SettingsPerInstance[ServiceControlAuditInstanceName].RootUrl);
+            var expectedMasterInstanceId = FederatedInstanceIds.OfPrimary(SettingsPerInstance[ServiceControlInstanceName].RootUrl);
+            var expectedAuditInstanceId = FederatedInstanceIds.OfAudit(SettingsPerInstance[ServiceControlAuditInstanceName].RootUrl);
 
             Assert.That(expectedMasterInstanceId, Is.Not.EqualTo(expectedAuditInstanceId));
 

@@ -13,7 +13,7 @@
 
     static class HostApplicationBuilderExtensions
     {
-        public static void AddServiceControlApi(this IHostApplicationBuilder builder, CorsSettings corsSettings, bool federated = false)
+        public static void AddServiceControlApi(this IHostApplicationBuilder builder, CorsSettings corsSettings)
         {
             // This registers concrete classes that implement IApi. Currently it is hard to find out to what
             // component those APIs should belong to so we leave it here for now.
@@ -33,11 +33,7 @@
 
                 options.ModelBinderProviders.Insert(0, new PagingInfoModelBindingProvider());
                 options.ModelBinderProviders.Insert(0, new SortInfoModelBindingProvider());
-
-                if (federated)
-                {
-                    options.Conventions.Add(new InstanceApiRouteConvention());
-                }
+                options.Conventions.Add(new InstanceApiRouteConvention());
             });
             controllers.AddApplicationPart(Assembly.GetExecutingAssembly());
             controllers.AddApplicationPart(typeof(LicensingController).Assembly);

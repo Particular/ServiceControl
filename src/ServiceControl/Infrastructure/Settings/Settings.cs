@@ -70,9 +70,8 @@
             RetryHistoryDepth = SettingsReader.Read(SettingsRootNamespace, RetryHistoryDepthKey, 10);
             AllowMessageEditing = SettingsReader.Read<bool>(SettingsRootNamespace, "AllowMessageEditing");
             RemoteInstances = GetRemoteInstances().ToArray();
-            EnableFederation = SettingsReader.Read(SettingsRootNamespace, "EnableFederation", false);
             FederatedInstances = FederationSettings.ParseMembers(SettingsReader.Read<string>(SettingsRootNamespace, "FederatedInstances"));
-            if (EnableFederation && ValidateConfiguration)
+            if (ValidateConfiguration)
             {
                 CreateFederationSettings().Validate();
             }
@@ -86,11 +85,11 @@
                     IsIntegrated = true
                 };
 
-                if (EnableFederation)
+                if (CreateFederationSettings().HasMonitoring)
                 {
                     ServicePulseSettings = ServicePulseSettings with
                     {
-                        MonitoringUrl = CreateFederationSettings().HasMonitoring ? $"{FederationSettings.DefaultMonitoringPathBase}/" : ServicePulseSettings.MonitoringUrl
+                        MonitoringUrl = $"{FederationSettings.DefaultMonitoringPathBase}/"
                     };
                 }
             }
@@ -139,13 +138,6 @@
         public ServicePulseSettings ServicePulseSettings { get; set; }
 
         /// <summary>
-        /// Hosts the federated API, which presents several ServiceControl installations as one, under
-        /// <see cref="FederationSettings.DefaultPrimaryPathBase"/>. This instance's own API moves to
-        /// <c>/api/instance/</c>, where other federations reach it as a member.
-        /// </summary>
-        public bool EnableFederation { get; set; }
-
-        /// <summary>
         /// Instances to federate besides this instance and its <see cref="RemoteInstances"/>, as JSON in the
         /// style of RemoteInstances. The first primary instance listed is the lead member.
         /// </summary>
@@ -164,12 +156,15 @@
             }
 
             members.AddRange(FederatedInstances);
-            members.AddRange(RemoteInstances.Select(remote => FederationSettings.AuditMember($"{remote.BaseAddress.TrimEnd('/')}/api/")));
+            // A RemoteInstances entry listed twice is the same audit instance
+            members.AddRange(RemoteInstances
+                .Select(remote => FederationSettings.AuditMember($"{remote.BaseAddress.TrimEnd('/')}/api/"))
+                .DistinctBy(member => member.Key, StringComparer.OrdinalIgnoreCase));
 
             return new FederationSettings { DisplayName = InstanceName, Members = members };
         }
 
-        const string LocalMemberKey = "local";
+        public const string LocalMemberKey = "local";
 
         //HINT: acceptance tests only
         public Func<MessageContext, bool> MessageFilter { get; set; }

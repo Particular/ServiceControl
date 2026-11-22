@@ -7,7 +7,6 @@ namespace ServiceControl.AcceptanceTests.Federation
     using AcceptanceTesting;
     using NServiceBus.AcceptanceTesting;
     using NUnit.Framework;
-    using ServiceControl.Federation.Configuration;
 
     /// <summary>
     /// The federation calls the hosting primary in process. These requests re-enter the real
@@ -16,14 +15,6 @@ namespace ServiceControl.AcceptanceTests.Federation
     /// </summary>
     class When_the_hosting_instance_is_a_local_member : AcceptanceTest
     {
-        [SetUp]
-        public void FederateTheHostingInstance() =>
-            SetSettings = settings =>
-            {
-                settings.EnableFederation = true;
-                settings.FederatedInstances = FederationSettings.ParseMembers("""[{ "key": "local", "local": true }]""");
-            };
-
         [Test]
         public async Task Failed_message_pages_are_answered_by_the_local_controllers()
         {

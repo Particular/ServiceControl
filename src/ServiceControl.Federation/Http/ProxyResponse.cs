@@ -38,12 +38,12 @@ public static class ProxyResponse
     /// <c>X-Particular-Incomplete-Results</c> entries: one per member that contributed nothing, named by
     /// its API URL, plus the entries members reported for their own audit instances.
     /// </summary>
-    public static List<string> IncompleteEntries(IEnumerable<MemberResponse> responses, Surface surface)
+    public static List<string> IncompleteEntries(IEnumerable<MemberResponse> responses)
     {
         var entries = new List<string>();
         foreach (var response in responses)
         {
-            var url = response.Member.BaseUri(surface)?.ToString().TrimEnd('/') ?? response.Member.Key;
+            var url = response.Member.BaseUri(response.Surface)?.ToString().TrimEnd('/') ?? response.Member.Key;
             if (response.Failure is { } reason)
             {
                 entries.Add($"{url}:{ReasonName(reason)}");

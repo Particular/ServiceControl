@@ -79,6 +79,19 @@ public static class InstanceIdCodec
         }
     }
 
+    /// <summary>
+    /// Rewrites a list row as <see cref="RewriteTree"/> does. A row without an <c>instance_id</c> comes from the
+    /// member's own store, as every audit instance row does, and is given one that routes back to the member.
+    /// </summary>
+    public static void RewriteRow(JsonNode? row, string memberKey)
+    {
+        RewriteTree(row, memberKey);
+        if (row is JsonObject obj && (obj["instance_id"] is not JsonValue value || !value.TryGetValue<string>(out _)))
+        {
+            obj["instance_id"] = Encode(memberKey, null);
+        }
+    }
+
     public static string RewriteBodyUrl(string url, string memberKey)
     {
         var queryStart = url.IndexOf('?');

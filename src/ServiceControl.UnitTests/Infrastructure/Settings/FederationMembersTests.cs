@@ -44,6 +44,18 @@ namespace ServiceControl.UnitTests.Infrastructure.Settings
         }
 
         [Test]
+        public void A_remote_instance_listed_twice_is_one_audit_member()
+        {
+            var settings = new Settings
+            {
+                FederatedInstances = [],
+                RemoteInstances = [new RemoteInstanceSetting("http://audit-1:44444/api/"), new RemoteInstanceSetting("http://AUDIT-1:44444/api")]
+            };
+
+            Assert.That(settings.CreateFederationSettings().Members.Select(m => m.Key), Is.EqualTo(new[] { "local", "audit-1-44444" }));
+        }
+
+        [Test]
         public void A_local_federated_instance_replaces_the_default_one()
         {
             var settings = new Settings

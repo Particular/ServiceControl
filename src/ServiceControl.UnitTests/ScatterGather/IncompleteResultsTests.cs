@@ -233,8 +233,11 @@ class IncompleteResultsTests
         (_, _) => Task.FromResult(new HttpResponseMessage(statusCode));
 
     class TestApi(Settings settings, IHttpClientFactory factory, Func<CancellationToken, Task<QueryResult<IList<MessagesView>>>> local)
-        : ScatterGatherApiMessageView<object, ScatterGatherApiMessageViewContext>(new object(), settings, factory, new HttpContextAccessor(), NullLogger<TestApi>.Instance)
+        : ScatterGatherApi<object, ScatterGatherApiMessageViewContext, IList<MessagesView>>(new object(), settings, factory, new HttpContextAccessor(), NullLogger<TestApi>.Instance)
     {
         protected override Task<QueryResult<IList<MessagesView>>> LocalQuery(ScatterGatherApiMessageViewContext input, CancellationToken cancellationToken = default) => local(cancellationToken);
+
+        protected override IList<MessagesView> ProcessResults(ScatterGatherApiMessageViewContext input, QueryResult<IList<MessagesView>>[] results) =>
+            [.. results.SelectMany(result => result.Results ?? [])];
     }
 }

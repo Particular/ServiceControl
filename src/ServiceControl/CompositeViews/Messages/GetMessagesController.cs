@@ -30,7 +30,6 @@ namespace ServiceControl.CompositeViews.Messages
         IHttpForwarder forwarder,
         GetAllMessagesApi allMessagesApi,
         GetAllMessagesForEndpointApi allMessagesForEndpointApi,
-        GetAuditCountsForEndpointApi auditCountsForEndpointApi,
         SearchApi api,
         SearchEndpointApi endpointApi,
         ILogger<GetMessagesController> logger)
@@ -63,19 +62,6 @@ namespace ServiceControl.CompositeViews.Messages
             QueryResult<IList<MessagesView>> result = await allMessagesForEndpointApi.Execute(
                 new AllMessagesForEndpointContext(pagingInfo, sortInfo, includeSystemMessages, endpoint),
                 Request.GetEncodedPathAndQuery(), cancellationToken);
-
-            Response.WithScatterGatherResult(result, pagingInfo);
-            return result.Results;
-        }
-
-        // the endpoint name is needed in the route to match the route and forward it as path and query to the remotes
-        [Authorize(Policy = Permissions.ErrorMessagesView)]
-        [Route("endpoints/{endpoint}/audit-count")]
-        [HttpGet]
-        public async Task<IList<AuditCount>> GetEndpointAuditCounts([FromQuery] PagingInfo pagingInfo, string endpoint, CancellationToken cancellationToken = default)
-        {
-            QueryResult<IList<AuditCount>> result = await auditCountsForEndpointApi.Execute(
-                new AuditCountsForEndpointContext(pagingInfo, endpoint), Request.GetEncodedPathAndQuery(), cancellationToken);
 
             Response.WithScatterGatherResult(result, pagingInfo);
             return result.Results;

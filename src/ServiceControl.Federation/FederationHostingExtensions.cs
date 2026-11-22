@@ -90,8 +90,26 @@ public static class FederationHostingExtensions
         MapSurface(endpoints, federator, settings.PrimaryPathBase, PrimaryRoutes.All, Surface.Primary);
         MapSurface(endpoints, federator, settings.MonitoringPathBase, MonitoringRoutes.All, Surface.Monitoring);
 
+        foreach (var local in federator.Registry.All.Where(m => m.IsLocal))
+        {
+            MapLocalMemberNotFound(endpoints, local.BaseUri(Surface.Primary)!.AbsolutePath);
+        }
+
         return endpoints;
     }
+
+    /// <summary>
+    /// A path under the local member's API that no controller serves would otherwise reach the federated
+    /// catch-all. It gets the 404 the instance gives; its controllers win, because their routes are more specific.
+    /// </summary>
+    static void MapLocalMemberNotFound(IEndpointRouteBuilder endpoints, string localPath) =>
+        endpoints.Map(localPath.TrimEnd('/') + "/{**unknown}", context =>
+            {
+                context.Response.StatusCode = StatusCodes.Status404NotFound;
+                return Task.CompletedTask;
+            })
+            .WithDisplayName($"Federation local member: no route under {localPath}")
+            .AllowAnonymous();
 
     static void MapSurface(IEndpointRouteBuilder endpoints, Federator federator, string prefix, IEnumerable<FederatedRoute> routes, Surface surface)
     {

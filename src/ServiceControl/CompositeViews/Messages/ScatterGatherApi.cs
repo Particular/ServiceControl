@@ -60,7 +60,7 @@ namespace ServiceControl.CompositeViews.Messages
 
         public async Task<QueryResult<TOut>> Execute(TIn input, string pathAndQuery, CancellationToken cancellationToken = default)
         {
-            var remotes = Settings.RemoteInstances;
+            var remotes = Remotes(Settings);
             var instanceId = Settings.InstanceId;
             var authorizationHeader = HttpContextAccessor.HttpContext?.Request.Headers.Authorization.ToString();
 
@@ -111,6 +111,11 @@ namespace ServiceControl.CompositeViews.Messages
         /// remotes answers "nothing" locally without that meaning anything about the data.
         /// </summary>
         protected virtual bool LocalInstanceParticipates => true;
+
+        /// <summary>
+        /// The remote instances the query reaches besides this instance's own store.
+        /// </summary>
+        protected virtual RemoteInstanceSetting[] Remotes(Settings settings) => settings.RemoteInstances;
 
         async Task<QueryResult<TOut>> LocalCall(TIn input, string instanceId, CancellationToken cancellationToken)
         {

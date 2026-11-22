@@ -12,41 +12,32 @@ A `NewEndpointDetected` event is published when a node's Heartbeat component det
 
 A `MessageFailureResolvedByRetry` event is published when an audit message is detected that contains ServiceControl retry headers. The primary instance subscribes to this event in order to mark the failed message record as successfully retried.
 
-## Scatter-gather HTTP interactions
+## Federated HTTP interactions
 
-The second category of communication patterns is HTTP-based scatter-gather. In this pattern the primary instance executes the request locally and also sends it to all registered secondary instances. The primary instance then combines all the responses and returns the result to the client.
+The second category of communication patterns is the federated API. The primary instance serves it at `/api` and serves its own API at `/api/instance`. The federation sends each client request to the federated instances that serve that part of the API, merges their responses, and returns one response. The code is in `src/ServiceControl.Federation`.
 
-### GetKnownEndpointsApi
+The federated instances are, in this order:
 
-This API is used by ServiceInsight to show endpoint-based filtering options.
+ * the primary instance itself, called in process rather than over HTTP
+ * the instances listed in the `FederatedInstances` setting, which may include other primary instances
+ * every `RemoteInstances` entry, as an audit instance
 
-### GetSagaByIdApi
+The first primary instance is the lead member. It answers requests that cannot be merged.
 
-This API is used by ServiceInsight's saga view.
+### Message views
 
-### ScatterGatherApiMessageView
+Message lists, search, conversations and `messages2` reach the primary instances, for their failed messages, and the audit instances. Saga history and audit counts reach only the audit instances. Each instance answers from its own store; the federation de-duplicates and orders the rows.
 
-These API calls return all messages that match criteria such as ID or correlation ID. They include:
+The federation also sets `instance_id` on every row and on its `body_url` to `{memberKey}~{memberInstanceId}`. An empty `memberInstanceId` means the member's own store, which is the case for every audit instance row.
 
- * `GetAllMessagesApi`
- * `GetAllMessagesForEndpointApi`
- * `MessagesByConversationApi`
- * `SearchApi`
- * `SearchEndpointApi`
+### Routed requests
 
-In addition to aggregating the results from the secondary instances, these calls change parts of the response content:
+A request that names an `instance_id`, such as a message body or a retry, goes to the member the key identifies. A command for a record, such as archiving a failed message, goes to the members that hold it. When no member holds it, the lead member answers.
 
- * Rewrite the returned message body URL to include the ID of node that contains a given message record
- * Add an attribute containing the ID of the node that contains a given message record
+## Remaining direct interactions
 
-## Routed HTTP interactions
+These parts of the primary instance still call the audit instances in `RemoteInstances` directly:
 
-The third category of communication patterns is based on routing HTTP requests to secondary instances based on node ID present in the query string. The client application (ServiceInsight) always sends the requests to the primary instance and the primary instance forwards them to the secondary instances.
-
-### RetryMessagesApi
-
-When a message is being retried, ServiceInsight includes the node ID in the retry request.
-
-### GetBodyByIdApi
-
-When ServiceInsight fetches the body of a message, it uses the URL provided by ServiceControl. The URL includes the ID of the node that contains the message record.
+ * the licensing component's audit throughput collection, through `GetAuditCountsForEndpointApi` and `ConfigurationApi`
+ * the `CheckRemotes` custom check, which reports audit instances that cannot be reached
+ * `RemotePlatformConnectionDetailsProvider`, which adds the audit instances' connection details to `/api/instance/connection`

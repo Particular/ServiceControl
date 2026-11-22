@@ -214,7 +214,7 @@ Forwarding Error Messages:          {settings.ForwardErrorMessages}
 ServiceControl Logging Level:       {settings.LoggingSettings.LogLevel}
 Selected Transport Customization:   {settings.TransportType}
 Integrated ServicePulse:            {(settings.EnableIntegratedServicePulse ? "Enabled" : "Disabled")}
-Federation:                         {(settings.EnableFederation ? $"Enabled ({settings.FederatedInstances.Length} instances)" : "Disabled")}
+Federated Instances:                {settings.CreateFederationSettings().Members.Count}
 -------------------------------------------------------------";
 
             var logger = LoggerUtil.CreateStaticLogger(typeof(HostApplicationBuilderExtensions), settings.LoggingSettings.LogLevel);

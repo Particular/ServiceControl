@@ -24,6 +24,9 @@ namespace ServiceControl.CompositeViews.Messages
         {
         }
 
+        // The federation combines the message views of the primary and audit instances.
+        protected sealed override RemoteInstanceSetting[] Remotes(Settings settings) => [];
+
         protected override IList<MessagesView> ProcessResults(TInput input, QueryResult<IList<MessagesView>>[] results)
         {
             var deduplicated = new Dictionary<string, MessagesView>();

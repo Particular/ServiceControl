@@ -21,6 +21,13 @@ static class PrimaryHandlers
     const Surface Primary = Surface.Primary;
 
     /// <summary>
+    /// Message lists combine the primary instances' failed messages with the audit instances' messages.
+    /// </summary>
+    static readonly Surface[] PrimaryAndAudit = [Surface.Primary, Surface.Audit];
+
+    static readonly Surface[] AuditOnly = [Surface.Audit];
+
+    /// <summary>
     /// The root document: the lead member's, with every absolute URL pointing at the proxy.
     /// </summary>
     public static async Task Root(Federator f, HttpContext context)
@@ -126,20 +133,42 @@ static class PrimaryHandlers
     }
 
     /// <summary>
-    /// The members' audit instances, plus every non-lead member primary as a remote error instance,
-    /// which ServicePulse already shows in platform health.
+    /// The audit members, the audit instances of the other member primaries, and every non-lead member
+    /// primary as a remote error instance, which ServicePulse already shows in platform health.
     /// </summary>
     public static async Task Remotes(Federator f, HttpContext context)
     {
         var members = f.Members(Primary);
-        var remotesTask = f.FanOut(context, Primary, "configuration/remotes");
+        var auditTask = f.FanOut(context, AuditOnly, "configuration");
+        // The local member's own remotes are the audit members.
+        var remotesTask = f.Gateway.SendAll(members.Where(m => !m.IsLocal), Primary, ProxyRequest.Get(context, "configuration/remotes"), context.RequestAborted);
         var configurationsTask = f.Gateway.SendAll(members.Skip(1), Primary, ProxyRequest.Get(context, "configuration"), context.RequestAborted);
+        var audits = await auditTask;
         var remotes = await remotesTask;
         var configurations = await configurationsTask;
 
+        var result = new JsonArray();
+        foreach (var audit in audits)
+        {
+            var entry = new JsonObject
+            {
+                // The address without "api/", as a primary reports its RemoteInstances
+                ["api_uri"] = new Uri(audit.Member.BaseUri(Surface.Audit)!, "..").ToString(),
+                ["version"] = audit.Member.Version(Surface.Audit) ?? "Unknown",
+                ["status"] = audit.IsSuccess ? "online" : audit.Failure == FailureReason.Unavailable ? "unavailable" : "error"
+            };
+            if (audit.IsSuccess)
+            {
+                var auditConfiguration = audit.Json()?.DeepClone();
+                InstanceNames.QualifyConfiguration(auditConfiguration, audit.Member);
+                entry["configuration"] = auditConfiguration;
+            }
+
+            result.Add(entry);
+        }
+
         // Not de-duplicated by api_uri: it is the address the member's own primary uses, so two
         // installations can list different audit instances under the same one.
-        var result = new JsonArray();
         foreach (var response in remotes.Where(r => r.IsSuccess))
         {
             foreach (var remote in response.Array().OfType<JsonNode>())
@@ -173,36 +202,41 @@ static class PrimaryHandlers
     }
 
     /// <summary>
-    /// The routes the caller may invoke: those allowed on every member that answered, because
-    /// broadcast commands reach every member.
+    /// The routes the caller may invoke: per instance type, those allowed on every member of that type that
+    /// answered, because broadcast commands reach every member.
     /// </summary>
-    public static Task MyRoutes(Federator f, HttpContext context) => MyRoutes(f, context, Primary, "my/routes");
+    public static Task MyRoutes(Federator f, HttpContext context) => MyRoutes(f, context, Primary, PrimaryAndAudit, "my/routes");
 
-    public static async Task MyRoutes(Federator f, HttpContext context, Surface surface, string memberTarget)
+    public static async Task MyRoutes(Federator f, HttpContext context, Surface surface, IReadOnlyList<Surface> reach, string memberTarget)
     {
-        var responses = await f.FanOut(context, surface, memberTarget);
+        var responses = await f.FanOut(context, reach, memberTarget);
         if (await f.NothingAnswered(context, surface, responses, notFoundIsAnAnswer: false))
         {
             return;
         }
 
         var answered = responses.Where(r => r.IsSuccess).ToList();
-        var successes = answered.Select(r => r.Json()).ToList();
-        var memberRoutes = answered.Zip(successes, (response, json) => RebasedRoutes(response.Member, surface, json)).ToList();
-        var allowedEverywhere = memberRoutes
-            .Select(r => r.Select(RouteKey).ToHashSet(StringComparer.Ordinal))
-            .Aggregate((a, b) =>
+        var routes = new JsonArray();
+        var listed = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var sameType in answered.GroupBy(r => r.Surface))
+        {
+            var memberRoutes = sameType.Select(response => RebasedRoutes(response.Member, response.Surface, response.Json())).ToList();
+            var allowedEverywhere = memberRoutes
+                .Select(r => r.Select(RouteKey).ToHashSet(StringComparer.Ordinal))
+                .Aggregate((a, b) =>
+                {
+                    a.IntersectWith(b);
+                    return a;
+                });
+
+            foreach (var route in memberRoutes[0].Where(route => allowedEverywhere.Contains(RouteKey(route)) && listed.Add(RouteKey(route))))
             {
-                a.IntersectWith(b);
-                return a;
-            });
+                routes.Add(route.DeepClone());
+            }
+        }
 
-        var routes = new JsonArray([.. memberRoutes[0]
-            .Where(route => allowedEverywhere.Contains(RouteKey(route)))
-            .Select(route => route.DeepClone())]);
-
-        var roles = new JsonArray([.. successes
-            .SelectMany(s => JsonValues.At(s, "roles") as JsonArray ?? [])
+        var roles = new JsonArray([.. answered
+            .SelectMany(r => JsonValues.At(r.Json(), "roles") as JsonArray ?? [])
             .Select(JsonValues.AsText)
             .OfType<string>()
             .Distinct(StringComparer.Ordinal)
@@ -293,7 +327,8 @@ static class PrimaryHandlers
             Primary,
             RowOrder.Messages(ProxyRequest.Query(context, "sort"), ProxyRequest.Query(context, "direction")),
             deduplicationKey: MessageKey,
-            transform: (row, member) => InstanceIdCodec.RewriteTree(row, member.Key));
+            transform: (row, member) => InstanceIdCodec.RewriteRow(row, member.Key),
+            reach: PrimaryAndAudit);
 
     public static Task Messages2(Federator f, HttpContext context) =>
         f.TopN(
@@ -302,7 +337,8 @@ static class PrimaryHandlers
             RowOrder.Messages(ProxyRequest.Query(context, "sort"), ProxyRequest.Query(context, "direction")),
             "page_size",
             MessageKey,
-            (row, member) => InstanceIdCodec.RewriteTree(row, member.Key));
+            (row, member) => InstanceIdCodec.RewriteRow(row, member.Key),
+            PrimaryAndAudit);
 
     static string? MessageKey(JsonNode row) => $"{JsonValues.Text(row, "receiving_endpoint.name")}-{JsonValues.Text(row, "message_id")}";
 
@@ -447,7 +483,7 @@ static class PrimaryHandlers
 
     public static async Task AuditCounts(Federator f, HttpContext context)
     {
-        var responses = await f.FanOut(context, Primary);
+        var responses = await f.FanOut(context, AuditOnly, f.Target(context, Primary));
         if (await f.NothingAnswered(context, Primary, responses))
         {
             return;
@@ -536,12 +572,11 @@ static class PrimaryHandlers
     }
 
     /// <summary>
-    /// Saga history may be spread over members; changes are merged newest first, as
-    /// <c>GetSagaByIdApi</c> does across audit instances.
+    /// Saga history may be spread over audit instances; changes are merged newest first.
     /// </summary>
     public static async Task Saga(Federator f, HttpContext context)
     {
-        var responses = await f.FanOut(context, Primary);
+        var responses = await f.FanOut(context, AuditOnly, f.Target(context, Primary));
         if (await f.NothingAnswered(context, Primary, responses))
         {
             return;
@@ -585,7 +620,8 @@ static class PrimaryHandlers
             && f.Registry.Find(memberKey) is { } owner)
         {
             var target = TargetWithInstanceId(f, context, memberInstanceId);
-            using var response = await f.Gateway.SendStreaming(owner, Primary, new MemberRequest(HttpMethod.Get, target, authorization, Accept: accept), context.RequestAborted);
+            var surface = owner.Serves(Primary) ? Primary : Surface.Audit;
+            using var response = await f.Gateway.SendStreaming(owner, surface, new MemberRequest(HttpMethod.Get, target, authorization, Accept: accept), context.RequestAborted);
             if (response == null)
             {
                 await ProxyResponse.Problem(context, StatusCodes.Status502BadGateway, $"Member '{owner.Key}' did not answer.", cancellationToken: context.RequestAborted);
@@ -597,9 +633,9 @@ static class PrimaryHandlers
         }
 
         var fallbackTarget = TargetWithInstanceId(f, context, null);
-        foreach (var member in f.Members(Primary))
+        foreach (var (member, surface) in PrimaryAndAudit.SelectMany(surface => f.Members(surface).Select(member => (member, surface))))
         {
-            using var response = await f.Gateway.SendStreaming(member, Primary, new MemberRequest(HttpMethod.Get, fallbackTarget, authorization, Accept: accept), context.RequestAborted);
+            using var response = await f.Gateway.SendStreaming(member, surface, new MemberRequest(HttpMethod.Get, fallbackTarget, authorization, Accept: accept), context.RequestAborted);
             if (response is { StatusCode: not System.Net.HttpStatusCode.NotFound })
             {
                 await ProxyResponse.RelayStreaming(context, response, context.RequestAborted);

@@ -54,6 +54,17 @@ public sealed class Federator(
 
     public Task<MemberResponse[]> FanOut(HttpContext context, Surface surface) => FanOut(context, surface, Target(context, surface));
 
+    /// <summary>
+    /// Sends the same request to the members of every surface in <paramref name="reach"/>, in that order, so a
+    /// merge that keeps "the first" value prefers the earlier surface.
+    /// </summary>
+    public async Task<MemberResponse[]> FanOut(HttpContext context, IReadOnlyList<Surface> reach, string target)
+    {
+        var request = ProxyRequest.Get(context, target);
+        var responses = await Task.WhenAll(reach.Select(surface => gateway.SendAll(Members(surface), surface, request, context.RequestAborted)));
+        return [.. responses.SelectMany(r => r)];
+    }
+
     public ResponseMeta Meta(Surface surface, IReadOnlyCollection<MemberResponse> responses, long? totalCount = null, string variant = "", string? link = null, IEnumerable<string>? extraIncomplete = null) =>
         new()
         {
@@ -61,7 +72,7 @@ public sealed class Federator(
             ETag = EntityTags.Combine(responses, variant),
             Version = LowestVersion(surface),
             Link = link,
-            Incomplete = [.. ProxyResponse.IncompleteEntries(responses, surface), .. extraIncomplete ?? []]
+            Incomplete = [.. ProxyResponse.IncompleteEntries(responses), .. extraIncomplete ?? []]
         };
 
     /// <summary>
@@ -89,7 +100,7 @@ public sealed class Federator(
             return true;
         }
 
-        var incomplete = ProxyResponse.IncompleteEntries(responses, surface);
+        var incomplete = ProxyResponse.IncompleteEntries(responses);
         if (responses.Count == 0)
         {
             await ProxyResponse.Problem(context, StatusCodes.Status404NotFound, $"No member serves the {surface} API.", incomplete, context.RequestAborted);
@@ -166,7 +177,7 @@ public sealed class Federator(
             return;
         }
 
-        var incomplete = ProxyResponse.IncompleteEntries(responses.Where(r => r != chosen), surface);
+        var incomplete = ProxyResponse.IncompleteEntries(responses.Where(r => r != chosen));
         if (incomplete.Count > 0)
         {
             context.Response.Headers[ProxyResponse.IncompleteResultsHeader] = string.Join(", ", incomplete);
@@ -190,7 +201,7 @@ public sealed class Federator(
         var hits = responses.Where(r => r.IsSuccess).ToList();
         if (hits.Count == 0)
         {
-            await ProxyResponse.Problem(context, StatusCodes.Status404NotFound, "Not found on any member.", ProxyResponse.IncompleteEntries(responses, surface), context.RequestAborted);
+            await ProxyResponse.Problem(context, StatusCodes.Status404NotFound, "Not found on any member.", ProxyResponse.IncompleteEntries(responses), context.RequestAborted);
             return;
         }
 
@@ -230,9 +241,9 @@ public sealed class Federator(
     /// <summary>
     /// U: member arrays are concatenated, optionally de-duplicated by key (earliest member wins).
     /// </summary>
-    public async Task Union(HttpContext context, Surface surface, Func<JsonNode, string?>? deduplicationKey = null, OwnedRecord? kind = null, string idField = "id", bool totalFromRows = false)
+    public async Task Union(HttpContext context, Surface surface, Func<JsonNode, string?>? deduplicationKey = null, OwnedRecord? kind = null, string idField = "id", bool totalFromRows = false, IReadOnlyList<Surface>? reach = null)
     {
-        var responses = await FanOut(context, surface);
+        var responses = await FanOut(context, reach ?? [surface], Target(context, surface));
         if (await NothingAnswered(context, surface, responses))
         {
             return;
@@ -276,7 +287,8 @@ public sealed class Federator(
         OwnedRecord? kind = null,
         string idField = "id",
         Func<JsonNode, string?>? deduplicationKey = null,
-        Action<JsonNode, Member>? transform = null)
+        Action<JsonNode, Member>? transform = null,
+        IReadOnlyList<Surface>? reach = null)
     {
         var page = ProxyRequest.IntQuery(context, "page", 1);
         var pageSize = ProxyRequest.IntQuery(context, "per_page", DefaultPageSize);
@@ -287,7 +299,7 @@ public sealed class Federator(
             ? ProxyRequest.WithQuery(context, Prefix(surface), ProxyRequest.QueryWith(context, ("page", "1"), ("per_page", depth.ToString(CultureInfo.InvariantCulture))))
             : Target(context, surface);
 
-        var responses = await FanOut(context, surface, target);
+        var responses = await FanOut(context, reach ?? [surface], target);
         if (await NothingAnswered(context, surface, responses))
         {
             return;
@@ -312,9 +324,9 @@ public sealed class Federator(
     /// <summary>
     /// W: lists without offsets (messages2) are forwarded unchanged; the merged top N is exact.
     /// </summary>
-    public async Task TopN(HttpContext context, Surface surface, RowOrder order, string pageSizeParameter, Func<JsonNode, string?>? deduplicationKey = null, Action<JsonNode, Member>? transform = null)
+    public async Task TopN(HttpContext context, Surface surface, RowOrder order, string pageSizeParameter, Func<JsonNode, string?>? deduplicationKey = null, Action<JsonNode, Member>? transform = null, IReadOnlyList<Surface>? reach = null)
     {
-        var responses = await FanOut(context, surface);
+        var responses = await FanOut(context, reach ?? [surface], Target(context, surface));
         if (await NothingAnswered(context, surface, responses))
         {
             return;

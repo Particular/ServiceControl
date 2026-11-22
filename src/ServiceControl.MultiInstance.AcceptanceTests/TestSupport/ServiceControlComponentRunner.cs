@@ -14,6 +14,7 @@ namespace ServiceControl.MultiInstance.AcceptanceTests.TestSupport
     using NServiceBus.AcceptanceTesting;
     using NServiceBus.AcceptanceTesting.Support;
     using ServiceBus.Management.Infrastructure.Settings;
+    using ServiceControl.Federation.Members;
     using AuditInstanceSettings = ServiceControl.Audit.Infrastructure.Settings.Settings;
     using AuditInstanceTestsSupport = ServiceControl.Audit.AcceptanceTests.TestSupport;
     using EndpointConfiguration = NServiceBus.EndpointConfiguration;
@@ -105,6 +106,11 @@ namespace ServiceControl.MultiInstance.AcceptanceTests.TestSupport
                             primaryHostBuilder.Services.AddKeyedSingleton<Func<HttpMessageHandler>>(remoteInstance.InstanceId, () => throw new InvalidOperationException($"There is no registered HttpMessageHandler factory for instance {remoteInstance.BaseAddress}."));
                         }
                     }
+
+                    var remoteInstances = ((PrimaryInstanceSettings)SettingsPerInstance[PrimaryInstanceSettings.DEFAULT_INSTANCE_NAME]).RemoteInstances;
+                    primaryHostBuilder.Services
+                        .AddHttpClient(MemberGateway.HttpClientName)
+                        .ConfigurePrimaryHttpMessageHandler(provider => new RemoteInstanceRoutingHandler(provider, remoteInstances));
 
                     primaryHostBuilderCustomization(primaryHostBuilder);
                 },

@@ -170,15 +170,23 @@ class LocalMemberTests
     }
 
     [Test]
-    public async Task An_unknown_instance_route_does_not_recurse()
+    public async Task An_unknown_instance_route_is_not_found()
     {
         var response = await client.GetAsync("api/instance/unknown");
 
         using (Assert.EnterMultipleScope())
         {
-            Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.BadGateway));
-            Assert.That(innerRequests, Has.Exactly(1).Matches<string>(r => r.EndsWith("/api/instance/instance/unknown")));
+            Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.NotFound));
+            Assert.That(innerRequests, Has.None.Contains("/api/instance/instance/"), "the federation did not take the request");
         }
+    }
+
+    [Test]
+    public async Task An_unknown_federated_route_gets_the_local_members_404()
+    {
+        var response = await client.GetAsync("api/not-a-route");
+
+        Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.NotFound));
     }
 
     [Test]

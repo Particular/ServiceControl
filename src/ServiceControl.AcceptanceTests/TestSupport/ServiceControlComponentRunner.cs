@@ -138,33 +138,24 @@
                 hostBuilder.AddServiceControlAuthorization(settings.OpenIdConnectSettings);
                 hostBuilder.AddServiceControl(settings, configuration);
                 hostBuilder.AddServiceControlHttps(settings.HttpsSettings);
-                hostBuilder.AddServiceControlApi(settings.CorsSettings, settings.EnableFederation);
+                hostBuilder.AddServiceControlApi(settings.CorsSettings);
 
                 // AddServiceControl clears all logging providers, so we need to re-add the context appender after it
                 hostBuilder.Logging.AddContextAppender(context);
                 hostBuilder.AddServiceControlTesting(settings);
 
-                hostBuilderCustomization(hostBuilder);
+                hostBuilder.Services.AddServiceControlFederation(settings.CreateFederationSettings());
 
-                if (settings.EnableFederation)
-                {
-                    hostBuilder.Services.AddServiceControlFederation(settings.CreateFederationSettings());
-                }
+                // Last, so a test can replace what ServiceControl and the federation registered, such as the HTTP handler for the federated instances
+                hostBuilderCustomization(hostBuilder);
 
                 host = hostBuilder.Build();
 
-                if (settings.EnableFederation)
-                {
-                    host.UseServiceControlFederationLocalMember();
-                }
-
+                host.UseServiceControlFederationLocalMember();
                 host.UseTestRemoteIp();
                 host.UseServiceControlAuthentication(settings.OpenIdConnectSettings.Enabled);
                 host.UseServiceControl(settings.ForwardedHeadersSettings, settings.HttpsSettings);
-                if (settings.EnableFederation)
-                {
-                    host.MapServiceControlFederation();
-                }
+                host.MapServiceControlFederation();
 
                 await host.StartAsync();
                 DomainEvents = host.Services.GetRequiredService<IDomainEvents>();
