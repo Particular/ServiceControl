@@ -26,6 +26,7 @@
     using Particular.ServiceControl;
     using Particular.ServiceControl.Hosting;
     using ServiceBus.Management.Infrastructure.Settings;
+    using ServiceControl.Federation;
     using ServiceControl.Infrastructure;
     using LogLevel = Microsoft.Extensions.Logging.LogLevel;
 
@@ -137,7 +138,7 @@
                 hostBuilder.AddServiceControlAuthorization(settings.OpenIdConnectSettings);
                 hostBuilder.AddServiceControl(settings, configuration);
                 hostBuilder.AddServiceControlHttps(settings.HttpsSettings);
-                hostBuilder.AddServiceControlApi(settings.CorsSettings);
+                hostBuilder.AddServiceControlApi(settings.CorsSettings, settings.EnableFederation);
 
                 // AddServiceControl clears all logging providers, so we need to re-add the context appender after it
                 hostBuilder.Logging.AddContextAppender(context);
@@ -145,11 +146,26 @@
 
                 hostBuilderCustomization(hostBuilder);
 
+                if (settings.EnableFederation)
+                {
+                    hostBuilder.Services.AddServiceControlFederation(settings.CreateFederationSettings());
+                }
+
                 host = hostBuilder.Build();
+
+                if (settings.EnableFederation)
+                {
+                    host.UseServiceControlFederationLocalMember();
+                }
 
                 host.UseTestRemoteIp();
                 host.UseServiceControlAuthentication(settings.OpenIdConnectSettings.Enabled);
                 host.UseServiceControl(settings.ForwardedHeadersSettings, settings.HttpsSettings);
+                if (settings.EnableFederation)
+                {
+                    host.MapServiceControlFederation();
+                }
+
                 await host.StartAsync();
                 DomainEvents = host.Services.GetRequiredService<IDomainEvents>();
                 // Bring this back and look into the base address of the client

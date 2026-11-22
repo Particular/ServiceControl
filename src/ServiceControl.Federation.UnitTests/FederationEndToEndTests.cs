@@ -246,8 +246,8 @@ class FederationEndToEndTests
 
     static async Task<(WebApplication, HttpClient)> StartProxy(params FakeMember[] members)
     {
-        // The tests address the federated surfaces at /api and /monitoring for readability; a hosting
-        // primary uses FederationSettings.DefaultPrimaryPathBase and DefaultMonitoringPathBase.
+        // The tests address the federated monitoring surface at /monitoring for readability; a hosting
+        // primary uses FederationSettings.DefaultMonitoringPathBase.
         var settings = new FederationSettings
         {
             DisplayName = "Federation under test",

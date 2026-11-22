@@ -85,13 +85,10 @@
                     IsIntegrated = true
                 };
 
-                // The embedded ServicePulse shows the federated view; /api/ remains this instance's own API,
-                // which the federation itself calls when this instance is one of the members.
                 if (EnableFederation)
                 {
                     ServicePulseSettings = ServicePulseSettings with
                     {
-                        ServiceControlUrl = $"{FederationSettings.DefaultPrimaryPathBase}/",
                         MonitoringUrl = CreateFederationSettings().HasMonitoring ? $"{FederationSettings.DefaultMonitoringPathBase}/" : ServicePulseSettings.MonitoringUrl
                     };
                 }
@@ -143,7 +140,8 @@
 
         /// <summary>
         /// Hosts the federated API, which presents several ServiceControl installations as one, under
-        /// <see cref="FederationSettings.DefaultPrimaryPathBase"/>.
+        /// <see cref="FederationSettings.DefaultPrimaryPathBase"/>. This instance's own API moves to
+        /// <c>/api/instance/</c>, where other federations reach it as a member.
         /// </summary>
         public bool EnableFederation { get; set; }
 

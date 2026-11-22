@@ -186,18 +186,20 @@ static class PrimaryHandlers
             return;
         }
 
-        var successes = responses.Where(r => r.IsSuccess).Select(r => r.Json()).ToList();
-        var allowedEverywhere = successes
-            .Select(s => (JsonValues.At(s, "routes") as JsonArray ?? []).Select(RouteKey).ToHashSet(StringComparer.Ordinal))
+        var answered = responses.Where(r => r.IsSuccess).ToList();
+        var successes = answered.Select(r => r.Json()).ToList();
+        var memberRoutes = answered.Zip(successes, (response, json) => RebasedRoutes(response.Member, surface, json)).ToList();
+        var allowedEverywhere = memberRoutes
+            .Select(r => r.Select(RouteKey).ToHashSet(StringComparer.Ordinal))
             .Aggregate((a, b) =>
             {
                 a.IntersectWith(b);
                 return a;
             });
 
-        var routes = new JsonArray([.. (JsonValues.At(successes[0], "routes") as JsonArray ?? [])
+        var routes = new JsonArray([.. memberRoutes[0]
             .Where(route => allowedEverywhere.Contains(RouteKey(route)))
-            .Select(route => route?.DeepClone())]);
+            .Select(route => route.DeepClone())]);
 
         var roles = new JsonArray([.. successes
             .SelectMany(s => JsonValues.At(s, "roles") as JsonArray ?? [])
@@ -207,6 +209,33 @@ static class PrimaryHandlers
             .Select(role => (JsonNode)role)]);
 
         await ProxyResponse.WriteJson(context, new JsonObject { ["roles"] = roles, ["routes"] = routes }, new ResponseMeta { Version = f.LowestVersion(surface) }, context.RequestAborted);
+    }
+
+    /// <summary>
+    /// The member's routes as a client addresses an instance of that kind. A member served from a
+    /// different path, such as the local member's <c>/api/instance/</c>, reports its templates under that path.
+    /// </summary>
+    static List<JsonNode> RebasedRoutes(Member member, Surface surface, JsonNode? json)
+    {
+        var memberBase = member.BaseUri(surface)?.AbsolutePath ?? "/";
+        var clientBase = surface == Primary ? "/api/" : "/";
+        var routes = new List<JsonNode>();
+        foreach (var route in (JsonValues.At(json, "routes") as JsonArray ?? []).OfType<JsonNode>())
+        {
+            var template = JsonValues.Text(route, "url_template") ?? "";
+            if (memberBase != clientBase && template.StartsWith(memberBase, StringComparison.OrdinalIgnoreCase))
+            {
+                var rebased = route.DeepClone();
+                rebased["url_template"] = clientBase + template[memberBase.Length..];
+                routes.Add(rebased);
+            }
+            else
+            {
+                routes.Add(route);
+            }
+        }
+
+        return routes;
     }
 
     static string RouteKey(JsonNode? route)

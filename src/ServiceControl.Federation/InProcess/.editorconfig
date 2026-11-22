@@ -1,0 +1,6 @@
+[*.cs]
+
+# Justification: these types implement server features and Stream overrides whose signatures ASP.NET Core and the BCL fix
+dotnet_diagnostic.PS0003.severity = none
+dotnet_diagnostic.PS0013.severity = none
+dotnet_diagnostic.PS0018.severity = none

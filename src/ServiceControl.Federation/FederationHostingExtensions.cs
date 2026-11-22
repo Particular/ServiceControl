@@ -5,10 +5,13 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Net;
 using System.Net.Http;
+using System.Threading.Tasks;
 using Api;
 using Configuration;
+using InProcess;
 using Members;
 using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -41,7 +44,33 @@ public static class FederationHostingExtensions
                 PooledConnectionLifetime = TimeSpan.FromMinutes(5)
             });
 
+        services.AddSingleton<LocalPipeline>();
+        services
+            .AddHttpClient(MemberGateway.LocalHttpClientName, client => client.Timeout = System.Threading.Timeout.InfiniteTimeSpan)
+            .ConfigurePrimaryHttpMessageHandler(provider => ActivatorUtilities.CreateInstance<InProcessMemberHandler>(provider))
+            .SetHandlerLifetime(System.Threading.Timeout.InfiniteTimeSpan);
+
         return services;
+    }
+
+    /// <summary>
+    /// Lets the local member's requests enter the request pipeline at this point. Call it first, before
+    /// any other middleware. It also adds routing here, because WebApplication otherwise adds routing in
+    /// front of the application's middleware, where a request entering at this point would never pass.
+    /// For the same reason the host must add authorization explicitly after this call rather than rely
+    /// on WebApplication adding it.
+    /// </summary>
+    public static IApplicationBuilder UseServiceControlFederationLocalMember(this IApplicationBuilder app)
+    {
+        var pipeline = app.ApplicationServices.GetRequiredService<LocalPipeline>();
+        app.Properties[LocalMemberCapturedKey] = true;
+        app.Use(next =>
+        {
+            pipeline.Capture(next);
+            return next;
+        });
+
+        return app.UseRouting();
     }
 
     /// <summary>
@@ -52,6 +81,11 @@ public static class FederationHostingExtensions
     {
         var federator = endpoints.ServiceProvider.GetRequiredService<Federator>();
         var settings = federator.Settings;
+
+        if (settings.Members.Any(m => m.Local) && endpoints is IApplicationBuilder app && !app.Properties.ContainsKey(LocalMemberCapturedKey))
+        {
+            throw new InvalidOperationException($"A federated instance is marked 'local', but the request pipeline was not captured. Call {nameof(UseServiceControlFederationLocalMember)} before any other middleware.");
+        }
 
         MapSurface(endpoints, federator, settings.PrimaryPathBase, PrimaryRoutes.All, Surface.Primary);
         MapSurface(endpoints, federator, settings.MonitoringPathBase, MonitoringRoutes.All, Surface.Monitoring);
@@ -65,7 +99,7 @@ public static class FederationHostingExtensions
 
         foreach (var route in routes)
         {
-            var endpoint = group.MapMethods(route.Template, route.Methods, context => route.Handler(federator, context))
+            var endpoint = group.MapMethods(route.Template, route.Methods, context => RejectedAsLoop(federator, context) ? Task.CompletedTask : route.Handler(federator, context))
                 .WithDisplayName($"Federation {surface} {string.Join('/', route.Methods)} {route.Template} [{route.Strategy}]");
 
             // The members decide what the caller may do; anonymous routes on the members stay anonymous here.
@@ -77,10 +111,33 @@ public static class FederationHostingExtensions
 
         group.Map("{**unmapped}", context =>
         {
+            if (RejectedAsLoop(federator, context))
+            {
+                return Task.CompletedTask;
+            }
+
             federator.Logger.LogWarning("No federation strategy for {Method} {Path}; answering from the lead member", context.Request.Method, context.Request.Path);
             return federator.Lead(context, surface);
         });
     }
 
+    /// <summary>
+    /// Answers 508 when a federation sent the request: a member's URL that reaches a federated API, its
+    /// own or another, would aggregate federations instead of instances.
+    /// </summary>
+    static bool RejectedAsLoop(Federator federator, HttpContext context)
+    {
+        if (!context.Request.Headers.ContainsKey(MemberGateway.FederatedRequestHeader))
+        {
+            return false;
+        }
+
+        federator.Logger.LogError("A federation sent {Method} {Path} to a federated API. Point every federated instance's api_uri at an instance API, such as a federating instance's /api/instance/", context.Request.Method, context.Request.Path);
+        context.Response.StatusCode = StatusCodes.Status508LoopDetected;
+        return true;
+    }
+
     public static IReadOnlyList<FederatedRoute> AllRoutes => [.. PrimaryRoutes.All.Concat(MonitoringRoutes.All)];
+
+    const string LocalMemberCapturedKey = "ServiceControl.Federation.LocalMemberCaptured";
 }

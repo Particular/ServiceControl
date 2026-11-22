@@ -24,6 +24,7 @@ public sealed class Member : IEquatable<Member>
         PrimaryUri = WithTrailingSlash(settings.PrimaryUrl);
         MonitoringUri = string.IsNullOrWhiteSpace(settings.MonitoringUrl) ? null : WithTrailingSlash(settings.MonitoringUrl);
         IsLead = isLead;
+        IsLocal = settings.Local;
     }
 
     public string Key { get; }
@@ -35,6 +36,13 @@ public sealed class Member : IEquatable<Member>
     public Uri? MonitoringUri { get; }
 
     public bool IsLead { get; }
+
+    /// <summary>
+    /// The hosting primary, whose primary surface is called in process rather than over HTTP.
+    /// </summary>
+    public bool IsLocal { get; }
+
+    public bool IsServedInProcess(Surface surface) => IsLocal && surface == Surface.Primary;
 
     public Uri? BaseUri(Surface surface) => surface == Surface.Primary ? PrimaryUri : MonitoringUri;
 

@@ -87,7 +87,9 @@ namespace ServiceControl.Infrastructure.WebApi
                 return;
             }
 
+            // Links are relative to the API root a client uses, which the federated /api/ also serves
             var path = Uri.UnescapeDataString(response.HttpContext.Request.Path)
+                .Replace(InstanceApiRouteConvention.InstanceApiPath, string.Empty)
                 .Replace("/api/", string.Empty); // NOTE: Strips off the /api/ for backwards compat
 
             // Currently not making a copy of the query collection for every add link call because the code assumes

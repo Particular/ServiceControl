@@ -18,6 +18,13 @@ using Microsoft.Extensions.Logging;
 public sealed class MemberGateway(IHttpClientFactory httpClientFactory, FederationSettings settings, ILogger<MemberGateway> logger)
 {
     public const string HttpClientName = "federation-members";
+    public const string LocalHttpClientName = "federation-local-member";
+
+    /// <summary>
+    /// Marks a request the federation sends to a member, so a federation that receives one knows it was
+    /// configured as a member of a federation, possibly itself.
+    /// </summary>
+    public const string FederatedRequestHeader = "X-Particular-Federated";
 
     public Task<MemberResponse[]> SendAll(IEnumerable<Member> members, Surface surface, MemberRequest request, CancellationToken cancellationToken = default) =>
         Task.WhenAll(members.Select(member => Send(member, surface, request, cancellationToken)));
@@ -41,7 +48,7 @@ public sealed class MemberGateway(IHttpClientFactory httpClientFactory, Federati
         try
         {
             using var message = CreateMessage(baseUri, request);
-            using var response = await httpClientFactory.CreateClient(HttpClientName).SendAsync(message, timeout.Token);
+            using var response = await Client(member, surface).SendAsync(message, timeout.Token);
             var body = await response.Content.ReadAsByteArrayAsync(timeout.Token);
             var headers = CollectHeaders(response);
             member.RecordVersion(surface, response.Headers.TryGetValues("X-Particular-Version", out var versions) ? versions.FirstOrDefault() : null);
@@ -97,7 +104,7 @@ public sealed class MemberGateway(IHttpClientFactory httpClientFactory, Federati
         try
         {
             using var message = CreateMessage(baseUri, request);
-            return await httpClientFactory.CreateClient(HttpClientName).SendAsync(message, HttpCompletionOption.ResponseHeadersRead, timeout.Token);
+            return await Client(member, surface).SendAsync(message, HttpCompletionOption.ResponseHeadersRead, timeout.Token);
         }
         catch (HttpRequestException ex)
         {
@@ -135,7 +142,8 @@ public sealed class MemberGateway(IHttpClientFactory httpClientFactory, Federati
         try
         {
             using var message = new HttpRequestMessage(HttpMethod.Get, baseUri);
-            using var response = await httpClientFactory.CreateClient(HttpClientName).SendAsync(message, timeout.Token);
+            message.Headers.Add(FederatedRequestHeader, "1");
+            using var response = await Client(member, surface).SendAsync(message, timeout.Token);
             member.RecordVersion(surface, response.Headers.TryGetValues("X-Particular-Version", out var versions) ? versions.FirstOrDefault() : null);
             // Any HTTP answer means the member is reachable. Requests then classify their own responses;
             // only connection failures and timeouts take a member out of rotation.
@@ -174,10 +182,14 @@ public sealed class MemberGateway(IHttpClientFactory httpClientFactory, Federati
         return false;
     }
 
+    HttpClient Client(Member member, Surface surface) =>
+        httpClientFactory.CreateClient(member.IsServedInProcess(surface) ? LocalHttpClientName : HttpClientName);
+
     static HttpRequestMessage CreateMessage(Uri baseUri, MemberRequest request)
     {
         var message = new HttpRequestMessage(request.Method, new Uri(baseUri, request.PathAndQuery));
         message.Headers.Accept.ParseAdd(request.Accept ?? "application/json");
+        message.Headers.Add(FederatedRequestHeader, "1");
 
         if (!string.IsNullOrEmpty(request.Authorization))
         {

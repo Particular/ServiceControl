@@ -14,8 +14,14 @@ using System.Text.Json.Serialization;
 /// </summary>
 public class FederationSettings
 {
-    public const string DefaultPrimaryPathBase = "/federation/api";
+    public const string DefaultPrimaryPathBase = "/api";
     public const string DefaultMonitoringPathBase = "/federation/monitoring";
+
+    /// <summary>
+    /// The address a local member's requests carry when its <c>api_uri</c> is not set. Nothing connects
+    /// to it; only its scheme, host and path reach the hosting instance's pipeline.
+    /// </summary>
+    public const string DefaultLocalPrimaryUrl = "http://localhost/api/instance/";
 
     public string DisplayName { get; set; } = "ServiceControl (federated)";
 
@@ -71,6 +77,11 @@ public class FederationSettings
             }
         }
 
+        if (Members.Count(m => m.Local) > 1)
+        {
+            throw new InvalidOperationException("More than one federated instance is marked 'local'. Only the hosting instance can be served in process.");
+        }
+
         var duplicate = Members.GroupBy(m => m.Key, StringComparer.OrdinalIgnoreCase).FirstOrDefault(g => g.Count() > 1);
         if (duplicate != null)
         {
@@ -96,6 +107,11 @@ public class FederationSettings
         }
 
         var members = JsonSerializer.Deserialize<MemberSettings[]>(json) ?? [];
+        foreach (var member in members.Where(m => m.Local && string.IsNullOrWhiteSpace(m.PrimaryUrl)))
+        {
+            member.PrimaryUrl = DefaultLocalPrimaryUrl;
+        }
+
         foreach (var member in members.Where(m => string.IsNullOrWhiteSpace(m.Key)))
         {
             member.Key = KeyFrom(member.PrimaryUrl);
@@ -141,6 +157,14 @@ public class MemberSettings
     /// </summary>
     [JsonPropertyName("api_uri")]
     public string PrimaryUrl { get; set; } = "";
+
+    /// <summary>
+    /// Served by the hosting primary in process instead of over HTTP, so the federation never needs an
+    /// address at which the hosting instance can reach itself. Only the primary surface is local; a
+    /// <c>monitoring_uri</c> is still called over HTTP.
+    /// </summary>
+    [JsonPropertyName("local")]
+    public bool Local { get; set; }
 
     /// <summary>
     /// The Monitoring instance root, for example <c>http://host:33633/</c>. Optional.

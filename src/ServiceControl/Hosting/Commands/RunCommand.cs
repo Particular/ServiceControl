@@ -30,13 +30,17 @@
             hostBuilder.AddServiceControlAuthorization(settings.OpenIdConnectSettings);
             hostBuilder.AddServiceControlHttps(settings.HttpsSettings);
             hostBuilder.AddServiceControl(settings, endpointConfiguration);
-            hostBuilder.AddServiceControlApi(settings.CorsSettings);
+            hostBuilder.AddServiceControlApi(settings.CorsSettings, settings.EnableFederation);
             if (settings.EnableFederation)
             {
                 hostBuilder.Services.AddServiceControlFederation(settings.CreateFederationSettings());
             }
 
             var app = hostBuilder.Build();
+            if (settings.EnableFederation)
+            {
+                app.UseServiceControlFederationLocalMember();
+            }
             app.UseServiceControl(settings.ForwardedHeadersSettings, settings.HttpsSettings);
             if (settings.EnableFederation)
             {
