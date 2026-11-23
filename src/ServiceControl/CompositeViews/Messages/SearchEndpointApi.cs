@@ -12,7 +12,7 @@ namespace ServiceControl.CompositeViews.Messages
         string Keyword,
         string Endpoint,
         DateTimeRange TimeSentRange = null)
-        : ScatterGatherApiMessageViewContext(PagingInfo, SortInfo, TimeSentRange);
+        : MessageViewContext(PagingInfo, SortInfo, TimeSentRange);
 
     public class SearchEndpointApi(IMessagesViewDataStore dataStore) : IApi
     {

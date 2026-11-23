@@ -8,7 +8,7 @@ namespace ServiceControl.CompositeViews.Messages
 
     public class GetAllMessagesApi(IMessagesViewDataStore dataStore) : IApi
     {
-        public Task<QueryResult<IList<MessagesView>>> Execute(ScatterGatherApiMessageViewWithSystemMessagesContext input, CancellationToken cancellationToken = default) =>
+        public Task<QueryResult<IList<MessagesView>>> Execute(MessageViewWithSystemMessagesContext input, CancellationToken cancellationToken = default) =>
             dataStore.GetAllMessages(input.PagingInfo, input.SortInfo, input.IncludeSystemMessages, input.TimeSentRange, cancellationToken);
     }
 }

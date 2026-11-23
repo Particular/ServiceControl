@@ -12,7 +12,7 @@ namespace ServiceControl.CompositeViews.Messages
         bool IncludeSystemMessages,
         string EndpointName,
         DateTimeRange TimeSentRange = null)
-        : ScatterGatherApiMessageViewWithSystemMessagesContext(PagingInfo, SortInfo, IncludeSystemMessages, TimeSentRange);
+        : MessageViewWithSystemMessagesContext(PagingInfo, SortInfo, IncludeSystemMessages, TimeSentRange);
 
     public class GetAllMessagesForEndpointApi(IMessagesViewDataStore dataStore) : IApi
     {

@@ -38,7 +38,7 @@ public class GetMessages2Controller(
             if (string.IsNullOrWhiteSpace(q))
             {
                 result = await allMessagesApi.Execute(
-                    new ScatterGatherApiMessageViewWithSystemMessagesContext(pagingInfo,
+                    new MessageViewWithSystemMessagesContext(pagingInfo,
                         sortInfo, false, new DateTimeRange(from, to)),
                     cancellationToken);
             }

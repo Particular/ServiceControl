@@ -11,7 +11,7 @@ namespace ServiceControl.CompositeViews.Messages
         SortInfo SortInfo,
         string SearchQuery,
         DateTimeRange TimeSentRange = null)
-        : ScatterGatherApiMessageViewContext(PagingInfo, SortInfo, TimeSentRange);
+        : MessageViewContext(PagingInfo, SortInfo, TimeSentRange);
 
     public class SearchApi(IMessagesViewDataStore dataStore) : IApi
     {

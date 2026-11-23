@@ -11,7 +11,7 @@ namespace ServiceControl.CompositeViews.Messages
         SortInfo SortInfo,
         bool IncludeSystemMessages,
         string ConversationId)
-        : ScatterGatherApiMessageViewWithSystemMessagesContext(PagingInfo, SortInfo, IncludeSystemMessages);
+        : MessageViewWithSystemMessagesContext(PagingInfo, SortInfo, IncludeSystemMessages);
 
     public class MessagesByConversationApi(IMessagesViewDataStore dataStore) : IApi
     {

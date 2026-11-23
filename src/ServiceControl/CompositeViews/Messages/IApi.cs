@@ -4,5 +4,5 @@ namespace ServiceControl.CompositeViews.Messages
 
     interface IApi;
 
-    public record ScatterGatherContext(PagingInfo PagingInfo);
+    public record PagedContext(PagingInfo PagingInfo);
 }

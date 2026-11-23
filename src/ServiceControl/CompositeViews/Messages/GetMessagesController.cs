@@ -34,7 +34,7 @@ namespace ServiceControl.CompositeViews.Messages
             bool includeSystemMessages, CancellationToken cancellationToken = default)
         {
             QueryResult<IList<MessagesView>> result = await allMessagesApi.Execute(
-                new ScatterGatherApiMessageViewWithSystemMessagesContext(pagingInfo, sortInfo, includeSystemMessages),
+                new MessageViewWithSystemMessagesContext(pagingInfo, sortInfo, includeSystemMessages),
                 cancellationToken);
 
             Response.WithQueryStatsAndPagingInfo(result.QueryStats, pagingInfo);
