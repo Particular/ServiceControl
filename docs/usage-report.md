@@ -52,7 +52,7 @@ A pull request that does neither gets a review finding.
 | `MonitoringEnabled` | `True`, `False` | any monitoring throughput in the report window | 5.4.0 |
 | `RabbitMQVersion` | version | the broker throughput query on RabbitMQ | 5.4.0 |
 | `SqlVersion` | major version, or `AzureSql` on Azure SQL Database | the broker throughput query on SQL Server and PostgreSQL | 5.4.0 |
-| `Audit.ConfiguredInstances` | count | entries in `ServiceControl/RemoteInstances` | Unreleased |
+| `Audit.ConfiguredInstances` | count | entries in `ServiceControl/RemoteInstances` and owned audit instances in `ServiceControl/FederatedInstances` | Unreleased |
 | `Audit.LiveInstances` | count | remotes that answer as an audit instance | Unreleased |
 
 `MonitoringEnabled` does not mean a monitoring instance is installed. It means a monitoring instance delivered non-zero throughput to this primary on at least one day of the report window, which covers the last 14 months and excludes today. It is `False` when monitoring is installed but no endpoint sends metrics, or when the throughput queue names do not match. It stays `True` for up to 14 months after monitoring is removed.
@@ -269,6 +269,7 @@ A setting that identifies and is also security configuration is listed as Identi
 | `ServiceControl/VirtualDirectory` value | Identifies | Reported as `Host.VirtualDirectory`. |
 | Transport connection string | Identifies | Some of its options are reported under Transport as fixed values. Its authentication, encryption and certificate validation options are security configuration. |
 | `ServiceControl/RemoteInstances` | Identifies | Counted by `Audit.ConfiguredInstances` and `Audit.LiveInstances`. |
+| `ServiceControl/FederatedInstances` | Identifies | Its owned audit instances are counted by `Audit.ConfiguredInstances` and `Audit.LiveInstances`. |
 | `Database/ConnectionString`, `RavenDB/ConnectionString`, `RavenDB/DatabaseName`, `DbPath` | Identifies | The hosting class and server version are reported under Storage. |
 | `RavenDB/ClientCertificatePath`, `ClientCertificateBase64`, `ClientCertificatePassword` | Identifies | |
 | `Database/Schema` value | Identifies | Reported as `Storage.Schema`. |

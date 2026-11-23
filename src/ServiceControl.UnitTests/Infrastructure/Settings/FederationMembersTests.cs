@@ -21,11 +21,11 @@ namespace ServiceControl.UnitTests.Infrastructure.Settings
 
             using (Assert.EnterMultipleScope())
             {
-                Assert.That(members.Select(m => (m.Key, m.Type, m.Local, m.PrimaryUrl)), Is.EqualTo(new[]
+                Assert.That(members.Select(m => (m.Key, m.Type, m.Local, m.Owned, m.PrimaryUrl)), Is.EqualTo(new[]
                 {
-                    ("local", MemberType.Primary, true, FederationSettings.DefaultLocalPrimaryUrl),
-                    ("audit-1-44444", MemberType.Audit, false, "http://audit-1:44444/api/"),
-                    ("audit-2-44444", MemberType.Audit, false, "http://audit-2:44444/api/")
+                    ("local", MemberType.Primary, true, false, FederationSettings.DefaultLocalPrimaryUrl),
+                    ("audit-1-44444", MemberType.Audit, false, true, "http://audit-1:44444/api/"),
+                    ("audit-2-44444", MemberType.Audit, false, true, "http://audit-2:44444/api/")
                 }));
                 Assert.That(settings.CreateFederationSettings().Validate, Throws.Nothing);
             }
@@ -41,6 +41,23 @@ namespace ServiceControl.UnitTests.Infrastructure.Settings
             };
 
             Assert.That(settings.CreateFederationSettings().Members.Select(m => m.Key), Is.EqualTo(new[] { "local", "us", "audit-1-44444" }));
+        }
+
+        [Test]
+        public void Federated_audit_instances_are_owned_only_when_marked()
+        {
+            var settings = new Settings
+            {
+                FederatedInstances = FederationSettings.ParseMembers("""
+                    [
+                      { "key": "own", "api_uri": "http://audit-1:44444/api/", "type": "audit", "owned": true },
+                      { "key": "other", "api_uri": "http://audit-2:44444/api/", "type": "audit" }
+                    ]
+                    """),
+                RemoteInstances = []
+            };
+
+            Assert.That(settings.CreateFederationSettings().Members.Where(m => m.Owned).Select(m => m.Key), Is.EqualTo(new[] { "own" }));
         }
 
         [Test]

@@ -42,5 +42,5 @@ A request that names an `instance_id`, such as a message body or a retry, goes t
 
 Parts of the primary instance that need the audit instances outside an API request use the federation's member list rather than `RemoteInstances`:
 
- * the licensing component's audit throughput collection, which sends its requests through `IAuditInstances` and the federation's HTTP client
+ * the licensing component's audit throughput collection, which sends its requests through `IAuditInstances` and the federation's HTTP client. It reads only the owned audit instances: every `RemoteInstances` entry, and each `FederatedInstances` audit instance marked `"owned": true`. An audit instance of another federated primary is not owned, because that primary reports its throughput in its own usage report.
  * the `CheckRemotes` custom check, which reports the federated instances that the federation's health probes cannot reach

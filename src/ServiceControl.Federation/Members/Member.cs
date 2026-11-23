@@ -28,6 +28,7 @@ public sealed class Member : IEquatable<Member>
         Type = settings.Type;
         IsLead = isLead;
         IsLocal = settings.Local;
+        IsOwned = settings.Owned;
 
         var apiSurface = settings.Type switch
         {
@@ -56,6 +57,11 @@ public sealed class Member : IEquatable<Member>
     /// The hosting primary, whose primary surface is called in process rather than over HTTP.
     /// </summary>
     public bool IsLocal { get; }
+
+    /// <summary>
+    /// An audit instance of the hosting primary's own installation.
+    /// </summary>
+    public bool IsOwned { get; }
 
     public bool IsServedInProcess(Surface surface) => IsLocal && surface == Surface.Primary;
 

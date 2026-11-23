@@ -85,6 +85,11 @@ public class FederationSettings
             {
                 throw new InvalidOperationException($"Federated instance '{member.Key}' is of type '{member.Type}' and cannot be 'local'. Only the hosting primary instance is served in process.");
             }
+
+            if (member.Type != MemberType.Audit && member.Owned)
+            {
+                throw new InvalidOperationException($"Federated instance '{member.Key}' is of type '{member.Type}' and cannot be 'owned'. Only audit instances are owned by the hosting primary instance.");
+            }
         }
 
         if (Members[0].Type != MemberType.Primary)
@@ -113,7 +118,7 @@ public class FederationSettings
     /// Parses the <c>FederatedInstances</c> setting, a JSON array in the style of <c>RemoteInstances</c>:
     /// <c>[{"api_uri": "http://host:33333/api/", "monitoring_uri": "http://host:33633/", "key": "eu", "name": "Europe"}]</c>.
     /// Only <c>api_uri</c> is required. A missing key is derived from the host and port of <c>api_uri</c>.
-    /// <c>type</c> is <c>primary</c> (the default), <c>audit</c> or <c>monitoring</c>.
+    /// <c>type</c> is <c>primary</c> (the default), <c>audit</c> or <c>monitoring</c>. An audit instance can be <c>owned</c>.
     /// </summary>
     public static MemberSettings[] ParseMembers(string? json)
     {
@@ -137,9 +142,9 @@ public class FederationSettings
     }
 
     /// <summary>
-    /// An audit instance member with a key derived from its URL, as a <c>RemoteInstances</c> entry becomes one.
+    /// An owned audit instance member with a key derived from its URL, as a <c>RemoteInstances</c> entry becomes one.
     /// </summary>
-    public static MemberSettings AuditMember(string apiUrl) => new() { Type = MemberType.Audit, PrimaryUrl = apiUrl, Key = KeyFrom(apiUrl) };
+    public static MemberSettings AuditMember(string apiUrl) => new() { Type = MemberType.Audit, PrimaryUrl = apiUrl, Key = KeyFrom(apiUrl), Owned = true };
 
     /// <summary>
     /// A key that stays the same while the URL does, so ids that embed it remain routable.
@@ -193,6 +198,13 @@ public class MemberSettings
     /// </summary>
     [JsonPropertyName("local")]
     public bool Local { get; set; }
+
+    /// <summary>
+    /// An audit instance of the hosting primary's own installation rather than of another federated
+    /// primary. Only owned audit instances count toward the hosting primary's usage report.
+    /// </summary>
+    [JsonPropertyName("owned")]
+    public bool Owned { get; set; }
 
     /// <summary>
     /// The Monitoring instance root, for example <c>http://host:33633/</c>. Optional.

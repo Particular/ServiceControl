@@ -10,13 +10,13 @@ using Federation.Members;
 using Persistence;
 
 /// <summary>
-/// The federated audit instances, for work outside an API request that reads them directly, such as the
-/// licensing component's throughput collection.
+/// The audit instances this primary instance owns, for work outside an API request that reads them directly,
+/// such as the licensing component's throughput collection. Audit instances of other federated primaries are excluded.
 /// </summary>
 interface IAuditInstances
 {
     /// <summary>
-    /// Sends a GET for <paramref name="target"/>, relative to the audit API root, to every audit instance.
+    /// Sends a GET for <paramref name="target"/>, relative to the audit API root, to every owned audit instance.
     /// </summary>
     Task<AuditInstanceResponse[]> Get(string target, CancellationToken cancellationToken = default);
 }
@@ -61,7 +61,7 @@ class FederatedAuditInstances(MemberRegistry registry, MemberGateway gateway, Pe
     public async Task<AuditInstanceResponse[]> Get(string target, CancellationToken cancellationToken = default)
     {
         var responses = await gateway.SendAll(
-            registry.Serving(Surface.Audit),
+            registry.Serving(Surface.Audit).Where(member => member.IsOwned),
             Surface.Audit,
             new MemberRequest(HttpMethod.Get, target, Authorization: null, Timeout: persistenceSettings.QueryTimeout),
             cancellationToken);

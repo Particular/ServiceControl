@@ -73,6 +73,8 @@ class FederationSettingsTests
     [TestCase("""[{ "api_uri": "http://audit:44444/api/", "type": "audit" }]""", "lead member")]
     [TestCase("""[{ "api_uri": "http://sc:33333/api/" }, { "api_uri": "http://audit:44444/api/", "type": "audit", "monitoring_uri": "http://mon:33633/" }]""", "monitoring_uri")]
     [TestCase("""[{ "api_uri": "http://sc:33333/api/" }, { "api_uri": "http://audit:44444/api/", "type": "audit", "local": true }]""", "local")]
+    [TestCase("""[{ "api_uri": "http://sc:33333/api/", "owned": true }]""", "owned")]
+    [TestCase("""[{ "api_uri": "http://sc:33333/api/" }, { "api_uri": "http://mon:33633/", "type": "monitoring", "owned": true }]""", "owned")]
     public void Type_rules_are_validated(string json, string reason)
     {
         var settings = new FederationSettings { Members = [.. FederationSettings.ParseMembers(json)] };
