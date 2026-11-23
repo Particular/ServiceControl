@@ -6,14 +6,11 @@ namespace ServiceControl.Persistence.Infrastructure
     {
         public readonly DataVersion Version;
         public readonly long TotalCount;
-        public readonly long HighestTotalCountOfAllTheInstances;
 
-        public QueryStatsInfo(DataVersion version, long totalCount, long? highestTotalCountOfAllTheInstances = null)
+        public QueryStatsInfo(DataVersion version, long totalCount)
         {
             Version = version;
             TotalCount = totalCount;
-
-            HighestTotalCountOfAllTheInstances = highestTotalCountOfAllTheInstances ?? totalCount;
         }
 
         public static readonly QueryStatsInfo Zero = new(DataVersion.None, 0);

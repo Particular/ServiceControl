@@ -51,7 +51,7 @@
         [Test]
         public void WithPagingLinks_WhenHasNextPage_AddLastPageLink()
         {
-            var pagingHeaders = GetLinks(totalResults: 51, 150);
+            var pagingHeaders = GetLinks(totalResults: 150);
 
             Assert.That(pagingHeaders, Does.Contain("<?page=3>; rel=\"last\""));
         }
@@ -59,7 +59,7 @@
         [Test]
         public void WithPagingLinks_WhenHasNoNextPage_AddNoLastPageLink()
         {
-            var pagingHeaders = GetLinks(totalResults: 49, 150);
+            var pagingHeaders = GetLinks(totalResults: 49);
 
             Assert.That(pagingHeaders, Is.Empty);
         }
@@ -126,7 +126,6 @@
 
         static string[] GetLinks(
             int totalResults,
-            int? highestTotalCountOfAllInstances = null,
             int? currentPage = null,
             int? resultsPerPage = null,
             string path = null,
@@ -154,7 +153,7 @@
                 }
             };
 
-            httpContext.Response.WithPagingLinks(new PagingInfo(currentPage, resultsPerPage), highestTotalCountOfAllInstances ?? totalResults, totalResults);
+            httpContext.Response.WithPagingLinks(new PagingInfo(currentPage, resultsPerPage), totalResults);
 
             return httpContext.Response.Headers.TryGetValue("Link", out var links) ? links.ToArray() : Array.Empty<string>();
         }

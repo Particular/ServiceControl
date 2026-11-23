@@ -34,7 +34,7 @@ namespace ServiceControl.Infrastructure.WebApi
 
         static void WithHeader(this HttpResponse response, string header, StringValues value) => response.Headers.Append(header, value);
 
-        public static void WithPagingLinks(this HttpResponse response, PagingInfo pageInfo, long highestTotalCountOfAllInstances, long totalResults)
+        public static void WithPagingLinks(this HttpResponse response, PagingInfo pageInfo, long totalResults)
         {
             // The size asked for, not the default
             if (totalResults <= pageInfo.PageSize)
@@ -43,7 +43,7 @@ namespace ServiceControl.Infrastructure.WebApi
             }
 
             var links = new List<string>(4);
-            var lastPage = (int)Math.Ceiling((double)highestTotalCountOfAllInstances / pageInfo.PageSize);
+            var lastPage = (int)Math.Ceiling((double)totalResults / pageInfo.PageSize);
 
             // No need to add a Link header if page does not exist!
             if (pageInfo.Page > lastPage)
@@ -93,15 +93,14 @@ namespace ServiceControl.Infrastructure.WebApi
 
         public static void WithQueryStatsAndPagingInfo(this HttpResponse response, QueryStatsInfo queryStats, PagingInfo pagingInfo)
         {
-            response.WithPagingLinksAndTotalCount(pagingInfo, queryStats.TotalCount, queryStats.HighestTotalCountOfAllTheInstances);
+            response.WithPagingLinksAndTotalCount(pagingInfo, queryStats.TotalCount);
             response.WithEtag(queryStats.Version);
         }
 
-        public static void WithPagingLinksAndTotalCount(this HttpResponse response,
-            PagingInfo pagingInfo, long totalCount, long? highestTotalCountOfAllInstances = null)
+        public static void WithPagingLinksAndTotalCount(this HttpResponse response, PagingInfo pagingInfo, long totalCount)
         {
             response.WithTotalCount(totalCount);
-            response.WithPagingLinks(pagingInfo, highestTotalCountOfAllInstances ?? totalCount, totalCount);
+            response.WithPagingLinks(pagingInfo, totalCount);
         }
     }
 }
