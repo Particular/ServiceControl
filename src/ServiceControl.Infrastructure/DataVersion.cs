@@ -68,66 +68,6 @@ namespace ServiceControl.Infrastructure
             return Compose([.. terms]);
         }
 
-        /// <summary>
-        /// One version for a result gathered from several instances. Missing anywhere means missing overall.
-        /// Keyed on the instance, so a validator moving from one instance to another still moves the
-        /// composite.
-        /// </summary>
-        public static DataVersion Combine(IEnumerable<(string InstanceId, DataVersion Version)> versions)
-        {
-            ArgumentNullException.ThrowIfNull(versions);
-
-            var reported = new List<(string InstanceId, string Validator)>();
-
-            foreach (var (instanceId, version) in versions)
-            {
-                if (!version.HasValue)
-                {
-                    return None;
-                }
-
-                reported.Add((instanceId, version.validator));
-            }
-
-            if (reported.Count == 0)
-            {
-                return None;
-            }
-
-            return Compose([.. reported
-                .OrderBy(entry => entry.InstanceId, StringComparer.Ordinal)
-                .ThenBy(entry => entry.Validator, StringComparer.Ordinal)
-                .Select(entry => (entry.InstanceId, (object)entry.Validator))]);
-        }
-
-        /// <summary>
-        /// A validator read back off the wire, in any shape an old or current instance might emit, so that
-        /// a scatter-gather can fold another instance's entity-tag into its own composite.
-        /// </summary>
-        public static DataVersion FromClient(string headerValue)
-        {
-            var value = headerValue?.Trim();
-
-            if (string.IsNullOrEmpty(value))
-            {
-                return None;
-            }
-
-            if (value.StartsWith("W/", StringComparison.Ordinal))
-            {
-                value = value[2..];
-            }
-
-            // Only a matching pair. Stripping every quote would truncate a malformed header instead of
-            // treating it as the cache miss it is.
-            if (value.Length > 1 && value[0] == '"' && value[^1] == '"')
-            {
-                value = value[1..^1];
-            }
-
-            return FromToken(value);
-        }
-
         public bool Equals(DataVersion other) =>
             string.Equals(validator, other.validator, StringComparison.Ordinal);
 

@@ -21,7 +21,7 @@ namespace ServiceControl.MultiInstance.AcceptanceTests.TestSupport
             var remote = remoteInstances.FirstOrDefault(r => target.StartsWith(r.BaseAddress, StringComparison.OrdinalIgnoreCase))
                 ?? throw new InvalidOperationException($"No remote instance is registered for {target}.");
 
-            var invoker = invokers.GetOrAdd(remote.InstanceId, instanceId => new HttpMessageInvoker(provider.GetRequiredKeyedService<Func<HttpMessageHandler>>(instanceId)()));
+            var invoker = invokers.GetOrAdd(remote.BaseAddress, address => new HttpMessageInvoker(provider.GetRequiredKeyedService<Func<HttpMessageHandler>>(address)()));
             return invoker.SendAsync(request, cancellationToken);
         }
 

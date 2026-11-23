@@ -26,8 +26,6 @@ That scoping is what makes a backend's own token usable. RavenDB's result etag s
 | `Compose(terms)`                        | named terms over aggregates, where an aggregate provably moves with the fields it stands in for |
 | `OverRows(summary, rows, fields)`       | a list the response renders row by row: summary terms for the whole set, plus one term per row  |
 | `OverRows(summary, rows)`               | the same, for rows that declare their own fields by implementing `IVersionedRow`                |
-| `Combine(instances)`                    | one version for a result gathered from several instances                                        |
-| `FromClient(header)`                    | a validator a caller sent back, in any shape an old or current instance might emit              |
 
 `Compose` digests its terms and emits the result as a GUID, so the tag reveals nothing about the values behind it. The terms go into the hash one at a time rather than being joined into a string first, so the largest thing ever held in memory is a single row rather than the whole page.
 
@@ -43,7 +41,7 @@ The audit instance's EF Core persisters give each row only its `CreatedOn` and `
 
 `None` means "no answer", not "no rows". A query that found nothing still produces a real version, because a list always contributes a summary term and `Compose` over `[("messages", 0)]` is as good a validator as any other. So an empty page is cacheable, and a client watching something that stays empty gets its `304`. What produces `None` is a question that was never answered: a store that has no token of its own to offer, a remote instance that timed out or refused the call, a response whose `ETag` header was absent or unparseable.
 
-`Combine` returns `None` as soon as any instance reports none, and that is why: an instance reporting none is one whose data could not be seen at all, so no promise can be made about it. It is not an instance reporting that it is empty, which would come with a version like anything else.
+The federation's `EntityTags.Combine` gives no tag as soon as any member gives none, and that is why: a member reporting none is one whose data could not be seen at all, so no promise can be made about it. It is not a member reporting that it is empty, which would come with a version like anything else.
 
 ## Reaching the client
 

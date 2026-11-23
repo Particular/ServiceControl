@@ -11,7 +11,6 @@
     using NServiceBus.Settings;
     using NUnit.Framework;
     using ServiceControl.Infrastructure;
-    using ServiceControl.Infrastructure.Settings;
     using TestSupport;
 
     // Tests https://docs.particular.net/servicecontrol/servicecontrol-instances/distributed-instances#advanced-scenarios-multi-region-deployments
@@ -21,11 +20,6 @@
         [CancelAfter(120_000)]
         public async Task Should_be_work(CancellationToken cancellationToken = default)
         {
-            string addressOfItself = null;
-
-            // instead of setting up a multiple crazy instances we just use the current instance and rely on it forwarding the instance call to itself
-            CustomServiceControlPrimarySettings = s => { addressOfItself = s.ApiUrl; };
-
             FailedMessage failure;
 
             await Define<MyContext>()
@@ -38,10 +32,8 @@
                         failure = result;
                         if (result)
                         {
-                            Assert.That(string.IsNullOrEmpty(addressOfItself), Is.False);
-
                             c.RetryIssued = true;
-                            await this.Post<object>($"/api/errors/{failure.UniqueMessageId}/retry?instance_id={InstanceIdGenerator.FromApiUrl(addressOfItself)}", null, null, ServiceControlInstanceName);
+                            await this.Post<object>($"/api/errors/{failure.UniqueMessageId}/retry?instance_id={FederatedInstanceIds.OfPrimary}", null, null, ServiceControlInstanceName);
                         }
 
                         return false;

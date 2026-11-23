@@ -33,7 +33,7 @@
 
             PrimaryHostBuilderCustomization = builder =>
             {
-                builder.Services.AddKeyedSingleton<Func<HttpMessageHandler>>(remoteInstanceSetting.InstanceId,
+                builder.Services.AddKeyedSingleton<Func<HttpMessageHandler>>(remoteInstanceSetting.BaseAddress,
                     () => new RemoteNotAvailableHandler());
             };
 

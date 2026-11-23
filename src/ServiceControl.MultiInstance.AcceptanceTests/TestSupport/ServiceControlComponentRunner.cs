@@ -74,7 +74,7 @@ namespace ServiceControl.MultiInstance.AcceptanceTests.TestSupport
             HttpClients[AuditInstanceSettings.DEFAULT_INSTANCE_NAME] = auditInstanceComponentRunner.HttpClient;
             SerializerOptions[AuditInstanceSettings.DEFAULT_INSTANCE_NAME] = auditInstanceComponentRunner.SerializerOptions;
             var auditInstance = new RemoteInstanceSetting(auditInstanceComponentRunner.InstanceTestServer.BaseAddress.ToString());
-            TestServerPerRemoteInstance[auditInstance.InstanceId] = auditInstanceComponentRunner.InstanceTestServer;
+            TestServerPerRemoteInstance[auditInstance.BaseAddress] = auditInstanceComponentRunner.InstanceTestServer;
 
             primaryInstanceComponentRunner = new PrimaryInstanceTestsSupport.ServiceControlComponentRunner(
                 transportToUse,
@@ -92,13 +92,13 @@ namespace ServiceControl.MultiInstance.AcceptanceTests.TestSupport
                 {
                     foreach (var remoteInstance in ((PrimaryInstanceSettings)SettingsPerInstance[PrimaryInstanceSettings.DEFAULT_INSTANCE_NAME]).RemoteInstances)
                     {
-                        if (TestServerPerRemoteInstance.TryGetValue(remoteInstance.InstanceId, out var testServer))
+                        if (TestServerPerRemoteInstance.TryGetValue(remoteInstance.BaseAddress, out var testServer))
                         {
-                            primaryHostBuilder.Services.AddKeyedSingleton(remoteInstance.InstanceId, () => testServer.CreateHandler());
+                            primaryHostBuilder.Services.AddKeyedSingleton(remoteInstance.BaseAddress, () => testServer.CreateHandler());
                         }
                         else
                         {
-                            primaryHostBuilder.Services.AddKeyedSingleton<Func<HttpMessageHandler>>(remoteInstance.InstanceId, () => throw new InvalidOperationException($"There is no registered HttpMessageHandler factory for instance {remoteInstance.BaseAddress}."));
+                            primaryHostBuilder.Services.AddKeyedSingleton<Func<HttpMessageHandler>>(remoteInstance.BaseAddress, () => throw new InvalidOperationException($"There is no registered HttpMessageHandler factory for instance {remoteInstance.BaseAddress}."));
                         }
                     }
 

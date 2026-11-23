@@ -15,7 +15,6 @@
     using NServiceBus.AcceptanceTesting;
     using NServiceBus.MessageMutator;
     using NUnit.Framework;
-    using ServiceControl.Infrastructure.Settings;
     using TestSupport;
 
     class When_requesting_a_message_body : AcceptanceTest
@@ -24,21 +23,11 @@
         [CancelAfter(120_000)]
         public async Task Should_be_forwarded_to_audit_instance(CancellationToken cancellationToken = default)
         {
-            string addressOfAuditInstance = null;
-
-            CustomServiceControlAuditSettings = s => addressOfAuditInstance = s.ApiUrl;
-
             HttpResponseMessage response = null;
             MessagesView capturedMessage = null;
 
             var context = await Define<MyContext>()
-                .WithEndpoint<RemoteEndpoint>(b => b.When(async (bus, ctx) =>
-                {
-                    Assert.That(string.IsNullOrEmpty(addressOfAuditInstance), Is.False);
-
-                    ctx.AuditInstanceId = InstanceIdGenerator.FromApiUrl(addressOfAuditInstance);
-                    await bus.SendLocal(new MyMessage());
-                }))
+                .WithEndpoint<RemoteEndpoint>(b => b.When(bus => bus.SendLocal(new MyMessage())))
                 .Done(async c =>
                 {
                     if (string.IsNullOrWhiteSpace(c.AuditInstanceMessageId))
@@ -82,7 +71,6 @@
             public byte[] MessageBody { get; set; }
             public string MessageContentType { get; set; }
             public bool MessageAudited { get; set; }
-            public string AuditInstanceId { get; set; }
         }
 
         internal class MyMessage : ICommand

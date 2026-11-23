@@ -14,7 +14,6 @@
     using ServiceControl.Federation.Configuration;
     using ServiceControl.Infrastructure;
     using ServiceControl.Infrastructure.Ingestion;
-    using ServiceControl.Infrastructure.Settings;
     using ServiceControl.Infrastructure.WebApi;
     using ServiceControl.Persistence;
     using ServiceControl.Transports;
@@ -198,19 +197,6 @@
         }
 
         public string ApiUrl => $"{RootUrl}api";
-
-        public string InstanceId
-        {
-            get
-            {
-                if (string.IsNullOrEmpty(field))
-                {
-                    field = InstanceIdGenerator.FromApiUrl(ApiUrl);
-                }
-
-                return field;
-            }
-        }
 
         public string StorageUrl => $"{RootUrl}storage";
 

@@ -179,57 +179,6 @@ public class DataVersionTests
     static object[] Fields((string Id, DateTime At, string Status) row) => [row.Id, row.At, row.Status];
 
     [Test]
-    public void Combine_does_not_depend_on_the_order_instances_answered_in()
-    {
-        var a = DataVersion.FromToken("a");
-        var b = DataVersion.FromToken("b");
-
-        Assert.That(DataVersion.Combine([("one", a), ("two", b)])
-            .Matches(DataVersion.Combine([("two", b), ("one", a)])), Is.True);
-    }
-
-    [Test]
-    public void Combine_moves_when_two_instances_swap_which_version_they_report()
-    {
-        var a = DataVersion.FromToken("a");
-        var b = DataVersion.FromToken("b");
-
-        Assert.That(DataVersion.Combine([("one", a), ("two", b)])
-                .Matches(DataVersion.Combine([("one", b), ("two", a)])), Is.False,
-            "both instances changed, so a composite that only looked at the set of validators would answer 304 over stale data");
-    }
-
-    [Test]
-    public void Combine_differs_from_every_instance_version_it_covers()
-    {
-        var a = DataVersion.FromToken("a");
-        var b = DataVersion.FromToken("b");
-
-        var combined = DataVersion.Combine([("one", a), ("two", b)]);
-
-        using (Assert.EnterMultipleScope())
-        {
-            Assert.That(combined.Matches(a), Is.False);
-            Assert.That(combined.Matches(b), Is.False);
-        }
-    }
-
-    [Test]
-    public void Combine_is_absent_when_any_instance_has_no_version()
-    {
-        var combined = DataVersion.Combine([("one", DataVersion.FromToken("a")), ("two", DataVersion.None)]);
-
-        Assert.That(combined.HasValue, Is.False,
-            "a composite that ignored an instance would stop reporting that instance's changes");
-    }
-
-    [Test]
-    public void Combine_of_nothing_is_absent()
-    {
-        Assert.That(DataVersion.Combine([]).HasValue, Is.False);
-    }
-
-    [Test]
     public void Compose_distinguishes_a_term_value_that_carries_the_delimiters()
     {
         var forged = DataVersion.Compose(("one", "a|two:1:b"));
@@ -244,31 +193,6 @@ public class DataVersionTests
     {
         Assert.That(() => DataVersion.Compose(("rows", new object())), Throws.ArgumentException,
             "a type name is a constant, so the version would never move and clients would cache forever");
-    }
-
-    [TestCase("\"abc\"", TestName = "FromClient_reads_a_quoted_validator")]
-    [TestCase("W/\"abc\"", TestName = "FromClient_reads_a_weak_validator")]
-    [TestCase("abc", TestName = "FromClient_reads_an_unquoted_validator_from_an_older_instance")]
-    public void FromClient_yields_the_bare_validator(string headerValue)
-    {
-        Assert.That(DataVersion.FromClient(headerValue).ToString(), Is.EqualTo("abc"));
-    }
-
-    [TestCase(null)]
-    [TestCase("")]
-    [TestCase("  ")]
-    [TestCase("\"\"")]
-    public void FromClient_treats_a_blank_validator_as_absent(string headerValue)
-    {
-        Assert.That(DataVersion.FromClient(headerValue).HasValue, Is.False,
-            "a caller holding nothing must be a cache miss, never a match");
-    }
-
-    [Test]
-    public void FromClient_leaves_a_malformed_validator_alone_rather_than_truncating_it()
-    {
-        // Stripping every quote would truncate this into something that might match by accident.
-        Assert.That(DataVersion.FromClient("\"abc").ToString(), Is.EqualTo("\"abc"));
     }
 
 

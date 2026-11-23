@@ -11,7 +11,6 @@
     using NServiceBus.AcceptanceTesting.Customization;
     using NServiceBus.Settings;
     using NUnit.Framework;
-    using ServiceControl.Infrastructure.Settings;
     using TestSupport;
 
 
