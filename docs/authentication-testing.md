@@ -97,7 +97,7 @@ To minimize service restarts during testing, scenarios are grouped by configurat
 | **Group B**: Auth Enabled (Test Authority) | 2, 3, 4          | Authentication enabled with test authority values  |
 | **Group C**: Relaxed Validation            | 5                | Authentication with validation warnings            |
 | **Group D**: Missing Settings              | 6                | Startup failure test (missing required settings)   |
-| **Group E**: Real IdP (Full Setup)         | 7, 8, 10, 11, 14 | Real identity provider with scatter-gather tests   |
+| **Group E**: Real IdP (Full Setup)         | 7, 8, 10, 11, 14 | Real identity provider with federation tests       |
 | **Group F**: Mismatched Audiences          | 9                | Primary and Audit with different audience settings |
 | **Group G**: Mixed (Primary Only Auth)     | 12               | Primary has auth, Audit does not                   |
 | **Group H**: Mixed (Remotes Only Auth)     | 13               | Audit has auth, Primary does not                   |
@@ -529,12 +529,12 @@ curl --ssl-no-revoke -H "Authorization: Bearer %TOKEN%" https://localhost:33633/
 
 Requests with a valid token are processed successfully. The response is an empty array if no data exists, or a list of items if data exists.
 
-### Scenario 8: Scatter-gather with authentication (token forwarding)
+### Scenario 8: Federation with authentication (token forwarding)
 
-Test that the primary instance forwards authentication tokens to remote instances during scatter-gather operations.
+Test that the primary instance forwards authentication tokens to the federated audit instances.
 
 > [!NOTE]
-> When a client queries endpoints like `/api/messages`, the primary instance may query remote Audit instances to aggregate results. The client's authorization token is forwarded to these remote instances.
+> When a client queries endpoints like `/api/messages`, the federation sends the request to the audit instances and merges their results. It forwards the client's `Authorization` header to them. The primary instance authenticates the request first, so a request without a valid token never reaches the audit instances.
 
 #### Get a test token and query the primary instance (using Group E configuration above)
 
@@ -545,7 +545,7 @@ set TOKEN=$(az account get-access-token --resource api://servicecontrol --query 
 curl --ssl-no-revoke -H "Authorization: Bearer %TOKEN%" https://localhost:33333/api/messages | json
 ```
 
-Ensure `Debug` logs are enabled. Check the primary and audit logs. They show the requests that were sent and received and whether an auth header is included.
+Ensure `Debug` logs are enabled. Check the audit logs. They show the request the federation sent to `/api/messages` and whether an auth header is included.
 
 #### Test with no token (should fail)
 
@@ -563,10 +563,10 @@ No audit logs, and:
 
 ### Scenario 10: Remote instance health checks with authentication
 
-Test that the primary instance can check remote instance health when authentication is enabled.
+Test that the primary instance can report remote instance health when authentication is enabled.
 
 > [!NOTE]
-> The health check queries the `/api` endpoint on remote instances. This endpoint is marked as anonymous and should be accessible without authentication.
+> The federation probes the `/api` endpoint of each audit instance every 15 seconds without a token. `/api/configuration/remotes` requests `/api/configuration` from each audit instance and forwards the client's token. Both endpoints are marked as anonymous on the audit instance.
 
 #### Check the remote instances configuration endpoint
 
@@ -576,12 +576,12 @@ curl --ssl-no-revoke -H "Authorization: Bearer %TOKEN%" https://localhost:33333/
 
 **Expected output:**
 
-You should see a log in the audit instance stating a request was received at the `/api/configuration` endpoint, and that no auth header was included.
+You should see a log in the audit instance stating a request was received at the `/api/configuration` endpoint, with an auth header.
 
 ```json
 [
   {
-    "api_uri": "https://localhost:44444",
+    "api_uri": "https://localhost:44444/",
     "status": "online",
     "version": "5.x.x"
     ...
@@ -589,7 +589,7 @@ You should see a log in the audit instance stating a request was received at the
 ]
 ```
 
-The health check should succeed because `/api` is an anonymous endpoint.
+The status is `online` because `/api/configuration` is an anonymous endpoint.
 
 ### Scenario 11: Platform connection details with authentication
 
@@ -610,7 +610,7 @@ The platform connection response includes connection details from both the prima
 
 ### Scenario 14: Expired token forwarding
 
-Test how scatter-gather handles expired tokens being forwarded to remote instances.
+Test that an expired token is not forwarded to the federated instances.
 
 #### Use an expired token
 
@@ -676,21 +676,21 @@ set MONITORING_AUTHENTICATION_VALIDATEAUDIENCE=
 dotnet run
 ```
 
-### Scenario 9: Scatter-gather with mismatched authentication configuration
+### Scenario 9: Federation with mismatched authentication configuration
 
-Test that scatter-gather fails gracefully when remote instances have different authentication settings.
+Test that the federation returns partial results when an audit instance rejects the forwarded token.
 
 #### Query with a valid token for the primary instance
 
 ```cmd
-curl --ssl-no-revoke -H "Authorization: Bearer %TOKEN%" https://localhost:33333/api/messages | json
+curl --ssl-no-revoke -i -H "Authorization: Bearer %TOKEN%" https://localhost:33333/api/messages
 ```
 
-The primary instance logs a warning.
+The response is `200 OK` with the primary instance's failed messages only. A header names the audit instance that contributed nothing:
 
-   ```text
-   warn: Authentication failed when querying remote instance at https://localhost:44444. Ensure authentication is correctly configured.
-   ```
+```text
+X-Particular-Incomplete-Results: https://localhost:44444/api:error
+```
 
 ---
 

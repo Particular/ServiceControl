@@ -32,7 +32,7 @@ Where possible, prefer explicit container registration for services over convent
 A few things are still registered by convention. Autofac registers them, not the Microsoft DI abstractions.
 
 - API controllers
-- Scatter-gather API components
+- Message view API components, which implement `IApi`
 
 NServiceBus also scans types at startup and automatically registers any implementations of `Feature` and `IHandleMessage<>`. We leave this unchanged because turning it off would work against NServiceBus.
 
@@ -63,4 +63,3 @@ Avoid property injection, although the Autofac container can be configured to al
 A few places still use property injection. Autofac registers them, not the Microsoft DI abstractions.
 
 - API controllers
-- Scatter-gather API components

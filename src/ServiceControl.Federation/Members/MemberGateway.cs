@@ -11,9 +11,9 @@ using Configuration;
 using Microsoft.Extensions.Logging;
 
 /// <summary>
-/// Sends requests to members and classifies the outcome the same way ServiceControl's own
-/// scatter-gather does: connection failures mark the member unavailable, timeouts and 504s are
-/// timeouts, and every other non-success status is passed back for the caller to judge.
+/// Sends requests to members and classifies the outcome: connection failures mark the member
+/// unavailable, timeouts and 504s are timeouts, and every other non-success status is passed back
+/// for the caller to judge.
 /// </summary>
 public sealed class MemberGateway(IHttpClientFactory httpClientFactory, FederationSettings settings, ILogger<MemberGateway> logger)
 {

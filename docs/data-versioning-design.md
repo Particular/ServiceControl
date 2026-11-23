@@ -53,6 +53,6 @@ The audit instance's EF Core persisters give each row only its `CreatedOn` and `
 
 ## Across instances
 
-Scatter-gather endpoints merge one version per instance through `Combine`. It is keyed on instance id and sorted ordinally, so the composite is independent of the order instances answered in but still moves if two instances swap which validator they report.
+The federated API merges the tags of the members that took part through `EntityTags.Combine` in `src/ServiceControl.Federation`. It is keyed on member key and sorted ordinally, so the composite is independent of the order members answered in but still moves if two members swap which validator they report.
 
-An API whose own instance holds none of the data drops its own result before aggregating, via `AggregateStatsFromRemotesOnly`. That instance is not a source for the query and never ran one, so its placeholder is a non-participant rather than an instance that went quiet. Left in, it would take the composite to `None` on every request, and the endpoint would never emit a tag at all.
+A member that answers `404` takes part as a fixed term. A member that failed, or answered without a tag, leaves the response without one. Only the members a route reaches take part, so a route that reaches only the audit instances is not left without a tag by the primary instance.

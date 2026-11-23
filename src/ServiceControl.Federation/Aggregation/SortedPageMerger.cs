@@ -11,8 +11,8 @@ using System.Text.Json.Nodes;
 /// <remarks>
 /// Page <c>p</c> of size <c>s</c> holds rows <c>(p-1)·s … p·s-1</c> of the global order, and no member
 /// can contribute more than its own first <c>p·s</c> rows to them. Asking each member for its first
-/// <c>p·s</c> rows and merging is therefore exact. ServiceControl's own scatter-gather instead asks every
-/// instance for its page <c>p</c>, which is only exact for page 1.
+/// <c>p·s</c> rows and merging is therefore exact. Asking each member for its page <c>p</c> is only exact
+/// for page 1.
 /// </remarks>
 public static class SortedPageMerger
 {
