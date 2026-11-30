@@ -91,7 +91,7 @@ namespace ServiceControl.Audit.Persistence.Tests
             {
                 Assert.That(remaining.Results, Has.Count.EqualTo(1));
                 Assert.That(body.HasContent, Is.True, "the body is still in storage");
-                Assert.That(ServiceProvider.GetRequiredService<AuditRetentionCustomCheck.State>().Current.ConsecutiveFailedSweeps, Is.EqualTo(1), "the failed pass is recorded against the check");
+                Assert.That(ServiceProvider.GetRequiredService<AuditRetentionCustomCheck.State>().LastFailure, Does.Contain("storage is down"), "the failed pass is recorded against the check");
             }
         }
 
