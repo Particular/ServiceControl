@@ -176,6 +176,8 @@ If the copy slows down your production work, raise `ServiceControl/Migration/Thr
 > [!IMPORTANT]
 > Retry or abandon a Failed optional category in ServicePulse. No command does it. Until you do, it stays Failed, and `--migration-status` shows it.
 
+SQL retention deletes nothing until every category is Done or Abandoned, including while a category is Failed or Paused or has not started, so the SQL database grows past the retention period during that time. Retention resumes at the next hourly check after the last category finishes. The purge API answers `400` with status `error` and names the unfinished categories. If a category stays unfinished for a long time, start, resume, retry or abandon it in ServicePulse.
+
 Keep RavenDB running until every category is Done or Abandoned. If RavenDB goes down after ServiceControl opens, ServiceControl keeps running. The optional categories wait for RavenDB to come back.
 
 ## Step 7: Finish the migration

@@ -2,6 +2,7 @@ namespace ServiceControl.Persistence;
 
 using System;
 using System.Threading;
+using System.Threading.Tasks;
 
 /// <summary>
 /// A persister-agnostic retention sweep operation. Only persisters that actually scan and
@@ -15,8 +16,8 @@ public interface IRetentionSweeper
     /// <summary>
     /// Starts a full retention sweep on a background task
     /// </summary>
-    /// <returns>A snapshot describing the run that was started; will respond with a status of AlreadyRunning if there is already a sweep running.</returns>
-    ManualSweepAttempt TryStartManualSweep(DateTime? errorCutoff, DateTime? eventsCutoff, CancellationToken cancellationToken = default);
+    /// <returns>A snapshot describing the run, or AlreadyRunning or Error when no run starts.</returns>
+    Task<ManualSweepAttempt> TryStartManualSweep(DateTime? errorCutoff, DateTime? eventsCutoff, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// A point-in-time snapshot of current sweep execution state for status polling.

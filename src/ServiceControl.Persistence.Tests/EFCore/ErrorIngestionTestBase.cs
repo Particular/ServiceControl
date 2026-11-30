@@ -9,6 +9,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using NUnit.Framework;
+using ServiceControl.Persistence.DataMigration;
 using ServiceControl.Persistence.EFCore.Abstractions;
 using ServiceControl.Persistence.EFCore.DbContexts;
 using ServiceControl.Persistence.EFCore.Entities;
@@ -59,6 +60,15 @@ abstract class ErrorIngestionTestBase : IngestionTestBase
 
     protected Task<int> CountRetryRows(Guid uniqueMessageId) =>
         Query(dbContext => dbContext.FailedMessageRetries.AsNoTracking().CountAsync(r => r.UniqueMessageId == uniqueMessageId));
+
+    protected async Task SetCheckpoint(string categoryId, MigrationCategoryState state)
+    {
+        var store = ServiceProvider.GetRequiredService<IMigrationCheckpointStore>();
+        var existing = await store.Read(categoryId);
+        await store.Upsert(existing is null
+            ? new MigrationCheckpoint(categoryId, state, null, 0, 0, null, null, null, null, null, null)
+            : existing with { State = state });
+    }
 
     protected Task RunRetentionSweep() =>
         ServiceProvider.GetServices<IHostedService>().OfType<RetentionSweeper>().Single().SweepNow(TestContext.CurrentContext.CancellationToken);

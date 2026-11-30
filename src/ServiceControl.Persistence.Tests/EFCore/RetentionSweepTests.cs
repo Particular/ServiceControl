@@ -13,6 +13,7 @@ using Microsoft.Extensions.DependencyInjection;
 using NUnit.Framework;
 using ServiceControl.EventLog;
 using ServiceControl.MessageFailures;
+using ServiceControl.Persistence.DataMigration;
 using ServiceControl.Persistence.EFCore.Entities;
 using ServiceControl.Persistence.EFCore.Infrastructure;
 using ServiceControl.Persistence.EFCore.Infrastructure.Metrics;
@@ -22,6 +23,7 @@ class RetentionSweepTests : ErrorIngestionTestBase
 {
     readonly CancelAfterBatchDelete cancelAfterBatchDelete = new();
     readonly CancelDuringNextQuery cancelDuringNextQuery = new();
+    readonly FailCheckpointReads failCheckpointReads = new();
 
     public RetentionSweepTests()
     {
@@ -31,6 +33,7 @@ class RetentionSweepTests : ErrorIngestionTestBase
             registerBodyStorage(services);
             PersistenceTestsContext.InterceptDatabaseCommands(services, cancelAfterBatchDelete);
             PersistenceTestsContext.InterceptDatabaseCommands(services, cancelDuringNextQuery);
+            PersistenceTestsContext.InterceptDatabaseCommands(services, failCheckpointReads);
         };
     }
 
@@ -499,7 +502,7 @@ class RetentionSweepTests : ErrorIngestionTestBase
         // A caller-supplied cutoff of 15 days ago is earlier than the message, so the manual sweep deletes it.
         var message = await SeedFailedMessage(FailedMessageStatus.Resolved, Now.AddDays(-20));
 
-        var attempt = GetSweeper().TryStartManualSweep(Now.AddDays(-15), null);
+        var attempt = await GetSweeper().TryStartManualSweep(Now.AddDays(-15), null);
 
         await WaitForManualSweepToFinish();
 
@@ -520,7 +523,7 @@ class RetentionSweepTests : ErrorIngestionTestBase
         await Store(EventLogRow("to-delete", Now.AddDays(-10)));
         await Store(EventLogRow("to-keep", Now.AddDays(-3)));
 
-        GetSweeper().TryStartManualSweep(null, Now.AddDays(-5));
+        await GetSweeper().TryStartManualSweep(null, Now.AddDays(-5));
 
         await WaitForManualSweepToFinish();
 
@@ -540,7 +543,7 @@ class RetentionSweepTests : ErrorIngestionTestBase
         var withinRetention = await SeedFailedMessage(FailedMessageStatus.Resolved, Now.AddDays(-29));
         var pastRetention = await SeedFailedMessage(FailedMessageStatus.Resolved, Now.AddDays(-31));
 
-        GetSweeper().TryStartManualSweep(null, null);
+        await GetSweeper().TryStartManualSweep(null, null);
 
         await WaitForManualSweepToFinish();
 
@@ -557,7 +560,7 @@ class RetentionSweepTests : ErrorIngestionTestBase
         await SeedFailedMessage(FailedMessageStatus.Resolved, Now.AddDays(-31));
 
         var sweeper = GetSweeper();
-        var attempt = sweeper.TryStartManualSweep(Now.AddDays(-30), null);
+        var attempt = await sweeper.TryStartManualSweep(Now.AddDays(-30), null);
 
         Assert.That(attempt.Outcome, Is.EqualTo(RetentionSweepStatus.Started));
         Assert.That(attempt.StartedAt, Is.Not.Null);
@@ -585,7 +588,7 @@ class RetentionSweepTests : ErrorIngestionTestBase
         EFSettings.EventsRetentionPeriod = TimeSpan.FromDays(1_000_000);
 
         var sweeper = GetSweeper();
-        sweeper.TryStartManualSweep(null, null);
+        await sweeper.TryStartManualSweep(null, null);
 
         await WaitForManualSweepToFinish();
 
@@ -627,7 +630,7 @@ class RetentionSweepTests : ErrorIngestionTestBase
         cancelAfterBatchDelete.Cancellation = cancellation;
 
         var sweeper = GetSweeper();
-        sweeper.TryStartManualSweep(null, null, cancellation.Token);
+        await sweeper.TryStartManualSweep(null, null, cancellation.Token);
 
         await WaitForManualSweepToFinish();
 
@@ -646,14 +649,14 @@ class RetentionSweepTests : ErrorIngestionTestBase
         EFSettings.ErrorRetentionPeriod = TimeSpan.FromDays(1_000_000);
 
         var sweeper = GetSweeper();
-        sweeper.TryStartManualSweep(null, null);
+        await sweeper.TryStartManualSweep(null, null);
         await WaitForManualSweepToFinish();
 
         var previous = sweeper.GetStatus();
 
         EFSettings.ErrorRetentionPeriod = TimeSpan.FromDays(30);
 
-        var second = sweeper.TryStartManualSweep(null, null);
+        var second = await sweeper.TryStartManualSweep(null, null);
         var running = sweeper.GetStatus();
 
         await WaitForManualSweepToFinish();
@@ -680,9 +683,9 @@ class RetentionSweepTests : ErrorIngestionTestBase
         await SeedMoreThanOneBatchOfExpiredMessages();
 
         var sweeper = GetSweeper();
-        var first = sweeper.TryStartManualSweep(Now.AddDays(-30), null);
+        var first = await sweeper.TryStartManualSweep(Now.AddDays(-30), null);
         // Immediately request a second sweep on the same thread while the first is still deleting.
-        var second = sweeper.TryStartManualSweep(Now.AddDays(-30), null);
+        var second = await sweeper.TryStartManualSweep(Now.AddDays(-30), null);
 
         await WaitForManualSweepToFinish();
 
@@ -705,7 +708,7 @@ class RetentionSweepTests : ErrorIngestionTestBase
         using var recorded = ListenToRetentionMetrics();
 
         var sweeper = GetSweeper();
-        sweeper.TryStartManualSweep(Now.AddDays(-30), null, cancellation.Token);
+        await sweeper.TryStartManualSweep(Now.AddDays(-30), null, cancellation.Token);
 
         await WaitForManualSweepToFinish();
 
@@ -731,7 +734,7 @@ class RetentionSweepTests : ErrorIngestionTestBase
         using var recorded = ListenToRetentionMetrics();
 
         var sweeper = GetSweeper();
-        sweeper.TryStartManualSweep(null, null, cancellation.Token);
+        await sweeper.TryStartManualSweep(null, null, cancellation.Token);
 
         await WaitForManualSweepToFinish();
 
@@ -753,6 +756,7 @@ class RetentionSweepTests : ErrorIngestionTestBase
     {
         cancelAfterBatchDelete.Cancellation = null;
         cancelDuringNextQuery.Arm(null, null);
+        failCheckpointReads.Armed = false;
     }
 
     [Test]
@@ -764,7 +768,7 @@ class RetentionSweepTests : ErrorIngestionTestBase
         cancelDuringNextQuery.Arm(cancellation, PersistenceTestsContext.SqlToDelayFor(TimeSpan.FromSeconds(20)));
 
         var sweeper = GetSweeper();
-        sweeper.TryStartManualSweep(null, null, cancellation.Token);
+        await sweeper.TryStartManualSweep(null, null, cancellation.Token);
 
         await WaitForManualSweepToFinish();
 
@@ -787,6 +791,208 @@ class RetentionSweepTests : ErrorIngestionTestBase
         await RunRetentionSweep();
 
         Assert.That(GetSweeper().GetStatus().LastError, Is.EqualTo($"FailedMessages: Simulated body storage failure for {unluckyBody}"));
+    }
+
+    static readonly MigrationCategoryState[] UnfinishedStates = [.. Enum.GetValues<MigrationCategoryState>().Where(state => !state.IsFinished())];
+
+    // One of everything the sweep deletes: an expired failed message, an expired event, and a comment on a group that has no message.
+    async Task<(Guid Message, string Comment)> SeedEverythingExpired()
+    {
+        EFSettings.EventsRetentionPeriod = TimeSpan.FromDays(14);
+        var message = await SeedFailedMessage(FailedMessageStatus.Resolved, Now.AddDays(-31), bodyStoredExternally: true);
+        await Store(EventLogRow("expired", Now.AddDays(-15)));
+        var commentGroup = Guid.NewGuid().ToString();
+        await Store(new GroupCommentEntity { GroupId = commentGroup, Comment = "Raised with the shipping team" });
+        return (message, commentGroup);
+    }
+
+    async Task AssertNothingWasDeleted((Guid Message, string Comment) seeded)
+    {
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(await FindFailedMessage(seeded.Message), Is.Not.Null, "the failed message");
+            Assert.That(RecordedBodies.Deleted, Is.Empty, "the body");
+            Assert.That(await GetRemainingMarkers(), Does.Contain("expired"), "the event log item");
+            Assert.That(await FindGroupComment(seeded.Comment), Is.Not.Null, "the group comment");
+        }
+    }
+
+    async Task AssertEverythingWasDeleted((Guid Message, string Comment) seeded)
+    {
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(await FindFailedMessage(seeded.Message), Is.Null, "the failed message");
+            Assert.That(await GetRemainingMarkers(), Does.Not.Contain("expired"), "the event log item");
+            Assert.That(await FindGroupComment(seeded.Comment), Is.Null, "the group comment");
+        }
+    }
+
+    [Test]
+    public async Task A_sweep_deletes_nothing_while_a_category_is_unfinished([ValueSource(nameof(UnfinishedStates))] MigrationCategoryState state)
+    {
+        var seeded = await SeedEverythingExpired();
+        await SetCheckpoint(MigrationCategoryIds.EventLog, state);
+
+        await RunRetentionSweep();
+
+        var status = GetSweeper().GetStatus();
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(status.LastStartedAt, Is.Null, "a deferred check is not a sweep");
+            Assert.That(status.IsRunning, Is.False);
+            Assert.That(status.LastOutcome, Is.Null);
+        }
+
+        await AssertNothingWasDeleted(seeded);
+    }
+
+    [Test]
+    public async Task A_manual_purge_deletes_nothing_and_says_why_while_a_category_is_unfinished([ValueSource(nameof(UnfinishedStates))] MigrationCategoryState state)
+    {
+        var seeded = await SeedEverythingExpired();
+        await SetCheckpoint(MigrationCategoryIds.EventLog, state);
+
+        var attempt = await GetSweeper().TryStartManualSweep(Now.AddDays(-1), Now.AddDays(-1));
+
+        var status = GetSweeper().GetStatus();
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(attempt.Outcome, Is.EqualTo(RetentionSweepStatus.Error));
+            Assert.That(attempt.StartedAt, Is.Null);
+            Assert.That(attempt.Reason, Does.Contain(MigrationCategoryIds.EventLog));
+            Assert.That(status.LastStartedAt, Is.Null);
+            Assert.That(status.IsRunning, Is.False);
+        }
+
+        await AssertNothingWasDeleted(seeded);
+    }
+
+    [Test]
+    public async Task A_category_the_sweeper_does_not_know_pauses_deletion_until_it_is_finished()
+    {
+        var seeded = await SeedEverythingExpired();
+        await SetCheckpoint("CategoryFromANewerRelease", MigrationCategoryState.InProgress);
+
+        await RunRetentionSweep();
+        await AssertNothingWasDeleted(seeded);
+
+        await SetCheckpoint("CategoryFromANewerRelease", MigrationCategoryState.Complete);
+        await RunRetentionSweep();
+        await AssertEverythingWasDeleted(seeded);
+    }
+
+    [Test]
+    public async Task Deletion_resumes_once_every_category_is_complete_or_abandoned([Values(MigrationCategoryState.Complete, MigrationCategoryState.Abandoned)] MigrationCategoryState finished)
+    {
+        var seeded = await SeedEverythingExpired();
+        await SetCheckpoint(MigrationCategoryIds.GroupComments, MigrationCategoryState.Complete);
+        await SetCheckpoint(MigrationCategoryIds.EventLog, MigrationCategoryState.InProgress);
+
+        await RunRetentionSweep();
+        await AssertNothingWasDeleted(seeded);
+
+        await SetCheckpoint(MigrationCategoryIds.EventLog, finished);
+        await RunRetentionSweep();
+
+        await AssertEverythingWasDeleted(seeded);
+        Assert.That(GetSweeper().GetStatus().LastOutcome, Is.EqualTo(RetentionSweepOutcome.Succeeded));
+    }
+
+    [Test]
+    public async Task A_manual_purge_runs_once_every_category_is_finished()
+    {
+        var seeded = await SeedEverythingExpired();
+        await SetCheckpoint(MigrationCategoryIds.EventLog, MigrationCategoryState.Halted);
+
+        var paused = await GetSweeper().TryStartManualSweep(null, null);
+
+        await SetCheckpoint(MigrationCategoryIds.EventLog, MigrationCategoryState.Abandoned);
+        var resumed = await GetSweeper().TryStartManualSweep(null, null);
+        await WaitForManualSweepToFinish();
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(paused.Outcome, Is.EqualTo(RetentionSweepStatus.Error));
+            Assert.That(resumed.Outcome, Is.EqualTo(RetentionSweepStatus.Started), "a refused purge must not take the single-flight lock");
+        }
+
+        await AssertEverythingWasDeleted(seeded);
+    }
+
+    [Test]
+    public async Task A_failed_category_keeps_deletion_paused_however_many_others_are_finished()
+    {
+        var seeded = await SeedEverythingExpired();
+        await SetCheckpoint(MigrationCategoryIds.GroupComments, MigrationCategoryState.Complete);
+        await SetCheckpoint(MigrationCategoryIds.EventLog, MigrationCategoryState.Abandoned);
+        await SetCheckpoint(MigrationCategoryIds.ArchivedAndResolvedFailedMessages, MigrationCategoryState.CompleteWithErrors);
+
+        await RunRetentionSweep();
+        await RunRetentionSweep();
+
+        await AssertNothingWasDeleted(seeded);
+    }
+
+    [Test]
+    public async Task An_orphaned_comment_survives_until_the_remaining_categories_finish()
+    {
+        var group = Guid.NewGuid().ToString();
+        await Store(new GroupCommentEntity { GroupId = group, Comment = "Raised with the shipping team" });
+        await SetCheckpoint(MigrationCategoryIds.GroupComments, MigrationCategoryState.Complete);
+        await SetCheckpoint(MigrationCategoryIds.ArchivedAndResolvedFailedMessages, MigrationCategoryState.InProgress);
+
+        await RunRetentionSweep();
+        Assert.That(await FindGroupComment(group), Is.Not.Null, "a category is still unfinished");
+
+        await SetCheckpoint(MigrationCategoryIds.ArchivedAndResolvedFailedMessages, MigrationCategoryState.Complete);
+        await RunRetentionSweep();
+        Assert.That(await FindGroupComment(group), Is.Null);
+    }
+
+    [Test]
+    public async Task A_sweeper_created_after_a_restart_still_finds_the_category_unfinished()
+    {
+        var seeded = await SeedEverythingExpired();
+        await SetCheckpoint(MigrationCategoryIds.EventLog, MigrationCategoryState.InProgress);
+
+        var restarted = ActivatorUtilities.CreateInstance<RetentionSweeper>(ServiceProvider);
+        await restarted.SweepNow(TestContext.CurrentContext.CancellationToken);
+        var attempt = await restarted.TryStartManualSweep(null, null);
+
+        Assert.That(attempt.Outcome, Is.EqualTo(RetentionSweepStatus.Error));
+        await AssertNothingWasDeleted(seeded);
+    }
+
+    [Test]
+    public async Task A_sweep_that_cannot_read_the_checkpoints_deletes_nothing_and_does_not_take_the_lock()
+    {
+        var seeded = await SeedEverythingExpired();
+        failCheckpointReads.Armed = true;
+
+        Assert.ThrowsAsync<InvalidOperationException>(() => RunRetentionSweep());
+        await AssertNothingWasDeleted(seeded);
+
+        failCheckpointReads.Armed = false;
+        await RunRetentionSweep();
+        await AssertEverythingWasDeleted(seeded);
+    }
+
+    [Test]
+    public async Task A_manual_purge_that_cannot_read_the_checkpoints_deletes_nothing_and_does_not_take_the_lock()
+    {
+        var seeded = await SeedEverythingExpired();
+        failCheckpointReads.Armed = true;
+
+        Assert.ThrowsAsync<InvalidOperationException>(() => GetSweeper().TryStartManualSweep(null, null));
+        Assert.That(GetSweeper().GetStatus().LastStartedAt, Is.Null);
+        await AssertNothingWasDeleted(seeded);
+
+        failCheckpointReads.Armed = false;
+        var attempt = await GetSweeper().TryStartManualSweep(null, null);
+        await WaitForManualSweepToFinish();
+
+        Assert.That(attempt.Outcome, Is.EqualTo(RetentionSweepStatus.Started));
+        await AssertEverythingWasDeleted(seeded);
     }
 
     async Task SeedMoreThanOneBatchOfExpiredMessages()
@@ -815,6 +1021,25 @@ class RetentionSweepTests : ErrorIngestionTestBase
         await Store([.. rows]);
     }
 
+    // PostgreSQL names the table migration_checkpoints and SQL Server MigrationCheckpoints.
+    static bool ReadsCheckpoints(DbCommand command) => command.CommandText.Replace("_", "").Contains("MigrationCheckpoint", StringComparison.OrdinalIgnoreCase);
+
+    // Fails the read of the migration checkpoints, which is the read the sweep makes before it deletes anything.
+    class FailCheckpointReads : DbCommandInterceptor
+    {
+        public volatile bool Armed;
+
+        public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result, CancellationToken cancellationToken = default)
+        {
+            if (Armed && ReadsCheckpoints(command))
+            {
+                throw new InvalidOperationException("Simulated checkpoint read failure");
+            }
+
+            return base.ReaderExecutingAsync(command, eventData, result, cancellationToken);
+        }
+    }
+
     // Slows the next query down on the server and cancels while it runs, where SqlClient reports the
     // cancellation as a SqlException rather than an OperationCanceledException.
     class CancelDuringNextQuery : DbCommandInterceptor
@@ -830,7 +1055,8 @@ class RetentionSweepTests : ErrorIngestionTestBase
 
         public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result, CancellationToken cancellationToken = default)
         {
-            if (Interlocked.Exchange(ref cancellation, null) is { } armed)
+            // The sweep reads the migration checkpoints before its first query, and that read is not the one under test.
+            if (!ReadsCheckpoints(command) && Interlocked.Exchange(ref cancellation, null) is { } armed)
             {
                 command.CommandText = delaySql + Environment.NewLine + command.CommandText;
                 armed.CancelAfter(TimeSpan.FromMilliseconds(500));
