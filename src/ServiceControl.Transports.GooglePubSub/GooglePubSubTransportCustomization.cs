@@ -44,6 +44,12 @@ public class GooglePubSubTransportCustomization : TransportCustomization<GoogleP
 
         var transport = new GooglePubSubTransport(options);
 
+        // Setup creates the topics of declared event types, because the running primary has installers disabled
+        foreach (var eventType in transportSettings.EventTypesPublished)
+        {
+            transport.Topology.Publishes(eventType);
+        }
+
         transport.TransportTransactionMode = transport.GetSupportedTransactionModes().Contains(preferredTransactionMode) ? preferredTransactionMode : TransportTransactionMode.ReceiveOnly;
 
         return transport;
