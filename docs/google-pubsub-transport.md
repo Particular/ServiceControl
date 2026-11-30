@@ -22,7 +22,9 @@ The transport throws for delayed sends and saga timeouts, and it limits delayed 
 
 ## Integration events
 
-With `EnableExternalIntegrationsPublishing`, the primary publishes integration events to topics named `{ResourceNamePrefix}events.{full type name}`. The transport creates an event topic when an endpoint with installers enabled publishes or subscribes to the event. The primary never enables installers, so its publish to a topic that no subscriber has created throws. `EventDispatcherHostedService` logs the failure and raises `ExternalIntegrationEventFailedToBePublished`. No subscriber misses the event, because Pub/Sub discards a message published to a topic without subscriptions. ServiceControl does not create these topics itself, because that would duplicate the transport's naming rules.
+With `EnableExternalIntegrationsPublishing`, the primary publishes integration events to the transport's default event topics. The running primary has installers disabled, and the transport throws when it publishes to a missing topic. The customization therefore declares each type in `TransportSettings.EventTypesPublished` with `Topology.Publishes`, and the transport creates their topics when setup calls `ProvisionQueues`. ServiceControl leaves topic naming to the transport.
+
+Setup declares the event types only when `EnableExternalIntegrationsPublishing` is on. An instance that turns the setting on later must run setup again before it publishes.
 
 ## Queue length
 
