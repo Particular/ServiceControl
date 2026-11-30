@@ -18,8 +18,6 @@ using ServiceControl.Persistence.EFCore.Infrastructure.Metrics;
 //
 // A manual sweep can be triggered via the API (see IRetentionSweeper / IRetentionApi) with
 // caller-supplied cutoffs.
-//
-// Deletes nothing while a migration checkpoint is unfinished: docs/migration/ravendb-to-sql-migration-system-design.md#retention-during-migration
 partial class RetentionSweeper(
     ILogger<RetentionSweeper> logger,
     TimeProvider timeProvider,
