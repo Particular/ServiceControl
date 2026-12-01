@@ -25,4 +25,15 @@ class FinishedCopyBeforeAnIngestionNodeOpensTests
             Assert.That(exception.Message, Does.Not.Contain($"{MigrationCategoryIds.EndpointSettings} is Copying"));
         }
     }
+
+    [Test]
+    public async Task An_unfinished_row_under_an_id_this_build_does_not_know_refuses_the_start()
+    {
+        var store = new InMemoryMigrationCheckpointStore();
+        await store.Upsert(new MigrationCheckpoint("SomeCategoryFromANewerBuild", MigrationCategoryState.InProgress, "cursor-1", 3, 0, null, null, null, null, null, null));
+
+        var exception = Assert.ThrowsAsync<Exception>(() => new FinishedCopyBeforeAnIngestionNodeOpens(store, "this error ingestion only host").StartingAsync());
+
+        Assert.That(exception.Message, Does.Contain("SomeCategoryFromANewerBuild"), "a newer build may have written it for a category that must finish");
+    }
 }

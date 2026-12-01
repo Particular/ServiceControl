@@ -10,7 +10,7 @@ using ServiceControl.Persistence.DataMigration;
 
 /// <summary>
 /// Compares the source's row counts with the rows the copy read, category by category.
-/// After a copy it uses the counts the rows step took instead of counting again.
+/// It counts the source again after a copy.
 /// </summary>
 sealed class VerifyStep : IMigrationStep
 {
@@ -28,16 +28,15 @@ sealed class VerifyStep : IMigrationStep
         }
 
         var checkpoints = await run.CheckpointStore.ReadAll(cancellationToken);
-        run.ExitCode = await Report(run.Console, checkpoints, run.Source, run.Counts, cancellationToken);
+        run.ExitCode = await Report(run.Console, checkpoints, run.Source, cancellationToken);
         return null;
     }
 
     /// <summary>
     /// Prints the verification report for the required categories and returns the exit code: 0 clean, 1 a category is INCOMPLETE, 2 rows were not read.
-    /// A count in <paramref name="knownCounts" /> is used instead of counting that category again.
     /// The optional categories are left out, because ServicePulse starts and shows them.
     /// </summary>
-    public static async Task<int> Report(MigrationConsole console, IReadOnlyList<MigrationCheckpoint> checkpoints, IMigrationSource source, IReadOnlyDictionary<string, long> knownCounts, CancellationToken cancellationToken = default)
+    public static async Task<int> Report(MigrationConsole console, IReadOnlyList<MigrationCheckpoint> checkpoints, IMigrationSource source, CancellationToken cancellationToken = default)
     {
         var byId = checkpoints.ToDictionary(checkpoint => checkpoint.CategoryId);
         var results = new List<MigrationVerificationResult>();
@@ -45,9 +44,7 @@ sealed class VerifyStep : IMigrationStep
         foreach (var category in MigrationCategoryRegistry.WithUnknownRows(checkpoints).Where(category => category.Kind == MigrationCategoryKind.Required))
         {
             // Count throws for a category the source cannot read.
-            long? sourceCount = knownCounts.TryGetValue(category.Id, out var known)
-                ? known
-                : source.SupportedCategoryIds.Contains(category.Id) ? await source.Count(category, cancellationToken) : null;
+            long? sourceCount = source.SupportedCategoryIds.Contains(category.Id) ? await source.Count(category, cancellationToken) : null;
 
             results.Add(MigrationVerification.Evaluate(category.Id, selected: true, sourceCount, byId.GetValueOrDefault(category.Id)));
         }

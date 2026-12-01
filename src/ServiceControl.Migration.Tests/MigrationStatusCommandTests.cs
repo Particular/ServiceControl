@@ -103,6 +103,9 @@ class MigrationStatusCommandTests(string persisterType)
             Assert.That(report, Does.Contain("last error: TimeoutException at cursor EventLogItems/9: RavenDB stopped answering"));
             Assert.That(report, Does.Not.Contain("--abandon=EventLog"), "the guided run offers no command for an optional category");
             Assert.That(lines.Single(text => text.StartsWith("KnownEndpoints")), Does.Match(@"^KnownEndpoints\s+Required\s+yes\s+Not started\s+0\s+0\s+0\s*$"), "SetUp gives it no row, so nothing has written to it and it must not read like a copy under way");
+            Assert.That(lines.Single(text => text.StartsWith("UnresolvedFailedMessages")), Does.Match(@"^UnresolvedFailedMessages\s+Optional\s+yes\s"), "the background copier always copies it");
+            Assert.That(lines.Single(text => text.StartsWith("GroupComments")), Does.Match(@"^GroupComments\s+Optional\s+yes\s"), "the background copier always copies it");
+            Assert.That(archive, Does.Match(@"^ArchivedAndResolvedFailedMessages\s+Optional\s+no\s"), "ServicePulse starts the windowed categories, so the command cannot say they are selected");
             Assert.That(report.Split(Environment.NewLine), Has.None.Match(@"^(trce|dbug|info|warn|fail|crit): "), "a log line in the middle of the report would break the table");
         }
     }

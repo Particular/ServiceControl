@@ -15,7 +15,7 @@ sealed class CopyStep : IMigrationStep
 {
     static readonly TimeSpan ProgressInterval = TimeSpan.FromSeconds(1);
 
-    static readonly string[] AlwaysCopiedOptionalCategoryIds = [MigrationCategoryIds.UnresolvedFailedMessages, MigrationCategoryIds.GroupComments];
+    internal static readonly string[] AlwaysCopiedOptionalCategoryIds = [MigrationCategoryIds.UnresolvedFailedMessages, MigrationCategoryIds.GroupComments];
 
     public string Title => "Copying required data";
 

@@ -203,8 +203,7 @@ class VerifyStepTests(string persisterType)
         var exitCode = await VerifyStep.Report(
             new MigrationConsole(TextReader.Null, output, inputRedirected: true, canRedraw: false),
             checkpoints,
-            source,
-            new Dictionary<string, long>());
+            source);
 
         return (output.ToString(), exitCode);
     }

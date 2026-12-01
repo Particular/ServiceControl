@@ -125,6 +125,21 @@ class RavenMigrationSourceTests : RavenMigrationSourceTestBase
     }
 
     [Test]
+    public async Task A_missing_cursor_in_an_optional_category_sends_the_operator_to_ServicePulse()
+    {
+        await using var source = await OpenMigrationSource();
+        var unresolved = MigrationCategoryRegistry.Find(MigrationCategoryIds.UnresolvedFailedMessages);
+
+        var refusal = Assert.ThrowsAsync<InvalidOperationException>(() => CollectBatches(source, unresolved, resumeAfter: "FailedMessages/zzz-expired"));
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(refusal.Message, Does.Not.Contain("--retry"), "--retry takes only a required category, so the command it names would refuse this one");
+            Assert.That(refusal.Message, Does.Contain("ServicePulse"));
+        });
+    }
+
+    [Test]
     public async Task Counts_every_row_the_category_would_read()
     {
         await SeedEndpointSettings(5);

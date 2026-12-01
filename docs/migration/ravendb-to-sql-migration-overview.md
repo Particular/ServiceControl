@@ -465,13 +465,13 @@ An optional category that an error left copying resumes by itself on the next st
 | `--migration-status` | Each category's state, progress as a share of the rows `--start-data-migration` counted, last error, and for a Failed required category the arguments that retry or abandon it | No, so it runs any time |
 
 - **On an embedded source, stop the ServiceControl service before `--start-data-migration`.** A second RavenDB process cannot use a data directory the first one holds.
-- **Verify in a run that finds the required copy already settled reads every required category in full**, though not the bodies, so it takes a while on a big instance.
+- **Verify reads every required category in full**, though not the bodies, after a copy and in a run that finds the required copy already settled, so it takes a while on a big instance.
 - **In a container**, run each as a one-off `docker run` of the same image against an external RavenDB server.
 
 **What verify compares:**
 
 - **RavenDB against the rows the copy read, never against SQL now**, because normal use changes SQL rows within minutes of opening.
-- **Verify judges only the required categories.** In the run that copied, it uses the counts from the rows step. ServiceControl is stopped, so RavenDB has not changed since the count. A run that finds the required copy already settled counts RavenDB again. ServicePulse shows the optional categories.
+- **Verify judges only the required categories.** It counts RavenDB again after the copy rather than reusing the rows step counts, so a row that a writer left running adds behind the cursor shows as not read. ServicePulse shows the optional categories.
 - **RavenDB holding more rows than the copy read means rows were never read.** Keep RavenDB. The same flag shows if something else wrote to RavenDB, such as an old instance still running on it.
 - **RavenDB holding fewer is shown, not judged**, because expiry keeps deleting rows after the copy reads them. Expiry can also hide rows that were never read, see [Open decisions](#what-the-checks-do-not-catch).
 - **Verify lists skipped rows by reason, and the rows each abandoned category never read.** Neither changes the exit code. Only rows not read make it exit 2 once nothing is outstanding, so a script stops for a person to read the report.

@@ -62,7 +62,7 @@ sealed class MigrationRun(
     public MigrationRunState State { get; set; }
 
     /// <summary>
-    /// The source's row count for each required category the rows step counted, so no later step reads it again.
+    /// The source's row count for each required category the rows step counted, which the copy saves as each category's progress total.
     /// </summary>
     public Dictionary<string, long> Counts { get; } = new(StringComparer.Ordinal);
 

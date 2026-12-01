@@ -113,9 +113,9 @@ class MigrationStatusViewTests
             Assert.That(archive.LastProgressAt, Is.EqualTo(new DateTime(2026, 1, 1, 2, 4, 0, DateTimeKind.Utc)));
             Assert.That(archive.SettledAt, Is.EqualTo(new DateTime(2026, 1, 1, 3, 0, 0, DateTimeKind.Utc)));
             Assert.That(archive.LastError, Is.EqualTo("BodyUnreadable at cursor FailedMessages/9: the body store stopped answering"));
-            Assert.That(archive.Selected, Is.False, "this build copies no optional category, so status never selects one");
+            Assert.That(archive.Selected, Is.False, "ServicePulse starts the archive, so it is not in the selected list");
             Assert.That(archive.CustomerState, Is.EqualTo("Failed"));
-            Assert.That(archive.NextCommands, Is.Null, "the guided run copies only the required categories, so it offers no command for an optional one");
+            Assert.That(archive.NextCommands, Is.Null, "ServicePulse retries or abandons an optional category, so status names no command for it");
             Assert.That(eventLog.CustomerState, Is.EqualTo("Copying"), "an error does not make an optional category Failed");
             Assert.That(eventLog.NextCommands, Is.Null, "the guided run offers retry or abandon only for a Failed required category");
         }

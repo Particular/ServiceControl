@@ -90,6 +90,28 @@ class GuidedMigrationFlowTests
     }
 
     [Test]
+    public async Task A_row_the_source_gains_behind_the_cursor_during_the_copy_is_reported_as_not_read()
+    {
+        var harness = new GuidedMigrationHarness();
+        harness.Source.Seed(MigrationCategoryIds.KnownEndpoints, GuidedMigrationHarness.Row("KnownEndpoints/1"), GuidedMigrationHarness.Row("KnownEndpoints/2"));
+        var gained = false;
+        harness.Target.BeforeWrite = checkpoint =>
+        {
+            if (!gained && checkpoint.CategoryId == MigrationCategoryIds.KnownEndpoints)
+            {
+                gained = true;
+                harness.Source.Seed(MigrationCategoryIds.KnownEndpoints, GuidedMigrationHarness.Row("KnownEndpoints/0"), GuidedMigrationHarness.Row("KnownEndpoints/1"), GuidedMigrationHarness.Row("KnownEndpoints/2"));
+            }
+        };
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(await harness.Run(GuidedMigrationArguments.Unattended), Is.EqualTo(2), "a writer left running added a row the copy had already passed");
+            Assert.That(harness.Output, Does.Match(@"(?m)^KnownEndpoints\s+3\s+2\s.*ROWS NOT READ"));
+        }
+    }
+
+    [Test]
     public async Task A_settled_run_whose_source_will_not_open_writes_no_optional_row_skips_verify_and_exits_2()
     {
         var harness = new GuidedMigrationHarness();
