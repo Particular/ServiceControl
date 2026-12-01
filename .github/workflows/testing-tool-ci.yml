@@ -36,11 +36,6 @@ jobs:
         with:
           global-json-file: global.json
 
-      - name: Install Aspire CLI
-        run: |
-          dotnet tool install --global Aspire.Cli --version 17.0.0
-          "$HOME/.dotnet/tools" >> $env:GITHUB_PATH
-
       - name: Build
         run: dotnet build tools/testing-tool/TestingTool.slnx --configuration Release
 
