@@ -12,13 +12,13 @@ using System.Threading.Tasks;
 public interface IMigrationSource : IAsyncDisposable
 {
     /// <summary>
-    /// Connects to the source read-only. Every other member except <see cref="SupportedCategoryIds" /> and
-    /// <see cref="Configuration" /> throws until this has run.
+    /// Connects to the source read-only. Every other member except <see cref="SupportedCategoryIds" />,
+    /// <see cref="Configuration" /> and <see cref="ContributedChecks" /> throws until this has run.
     /// </summary>
     Task Open(CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// The checks this source wants run before it is read for <paramref name="copying" />, in the order they must run. Call it after Open.
+    /// The checks this source wants run before it is read for <paramref name="copying" />, in the order they must run. It answers before Open, so a failed earlier check can list them; run them only after Open.
     /// Required checks guard the offline command; optional checks guard the background copy after ServiceControl opens on the target.
     /// A check whose refusal advises going back to the old database must not contribute to the optional copy.
     /// </summary>

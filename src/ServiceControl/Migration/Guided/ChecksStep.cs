@@ -23,6 +23,7 @@ sealed class ChecksStep : IMigrationStep
     public async Task<int?> Run(MigrationRun run, CancellationToken cancellationToken = default)
     {
         var sourceOpens = MigrationStartup.SourceOpens(run.Source);
+        var sourceChecks = run.Source.ContributedChecks(MigrationCategoryKind.Required);
 
         await RunInOrder(run,
         [
@@ -30,7 +31,7 @@ sealed class ChecksStep : IMigrationStep
             new RetryHistoryDepthIsSafeCheck(run.Settings.RetryHistoryDepth),
             .. run.Readiness.ContributedChecks(),
             new MigrationStartup.Step("the migration target opens", run.Target.Open)
-        ], [sourceOpens.Name], cancellationToken);
+        ], [sourceOpens.Name, .. sourceChecks.Select(check => check.Name)], cancellationToken);
 
         run.CheckpointsAtStart = await run.CheckpointStore.ReadAll(cancellationToken);
 
@@ -70,10 +71,11 @@ sealed class ChecksStep : IMigrationStep
         catch (Exception exception)
         {
             run.Console.WriteLine($"   [FAIL] {sourceOpens.Name}");
+            WriteSkipped(run, sourceChecks.Select(check => check.Name));
             throw new Exception($"{exception.Message} {MigrationStartup.NoWayOutWithoutTheSource(run.Settings)}", exception.InnerException);
         }
 
-        await RunInOrder(run, run.Source.ContributedChecks(MigrationCategoryKind.Required), [], cancellationToken);
+        await RunInOrder(run, sourceChecks, [], cancellationToken);
 
         return null;
     }
@@ -95,13 +97,18 @@ sealed class ChecksStep : IMigrationStep
             {
                 run.Console.WriteLine($"   [FAIL] {checks[i].Name}");
 
-                foreach (var name in checks.Skip(i + 1).Select(check => check.Name).Concat(skippedIfOneFails))
-                {
-                    run.Console.WriteLine($"   [skip] {name}");
-                }
+                WriteSkipped(run, checks.Skip(i + 1).Select(check => check.Name).Concat(skippedIfOneFails));
 
                 throw;
             }
+        }
+    }
+
+    static void WriteSkipped(MigrationRun run, IEnumerable<string> names)
+    {
+        foreach (var name in names)
+        {
+            run.Console.WriteLine($"   [skip] {name}");
         }
     }
 

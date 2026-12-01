@@ -32,11 +32,23 @@ class ChecksStepTests
         var harness = new GuidedMigrationHarness();
         harness.Store.ReadFailure = new InvalidOperationException("The checkpoint table was read.");
         harness.Readiness.Checks.Add(new FailingCheck("the SQL schema is current", "The schema is behind."));
+        harness.Source.RequiredChecks.Add(new FailingCheck("the source holds nothing unfinished", "Never run."));
 
         Assert.That(async () => await harness.Run(GuidedMigrationArguments.Unattended),
             Throws.Exception.With.Message.Contain("Migration check 'the SQL schema is current' failed, so this run has copied nothing. The schema is behind."),
             "a target without --setup has no checkpoint table, so reading it first would hide the advice");
-        Assert.That(harness.Output, Does.Match(@"(?ms)\[FAIL\] the SQL schema is current.*\[skip\] the migration target opens.*\[skip\] the migration source opens"));
+        Assert.That(harness.Output, Does.Match(@"(?ms)\[FAIL\] the SQL schema is current.*\[skip\] the migration target opens.*\[skip\] the migration source opens.*\[skip\] the source holds nothing unfinished"));
+    }
+
+    [Test]
+    public void A_source_that_does_not_open_skips_the_checks_it_contributes()
+    {
+        var harness = new GuidedMigrationHarness();
+        harness.Source.OpenFailure = new TimeoutException("RavenDB stopped answering");
+        harness.Source.RequiredChecks.Add(new FailingCheck("the source holds nothing unfinished", "Never run."));
+
+        Assert.That(async () => await harness.Run(GuidedMigrationArguments.Unattended), Throws.Exception);
+        Assert.That(harness.Output, Does.Match(@"(?m)^   \[FAIL\] the migration source opens\r?\n   \[skip\] the source holds nothing unfinished\r?$"));
     }
 
     sealed class FailingCheck(string name, string message) : IMigrationStartupCheck
