@@ -163,6 +163,24 @@ jobs:
         if: matrix.test-category == 'IBMMQ'
         with:
           connection-string-name: ServiceControl_TransportTests_IBMMQ_ConnectionString
+      # Signing in to Google Cloud creates no resources, so it overlaps the build. Checkout must finish first, because it cleans the credentials file out of the workspace.
+      - name: Authenticate to Google Cloud
+        id: gcp-auth
+        if: matrix.test-category == 'GooglePubSub'
+        uses: google-github-actions/auth@v3.0.0
+        with:
+          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.GCP_SERVICE_ACCOUNT }}
+      - name: Setup Google Cloud SDK
+        if: matrix.test-category == 'GooglePubSub'
+        uses: google-github-actions/setup-gcloud@v3.0.1
+      - name: Setup Google Pub/Sub environment variables
+        if: matrix.test-category == 'GooglePubSub'
+        run: |
+          # The prefix keeps parallel runs apart and scopes the cleanup step to this run's topics and subscriptions
+          $prefix = "gha-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.os-name }}-"
+          echo "PUBSUB_TEST_PREFIX=$prefix" | Out-File -FilePath $Env:GITHUB_ENV -Encoding utf-8 -Append
+          echo "ServiceControl_TransportTests_GooglePubSub_ConnectionString=ProjectId=${{ vars.GOOGLE_CLOUD_PROJECT }};ResourceNamePrefix=$prefix" | Out-File -FilePath $Env:GITHUB_ENV -Encoding utf-8 -Append
       # The Azure steps below create real cloud resources, so they sit behind the wait.
       - name: Wait for build
         wait: build
@@ -189,23 +207,6 @@ jobs:
           tag: ServiceControl
         env:
           REGION_OVERRIDE: eastus
-      - name: Authenticate to Google Cloud
-        id: gcp-auth
-        if: matrix.test-category == 'GooglePubSub'
-        uses: google-github-actions/auth@v3.0.0
-        with:
-          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
-          service_account: ${{ vars.GCP_SERVICE_ACCOUNT }}
-      - name: Setup Google Cloud SDK
-        if: matrix.test-category == 'GooglePubSub'
-        uses: google-github-actions/setup-gcloud@v3.0.1
-      - name: Setup Google Pub/Sub environment variables
-        if: matrix.test-category == 'GooglePubSub'
-        run: |
-          # The prefix keeps parallel runs apart and scopes the cleanup step to this run's topics and subscriptions
-          $prefix = "gha-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.os-name }}-"
-          echo "PUBSUB_TEST_PREFIX=$prefix" | Out-File -FilePath $Env:GITHUB_ENV -Encoding utf-8 -Append
-          echo "ServiceControl_TransportTests_GooglePubSub_ConnectionString=ProjectId=${{ vars.GOOGLE_CLOUD_PROJECT }};ResourceNamePrefix=$prefix" | Out-File -FilePath $Env:GITHUB_ENV -Encoding utf-8 -Append
       - name: Run tests
         uses: Particular/run-tests-action@v1.9.0
         with:
