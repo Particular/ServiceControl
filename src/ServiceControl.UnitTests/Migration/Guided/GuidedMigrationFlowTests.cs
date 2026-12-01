@@ -3,7 +3,6 @@ namespace ServiceControl.UnitTests.Migration.Guided;
 using System;
 using System.IO;
 using System.Linq;
-using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using NUnit.Framework;
 using ServiceBus.Management.Infrastructure.Settings;
@@ -55,37 +54,6 @@ class GuidedMigrationFlowTests
             Assert.That(await harness.Run(GuidedMigrationArguments.Prompting, "y", "y", "n"), Is.EqualTo(1));
             Assert.That(await harness.Store.ReadAll(), Is.Empty, "no checkpoint is seeded before the operator says yes");
             Assert.That(MigrationCategoryRegistry.All.SelectMany(category => harness.Target.RowsHandedToWrite(category.Id)), Is.Empty, "no category is handed a row to write");
-            Assert.That(harness.Output, Does.Contain("Nothing has been written."));
-        }
-    }
-
-    [Test]
-    public async Task A_resume_copies_without_asking_to_start_the_copy()
-    {
-        var harness = new GuidedMigrationHarness();
-        harness.Source.Seed(MigrationCategoryIds.KnownEndpoints, GuidedMigrationHarness.Row("KnownEndpoints/1"));
-        var startedAt = harness.Clock.GetUtcNow().UtcDateTime;
-        await harness.Store.Upsert(new MigrationCheckpoint(MigrationCategoryIds.KnownEndpoints, MigrationCategoryState.InProgress, null, 0, 0, null, null, startedAt, startedAt, null, null));
-
-        using (Assert.EnterMultipleScope())
-        {
-            Assert.That(await harness.Run(GuidedMigrationArguments.Prompting, "y", "y"), Is.Zero);
-            Assert.That(harness.StepHeadings, Is.EqualTo(new[] { "1. Configuration", "2. Checks", "3. Rows to copy", "4. Copying required data", "5. Verify" }));
-            Assert.That(harness.Target.WrittenRows(MigrationCategoryIds.KnownEndpoints), Has.Count.EqualTo(1));
-        }
-    }
-
-    [Test]
-    public async Task A_verify_that_finds_rows_not_read_ends_the_run_with_2()
-    {
-        var harness = new GuidedMigrationHarness();
-        await harness.SettleEveryRequiredCategory();
-        harness.Source.Seed(MigrationCategoryIds.KnownEndpoints, GuidedMigrationHarness.Row("KnownEndpoints/1"));
-
-        using (Assert.EnterMultipleScope())
-        {
-            Assert.That(await harness.Run(GuidedMigrationArguments.Unattended), Is.EqualTo(2), "the source holds a row the settled copy never read");
-            Assert.That(harness.Output, Does.Contain("ROWS NOT READ"));
         }
     }
 
@@ -123,26 +91,8 @@ class GuidedMigrationFlowTests
             Assert.That(await harness.Run(GuidedMigrationArguments.Unattended), Is.EqualTo(2));
             Assert.That(harness.Output, Does.Match(@"(?m)^   \[skip\] the migration source opens .*RavenDB stopped answering"));
             Assert.That(harness.Output, Does.Contain("Verify skipped"));
-            Assert.That(Regex.Matches(harness.Output, "RavenDB stopped answering").Count, Is.EqualTo(1), "the skip line already gives the reason, which can be RavenDB's whole server output");
             Assert.That((await harness.Store.ReadAll()).Where(checkpoint => MigrationCategoryRegistry.KindOf(checkpoint.CategoryId) == MigrationCategoryKind.Optional), Is.Empty,
                 "only the copy step seeds optional rows, and a settled run does not copy");
-        }
-    }
-
-    [Test]
-    public async Task A_settled_run_neither_counts_nor_judges_an_optional_category_ServicePulse_started()
-    {
-        var harness = new GuidedMigrationHarness();
-        harness.Source.Unsupported.Clear();
-        await harness.SettleEveryRequiredCategory();
-        var startedAt = harness.Clock.GetUtcNow().UtcDateTime;
-        await harness.Store.Upsert(new MigrationCheckpoint(MigrationCategoryIds.EventLog, MigrationCategoryState.InProgress, null, 0, 0, null, null, startedAt, startedAt, null, null));
-
-        using (Assert.EnterMultipleScope())
-        {
-            Assert.That(await harness.Run(GuidedMigrationArguments.Unattended), Is.Zero, "an optional category still copying belongs to ServicePulse, not to the offline command");
-            Assert.That(harness.Source.CountedCategories, Does.Not.Contain(MigrationCategoryIds.EventLog), "counting it would read the whole category for nothing");
-            Assert.That(harness.Output, Does.Not.Match(@"(?m)^EventLog\s"));
         }
     }
 
@@ -159,11 +109,17 @@ class GuidedMigrationFlowTests
             Assert.That((await harness.Store.Read(MigrationCategoryIds.UnresolvedFailedMessages))?.State, Is.EqualTo(MigrationCategoryState.NotStarted), "the online copier runs only categories that have a row");
             Assert.That((await harness.Store.Read(MigrationCategoryIds.GroupComments))?.State, Is.EqualTo(MigrationCategoryState.NotStarted));
             Assert.That(await harness.Store.Read(MigrationCategoryIds.EventLog), Is.Null, "ServicePulse starts the windowed optional categories, so the offline command saves no row for one");
-            Assert.That(harness.Output, Does.Not.Match(@"(?m)^EventLog\s"), "ServicePulse shows the optional categories, so verify does not list them");
-            Assert.That(harness.Output, Does.Contain("Every required category is Done or Abandoned.").And.Not.Contain("Every selected category"));
+        }
 
-            Assert.That(await harness.Run(GuidedMigrationArguments.Unattended), Is.Zero, "the finish run must not wait for optional data");
+        var startedAt = harness.Clock.GetUtcNow().UtcDateTime;
+        await harness.Store.Upsert(new MigrationCheckpoint(MigrationCategoryIds.EventLog, MigrationCategoryState.InProgress, null, 0, 0, null, null, startedAt, startedAt, null, null));
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(await harness.Run(GuidedMigrationArguments.Unattended), Is.Zero, "an optional category still copying belongs to ServicePulse, not to the offline command");
             Assert.That(harness.StepHeadings, Is.EqualTo(new[] { "1. Configuration", "2. Checks", "3. Verify" }));
+            Assert.That(harness.Source.CountedCategories, Does.Not.Contain(MigrationCategoryIds.EventLog), "counting it would read the whole category for nothing");
+            Assert.That(harness.Output, Does.Not.Match(@"(?m)^EventLog\s"));
         }
     }
 

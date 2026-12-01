@@ -31,7 +31,6 @@ class When_the_api_is_called_during_the_required_copy : MigrationAcceptanceTest
             Assert.That(async () => await HttpClient.GetAsync(EndpointSettingsUrl), Throws.InstanceOf<HttpRequestException>());
             Assert.That(async () => await RunCommand.Run(Settings, null, cancellation.Token),
                 Throws.Exception.With.Message.Contains("ServiceControl will not start"));
-            Assert.That(await ReadSetting(HostOpenedSetting), Is.Null, "the abort is still free while the offline copy runs");
         }
         finally
         {

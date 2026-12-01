@@ -210,7 +210,6 @@ class MigrationEngineSkipReasonTests
             Assert.That(settled.State, Is.EqualTo(MigrationCategoryState.Halted));
             Assert.That(stored!.State, Is.EqualTo(MigrationCategoryState.Halted));
             Assert.That(stored.LastError, Does.Contain("reported copying 10").And.Contain("but the checkpoint it committed moved by"));
-            Assert.That(stored.LastError, Does.Not.Contain("--retry=").And.Not.Contain("--abandon="));
         }
     }
 

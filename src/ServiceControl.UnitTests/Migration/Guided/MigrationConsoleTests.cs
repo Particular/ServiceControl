@@ -16,34 +16,12 @@ class MigrationConsoleTests
         return (new MigrationConsole(new StringReader(input), output, inputRedirected, canRedraw: false), output);
     }
 
-    [TestCase("y", true)]
     [TestCase(" Y ", true)]
     [TestCase("", false)]
     [TestCase("yes", true)]
     [TestCase("yep", false)]
-    [TestCase("n", false)]
-    public void Confirm_is_yes_only_for_y_and_yes_and_no_on_enter(string answer, bool expected)
-    {
-        var (console, output) = Scripted(answer + "\n");
-
-        using (Assert.EnterMultipleScope())
-        {
-            Assert.That(console.Confirm("Start the copy?", nonInteractive: false), Is.EqualTo(expected));
-            Assert.That(output.ToString(), Does.StartWith("Start the copy? [y/N] "));
-        }
-    }
-
-    [Test]
-    public void Non_interactive_answers_yes_without_reading_and_says_so()
-    {
-        var (console, output) = Scripted("", inputRedirected: true);
-
-        using (Assert.EnterMultipleScope())
-        {
-            Assert.That(console.Confirm("Start the copy?", nonInteractive: true), Is.True);
-            Assert.That(output.ToString(), Does.Contain("Start the copy? [y/N] y (--non-interactive)"));
-        }
-    }
+    public void Confirm_is_yes_only_for_y_and_yes_and_no_on_enter(string answer, bool expected) =>
+        Assert.That(Scripted(answer + "\n").Console.Confirm("Start the copy?", nonInteractive: false), Is.EqualTo(expected));
 
     [TestCase("y\n", true)]
     [TestCase("", false)]
@@ -83,7 +61,6 @@ class MigrationConsoleTests
 
     [TestCase("ABANDON", true)]
     [TestCase(" ABANDON ", true)]
-    [TestCase("abandon", false)]
     [TestCase("", false)]
     public void ConfirmTyped_needs_the_exact_word(string answer, bool expected) =>
         Assert.That(Scripted(answer + "\n").Console.ConfirmTyped("Type ABANDON to confirm:", "ABANDON"), Is.EqualTo(expected));

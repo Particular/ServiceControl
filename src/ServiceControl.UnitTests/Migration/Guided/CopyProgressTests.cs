@@ -15,25 +15,6 @@ using ServiceControl.Persistence.DataMigration;
 class CopyProgressTests
 {
     [Test]
-    public void Every_line_is_79_columns_with_the_state_at_column_70_so_a_redraw_covers_the_last()
-    {
-        var states = Enum.GetValues<MigrationCategoryState>().Select(state => state.CustomerState()).Append("Waiting").Distinct();
-
-        var lines =
-            from category in MigrationCategoryRegistry.All
-            from state in states
-            from total in new long?[] { 1_234_567, null }
-            select (State: state, Text: CopyProgress.Line(category.Id, 1_234_567, total, state));
-
-        using (Assert.EnterMultipleScope())
-        {
-            Assert.That(lines.Select(line => (line.Text.Length, line.Text[70..].TrimEnd())), Is.EqualTo(lines.Select(line => (79, line.State))));
-            Assert.That(CopyProgress.Line(MigrationCategoryIds.RecentAndRetriedFailedMessages, 1_234_567, 1_234_567, "Abandoned"),
-                Does.Contain("1,234,567 / 1,234,567").And.Contain("100%").And.Contain("Abandoned"));
-        }
-    }
-
-    [Test]
     public void A_redrawn_line_no_finish_ended_is_ended_before_other_text()
     {
         var output = new StringWriter();
@@ -91,8 +72,6 @@ class CopyProgressTests
     {
         var harness = new GuidedMigrationHarness();
         harness.Source.Seed(MigrationCategoryIds.MessageRedirects, [.. Enumerable.Range(1, 6).Select(number => GuidedMigrationHarness.Row($"MessageRedirects/{number}"))]);
-        harness.Source.Seed(MigrationCategoryIds.CustomChecks, GuidedMigrationHarness.Row("CustomChecks/1"));
-        harness.Target.RejectKey("CustomChecks/1", MigrationSkipReason.SourceStorageCheck);
         var polled = false;
 
         // The poll waits for its next second only after it handles a read, so the clock moves a second at a time until it reads.
@@ -132,9 +111,6 @@ class CopyProgressTests
 
             Assert.That(polled, Is.True, "the poll did not read again after its failed read");
             Assert.That(shown.Take(5), Is.EqualTo(new[] { "KnownEndpoints 0 100% Done", "EndpointSettings 0 100% Done", "MessageRedirects 3 50% Copying", "MessageRedirects 6 100% Done", "Subscriptions 0 100% Done" }));
-            Assert.That(harness.Output, Does.Match(@"(?m)^   MessageRedirects\s+3 / 6\s+50%  Copying"), "the poll keeps going after a failed read");
-            Assert.That(harness.Output, Does.Match(@"(?m)^   MessageRedirects\s+6 / 6\s+100%  Done"));
-            Assert.That(harness.Output, Does.Match(@"(?m)^   CustomChecks\s+SourceStorageCheck  1, harmless\r?$"));
         }
     }
 

@@ -367,15 +367,15 @@ abstract class MigrationAcceptanceTest
     }
 
 
-    protected async Task MigrateThenRunHost(Action<WebApplicationBuilder> customize = null, int expectedExitCode = 0)
+    protected async Task MigrateThenRunHost(Action<WebApplicationBuilder> customize = null)
     {
         await StopHost();
-        await ExpectExitCode(MigrateCommand.Run(Settings, customize), expectedExitCode);
+        await ExpectExitCode(MigrateCommand.Run(Settings, customize));
         await RunHostUntilTheApiAnswers(customize);
     }
 
-    protected static async Task ExpectExitCode(Task<int> migration, int expectedExitCode = 0) =>
-        Assert.That(await migration, Is.EqualTo(expectedExitCode), "the exit code of --start-data-migration, which its verify step sets");
+    protected static async Task ExpectExitCode(Task<int> migration) =>
+        Assert.That(await migration, Is.Zero, "the exit code of --start-data-migration, which its verify step sets");
 
     protected async Task RunHostUntilTheApiAnswers(Action<WebApplicationBuilder> customize = null)
     {

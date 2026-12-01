@@ -21,27 +21,15 @@ class MigrationCommandHostTests
     }
 
     [Test]
-    public void A_cause_the_message_above_already_quotes_is_not_printed_again()
-    {
-        var server = new InvalidOperationException("Unable to start the RavenDB Server. Cannot open database because RavenDB was unable create file lock.");
-        var source = new InvalidOperationException($"The RavenDB migration source could not start a server: {server.Message}", server);
-        var check = new Exception($"Migration check 'the migration source opens' failed, so this run has copied nothing. {source.Message}", source);
-
-        Assert.That(MigrationCommandHost.ErrorText(check, "--start-data-migration").Split(Environment.NewLine), Is.EqualTo(new[]
-        {
-            $"Exception: {check.Message}"
-        }));
-    }
-
-    [Test]
-    public void A_conflict_a_wrapper_quotes_still_gets_the_advice()
+    public void A_quoted_cause_is_printed_once_and_a_quoted_conflict_still_gets_the_advice()
     {
         var conflict = new MigrationCheckpointConflictException("Checkpoint KnownEndpoints was saved from version 3, which the stored row no longer holds.");
         var wrapper = new Exception($"The required copy stopped because another writer saved a migration checkpoint. {conflict.Message}", conflict);
+        var check = new Exception($"Migration check 'the migration source opens' failed, so this run has copied nothing. {wrapper.Message}", wrapper);
 
-        Assert.That(MigrationCommandHost.ErrorText(wrapper, "--start-data-migration").Split(Environment.NewLine), Is.EqualTo(new[]
+        Assert.That(MigrationCommandHost.ErrorText(check, "--start-data-migration").Split(Environment.NewLine), Is.EqualTo(new[]
         {
-            $"Exception: {wrapper.Message}",
+            $"Exception: {check.Message}",
             "ServiceControl or a migration is still running on this database. Stop it and run --start-data-migration again."
         }));
     }

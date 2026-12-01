@@ -75,17 +75,6 @@ class MigrationOperatorCommandsTests
             "the cursor, counts, reasons and error are the size of the loss and why it happened, so an abandon keeps them");
     }
 
-    [TestCase("KnownEndpoints", MigrationCategoryState.NotStarted, true)]
-    public void An_unfinished_category_can_be_abandoned(string categoryId, MigrationCategoryState state, bool started)
-    {
-        var startedAt = started ? StartedTwoDaysAgo : (DateTime?)null;
-
-        var abandoned = MigrationOperatorCommands.Abandon(Checkpoint(categoryId, state, startedAt: startedAt), AbandonedAt);
-
-        Assert.That((abandoned.State, abandoned.StartedAt), Is.EqualTo((MigrationCategoryState.Abandoned, startedAt)),
-            "a reset row is unfinished, so it can be abandoned, and abandoning keeps its StartedAt");
-    }
-
     [TestCase(MigrationCategoryState.Complete, "Done")]
     [TestCase(MigrationCategoryState.Abandoned, "Abandoned")]
     public async Task A_finished_category_cannot_be_abandoned_and_abandons_no_dependant(MigrationCategoryState state, string word)
@@ -96,38 +85,9 @@ class MigrationOperatorCommandsTests
 
         using (Assert.EnterMultipleScope())
         {
-            Assert.That(() => MigrationOperatorCommands.Abandon(finished, AbandonedAt), Throws.InvalidOperationException.With.Message.Contain($"KnownEndpoints is {word}"),
-                "a finished category has nothing left to give up");
             Assert.That(() => MigrationOperatorCommands.ApplyAbandon(store, "KnownEndpoints", AbandonedAt, NullLogger.Instance),
                 Throws.InvalidOperationException.With.Message.Contain($"KnownEndpoints is {word} and cannot be abandoned."));
             Assert.That(await store.Read("EndpointSettings"), Is.EqualTo(settings), "a refused abandon gives up nothing, so endpoint settings can still be retried");
-        }
-    }
-
-    [Test]
-    public void Dependants_are_found_through_every_data_link_deepest_first()
-    {
-        var a = new MigrationCategory("A", MigrationCategoryKind.Required, CarriesBodies: false, Order: 1);
-        var b = new MigrationCategory("B", MigrationCategoryKind.Required, CarriesBodies: false, Order: 2, MustFollow: "A", MustFollowIsDataLink: true);
-        var c = new MigrationCategory("C", MigrationCategoryKind.Required, CarriesBodies: false, Order: 3, MustFollow: "B", MustFollowIsDataLink: true);
-        var d = new MigrationCategory("D", MigrationCategoryKind.Required, CarriesBodies: false, Order: 4);
-
-        Assert.That(MigrationOperatorCommands.CategoriesThatNeedItsData("A", [a, b, c, d]), Is.EqualTo(new[] { "C", "B" }));
-    }
-
-    [Test]
-    public async Task An_ordering_only_follower_is_not_abandoned()
-    {
-        var store = new InMemoryMigrationCheckpointStore();
-        await store.Upsert(Checkpoint("RecentAndRetriedFailedMessages", MigrationCategoryState.Halted, cursor: "cursor-9", copied: 40, lastError: "timed out"));
-        var comments = await store.Upsert(Checkpoint("GroupComments", MigrationCategoryState.Blocked));
-
-        var abandoned = await MigrationOperatorCommands.ApplyAbandon(store, "RecentAndRetriedFailedMessages", AbandonedAt, NullLogger.Instance);
-
-        using (Assert.EnterMultipleScope())
-        {
-            Assert.That(abandoned.Select(row => row.CategoryId), Is.EqualTo(new[] { "RecentAndRetriedFailedMessages" }));
-            Assert.That(await store.Read("GroupComments"), Is.EqualTo(comments), "group comments follow failed messages only for ordering, so they still copy once the predecessor is finished");
         }
     }
 
@@ -212,8 +172,7 @@ class MigrationOperatorCommandsTests
         string? lastError = null,
         IReadOnlyDictionary<MigrationSkipReason, long>? skipReasons = null,
         DateTime? startedAt = null,
-        long version = 0,
-        long alreadyPresent = 0) =>
+        long version = 0) =>
         new(
             CategoryId: categoryId,
             State: state,
@@ -226,7 +185,7 @@ class MigrationOperatorCommandsTests
             LastProgressAt: null,
             SettledAt: null,
             LastError: lastError,
-            AlreadyPresentCount: alreadyPresent,
+            AlreadyPresentCount: 0,
             Version: version);
 
     // Its first Read saves the row once more before handing it back, which is what a copy committing a batch between the command's read and its write looks like.

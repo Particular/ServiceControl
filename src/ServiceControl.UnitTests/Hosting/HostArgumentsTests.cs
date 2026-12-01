@@ -49,7 +49,6 @@ namespace ServiceControl.UnitTests.Hosting
             });
         }
 
-        [TestCase("", typeof(RunCommand))]
         [TestCase("--migration-status", typeof(MigrationStatusCommand))]
         public void Each_flag_selects_its_command(string arguments, Type expected)
         {

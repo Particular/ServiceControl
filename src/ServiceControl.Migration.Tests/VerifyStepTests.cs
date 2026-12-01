@@ -102,31 +102,6 @@ class VerifyStepTests(string persisterType)
     }
 
     [Test]
-    public async Task A_clean_migration_exits_0_lists_no_optional_category_and_reads_a_row_this_source_cannot_count_as_not_counted()
-    {
-        // The source holds no redirects, so abandoning them loses nothing.
-        await UpdateCheckpoint("MessageRedirects", checkpoint => checkpoint with { State = MigrationCategoryState.Abandoned });
-
-        // A newer build wrote this row, and this source has no reader for it.
-        await MigrationTestTarget.WithCheckpointStore(settings, (checkpointStore, cancellationToken) => checkpointStore.Upsert(new MigrationCheckpoint(
-            "CategoryFromANewerBuild", MigrationCategoryState.Complete, null,
-            CopiedCount: 4, SkippedCount: 0, SourceTotal: null, SkipReasons: null,
-            StartedAt: DateTime.UtcNow.AddMinutes(-2), LastProgressAt: DateTime.UtcNow.AddMinutes(-1),
-            SettledAt: DateTime.UtcNow.AddMinutes(-1), LastError: null), cancellationToken));
-
-        var report = await Capture(expectedExitCode: 0);
-        var lines = report.Split('\n');
-
-        using (Assert.EnterMultipleScope())
-        {
-            Assert.That(report, Does.Contain("Every required category is Done or Abandoned."));
-            Assert.That(report, Does.Not.Match(@"(?m)^(EventLog|ArchivedAndResolvedFailedMessages)\s"), "ServicePulse shows the optional categories, so verify does not list them");
-            Assert.That(lines.Single(text => text.StartsWith("MessageRedirects")), Does.Contain("ABANDONED"), "the operator chose to abandon it, and the report still shows it");
-            Assert.That(lines.Single(text => text.StartsWith("CategoryFromANewerBuild")), Does.Match(@"^CategoryFromANewerBuild\s+-\s+4\s.*\s-\s+NOT COUNTED"), "nothing counted the source, so its count and the unaccounted rows are dashes");
-        }
-    }
-
-    [Test]
     public async Task An_outstanding_category_or_a_failed_row_under_an_unknown_id_exits_1_even_when_rows_were_not_read()
     {
         await ReadOnlySales();

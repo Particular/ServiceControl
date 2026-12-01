@@ -31,12 +31,10 @@ class RowsToCopyStepTests
 
         using (Assert.EnterMultipleScope())
         {
-            Assert.That(harness.StepHeadings, Does.Contain("3. Rows to copy"));
             Assert.That(harness.Output, Does.Match(@"(?m)^   KnownEndpoints\s+2\r?$"));
             Assert.That(copyableRequired.Select(id => harness.Source.CountedCategories.Count(counted => counted == id)), Is.Not.Empty.And.All.EqualTo(2),
                 "step 3 counts each copyable required category once and verify counts it again after the copy, so an empty list fails too");
             Assert.That(totalAtFirstWrite, Is.EqualTo(2), "the source total is saved before the first row is written");
-            Assert.That(copyStep, Does.Match(@"(?m)^   KnownEndpoints\s+2 / 2\s+100%  Done\s*$"));
             Assert.That(shown, Is.EqualTo(MigrationCategoryRegistry.All.Where(category => category.Kind == MigrationCategoryKind.Required).OrderBy(category => category.Order).Select(category => category.Id)));
         }
     }

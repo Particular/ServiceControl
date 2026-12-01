@@ -14,7 +14,7 @@ public sealed class FakeMigrationTargetReadiness : IMigrationTargetReadiness
     /// </summary>
     public int ChecksRequested { get; private set; }
 
-    public bool HostOpened { get; private set; }
+    bool hostOpened;
 
     public IReadOnlyList<MigrationSettingValue> Configuration { get; set; } = [];
 
@@ -26,9 +26,9 @@ public sealed class FakeMigrationTargetReadiness : IMigrationTargetReadiness
 
     public Task RecordHostOpened(CancellationToken cancellationToken = default)
     {
-        HostOpened = true;
+        hostOpened = true;
         return Task.CompletedTask;
     }
 
-    public Task<bool> HasHostOpened(CancellationToken cancellationToken = default) => Task.FromResult(HostOpened);
+    public Task<bool> HasHostOpened(CancellationToken cancellationToken = default) => Task.FromResult(hostOpened);
 }

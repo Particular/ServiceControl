@@ -11,26 +11,26 @@ using ServiceBus.Management.Infrastructure.Settings;
 using ServiceControl.Persistence;
 using ServiceControl.Persistence.DataMigration;
 
-[TestFixture(MigrationTestTarget.SqlServer)]
-[TestFixture(MigrationTestTarget.PostgreSql)]
+[TestFixture]
 [NonParallelizable]
-class MigrationCategoryCoverageTests(string persisterType)
+class MigrationCategoryCoverageTests
 {
     Settings settings;
 
     [SetUp]
-    public async Task SetUp()
+    public void SetUp()
     {
         // Both persistence configurations read ErrorRetentionPeriod through the settings reader rather
         // than off the Settings object, so the constructor argument below does not satisfy either of them.
         SetVariable("SERVICECONTROL_ERRORRETENTIONPERIOD", "10.00:00:00");
-        // Registering the persistence never connects, so any connection string satisfies it.
-        SetVariable("SERVICECONTROL_DATABASE_CONNECTIONSTRING", await MigrationTestTarget.ConnectionString(persisterType));
+        // Registering the SQL Server persistence never connects, so any connection string satisfies it.
+        SetVariable("SERVICECONTROL_DATABASE_CONNECTIONSTRING", "Server=localhost;Database=ServiceControl;Trusted_Connection=True;TrustServerCertificate=True");
         SetVariable("SERVICECONTROL_MESSAGEBODY_STORAGETYPE", "FileSystem");
         SetVariable("SERVICECONTROL_MESSAGEBODY_FILESYSTEM_STORAGEPATH",
             Path.Combine(TestContext.CurrentContext.WorkDirectory, "Bodies", Guid.NewGuid().ToString("n")));
 
-        settings = new Settings(storageType: persisterType, forwardErrorMessages: false, errorRetentionPeriod: TimeSpan.FromDays(10));
+        // SQL Server stands in for PostgreSQL too, because both register the same EFCoreMigrationTarget and its writer list does not depend on the provider.
+        settings = new Settings(storageType: "SQLServer", forwardErrorMessages: false, errorRetentionPeriod: TimeSpan.FromDays(10));
     }
 
     [TearDown]

@@ -36,7 +36,7 @@ To use an existing SQL Server instance instead of a test container, set the `Ser
 
 ## Migration tests
 
-`ServiceControl.Migration.Tests` runs each fixture twice, once with SQL Server as the target and once with PostgreSQL. The PostgreSQL runs work like the PostgreSQL persistence tests: they use the server that `ServiceControl_Persistence_PostgreSql_ConnectionString` names, and start a test container when it is not set. CI sets it for the `Migration` test category.
+`ServiceControl.Migration.Tests` runs each fixture that opens a target database twice, once with SQL Server as the target and once with PostgreSQL. The PostgreSQL runs work like the PostgreSQL persistence tests: they use the server that `ServiceControl_Persistence_PostgreSql_ConnectionString` names, and start a test container when it is not set. CI sets it for the `Migration` test category.
 
 The project does not start a SQL Server container. Its SQL Server runs use the SQL Server that the `ServiceControl_Persistence_SqlServer_ConnectionString` environment variable names, and CI sets that variable for the `Migration` test category. When the variable is not set, the tests use `Server=localhost;Database=ServiceControl;Trusted_Connection=True;TrustServerCertificate=True`.
 

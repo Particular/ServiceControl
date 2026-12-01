@@ -177,16 +177,11 @@ public sealed class InMemoryMigrationTarget(IMigrationCheckpointStore checkpoint
         Task.FromResult((long)(writtenRowsByCategory.TryGetValue(category.Id, out var rows) ? rows.Count : 0));
 
     /// <summary>
-    /// What ResetForRetry throws instead of saving, as a real target refuses a retry once ServiceControl has opened on it.
-    /// </summary>
-    public Exception RefuseRetryWith { get; set; }
-
-    /// <summary>
     /// Saves the reset through the checkpoint store, so a stale Version throws as on the real target.
     /// It deletes no rows, because no unit test needs that.
     /// </summary>
     public Task<MigrationCheckpoint> ResetForRetry(MigrationCheckpoint reset, CancellationToken cancellationToken = default) =>
-        RefuseRetryWith is { } refusal ? Task.FromException<MigrationCheckpoint>(refusal) : checkpointStore.Upsert(reset, cancellationToken);
+        checkpointStore.Upsert(reset, cancellationToken);
 
     public IReadOnlyCollection<string> SupportedCategoryIds => [.. MigrationCategoryRegistry.All.Select(category => category.Id)];
 

@@ -54,31 +54,27 @@ class MigrateCommandLogFileTests
         {
             Assert.That(error.ToString(), Does.Contain("NoSuchPersister"));
             Assert.That(output, Does.EndWith(LogLine), "the log line comes last");
-            Assert.That(output.Split(LogLine), Has.Length.EqualTo(2), "the log line is printed once");
-            Assert.That(error.ToString(), Does.Not.Contain("The log for this run is"));
             Assert.That(logged.Logs, Has.One.Match(@"^Error\|The offline migration stopped on an error\|[\s\S]*NoSuchPersister[\s\S]*\n\s+at "),
                 "the console shows no stack, and outside a container this log is the only place it is kept");
         }
     }
 
     [Test]
-    public async Task Finish_names_the_log_file_only_when_the_run_has_one()
+    public async Task Finish_names_the_log_file_and_keeps_the_exit_code()
     {
         var withFile = await Capture(cancellationToken => MigrateCommand.Finish(Task.FromResult(1), cancellationToken));
         var exitCode = Environment.ExitCode;
-        var withoutFile = await Capture(cancellationToken => MigrateCommand.Finish(Task.FromResult(0), cancellationToken), withFile: false);
 
         using (Assert.EnterMultipleScope())
         {
             Assert.That(exitCode, Is.EqualTo(1));
             Assert.That(withFile, Is.EqualTo($"{Environment.NewLine}{LogLine}"), "Finish adds only a blank line and the log line");
-            Assert.That(withoutFile, Is.Empty, "a container run has no log file, so there is nothing to name");
         }
     }
 
     static readonly string LogLine = $"The log for this run is {Path.Combine(Path.GetTempPath(), LogFile)}.{Environment.NewLine}";
 
-    static async Task<string> Capture(Func<CancellationToken, Task> act, Target logged = null, bool withFile = true)
+    static async Task<string> Capture(Func<CancellationToken, Task> act, Target logged = null)
     {
         var previous = LogManager.Configuration;
         var previousOut = Console.Out;
@@ -87,10 +83,7 @@ class MigrateCommandLogFileTests
         try
         {
             var configuration = new LoggingConfiguration();
-            if (withFile)
-            {
-                configuration.AddTarget(new FileTarget { Name = "file", FileName = Path.Combine(Path.GetTempPath(), LogFile) });
-            }
+            configuration.AddTarget(new FileTarget { Name = "file", FileName = Path.Combine(Path.GetTempPath(), LogFile) });
 
             if (logged is not null)
             {

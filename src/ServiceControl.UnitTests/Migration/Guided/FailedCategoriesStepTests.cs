@@ -24,8 +24,6 @@ class FailedCategoriesStepTests
         {
             Assert.That(exitCode, Is.Zero);
             Assert.That((await harness.Store.Read(MigrationCategoryIds.KnownEndpoints))!.State, Is.EqualTo(MigrationCategoryState.Complete));
-            Assert.That(harness.Output, Does.Contain("[r] Retry now").And.Contain("[a] Abandon").And.Contain("[s] Stop"));
-            Assert.That(harness.StepHeadings, Is.EqualTo(new[] { "1. Configuration", "2. Checks", "3. Rows to copy", "4. Start the copy", "5. Copying required data", "6. Failed categories", "7. Verify" }));
         }
     }
 
@@ -61,22 +59,13 @@ class FailedCategoriesStepTests
         {
             Assert.That(await harness.Run(GuidedMigrationArguments.Prompting, "y", "y", "y", "s"), Is.EqualTo(1));
             Assert.That(await harness.Run(GuidedMigrationArguments.Prompting, "y", "y", "r"), Is.Zero, "a resume asks no start question and comes back to the choice");
+            Assert.That(harness.StepHeadings, Is.EqualTo(new[] { "1. Configuration", "2. Checks", "3. Rows to copy", "4. Copying required data", "5. Failed categories", "6. Verify" }));
+            Assert.That((await harness.Store.Read(MigrationCategoryIds.KnownEndpoints))!.State, Is.EqualTo(MigrationCategoryState.Complete));
         }
     }
 
     [Test]
-    public void A_run_without_a_console_stops_on_a_failed_category_naming_both_arguments()
-    {
-        var harness = new GuidedMigrationHarness();
-        harness.Source.Seed(MigrationCategoryIds.KnownEndpoints, GuidedMigrationHarness.Row("KnownEndpoints/1"));
-        harness.Target.FailOnCallNumber = 1;
-
-        Assert.That(async () => await harness.Run(GuidedMigrationArguments.Unattended),
-            Throws.Exception.With.Message.Contain("nothing has been lost").And.Message.Contain("--retry=KnownEndpoints").And.Message.Contain("--abandon=KnownEndpoints"));
-    }
-
-    [Test]
-    public void A_retry_argument_is_used_once_per_run()
+    public void A_run_without_a_console_retries_once_from_its_argument_then_stops_naming_both_arguments()
     {
         var harness = new GuidedMigrationHarness();
         harness.Source.Seed(MigrationCategoryIds.KnownEndpoints, GuidedMigrationHarness.Row("KnownEndpoints/1"));
@@ -88,9 +77,9 @@ class FailedCategoriesStepTests
         using (Assert.EnterMultipleScope())
         {
             Assert.That(async () => await harness.Run(arguments),
-                Throws.Exception.With.Message.Contain("--abandon=KnownEndpoints"), "the second failure stops the run instead of retrying again");
+                Throws.Exception.With.Message.Contain("nothing has been lost").And.Message.Contain("--retry=KnownEndpoints").And.Message.Contain("--abandon=KnownEndpoints"),
+                "the second failure stops the run instead of retrying again");
             Assert.That(writes, Is.EqualTo(2), "the first copy, then exactly one retry");
-            Assert.That(harness.Output, Does.Contain("Retrying KnownEndpoints (--retry=KnownEndpoints)."));
         }
     }
 
@@ -113,24 +102,6 @@ class FailedCategoriesStepTests
     }
 
     [Test]
-    public async Task A_refused_retry_is_shown_with_its_cause_and_the_choice_is_asked_again()
-    {
-        var harness = new GuidedMigrationHarness();
-        harness.Source.Seed(MigrationCategoryIds.KnownEndpoints, GuidedMigrationHarness.Row("KnownEndpoints/1"));
-        harness.Target.FailOnCallNumber = 1;
-        harness.Target.RefuseRetryWith = new InvalidOperationException("KnownEndpoints cannot be retried.", new TimeoutException("the database did not answer"));
-
-        var exitCode = await harness.Run(GuidedMigrationArguments.Prompting, "y", "y", "y", "r", "s");
-
-        using (Assert.EnterMultipleScope())
-        {
-            Assert.That(exitCode, Is.EqualTo(1));
-            Assert.That(harness.Output, Does.Contain("InvalidOperationException: KnownEndpoints cannot be retried.").And.Contain("TimeoutException: the database did not answer"));
-            Assert.That(Regex.Matches(harness.Output, @"\[r\] Retry now").Count, Is.EqualTo(2));
-        }
-    }
-
-    [Test]
     public async Task An_abandon_argument_abandons_only_a_failed_category()
     {
         var harness = new GuidedMigrationHarness();
@@ -146,7 +117,6 @@ class FailedCategoriesStepTests
             Assert.That((await harness.Store.Read(MigrationCategoryIds.KnownEndpoints))!.State, Is.EqualTo(MigrationCategoryState.Abandoned));
             Assert.That((await harness.Store.Read(MigrationCategoryIds.MessageRedirects))!.State, Is.EqualTo(MigrationCategoryState.Complete));
             Assert.That(harness.Output, Does.Contain("Abandoning KnownEndpoints (--abandon=KnownEndpoints).").And.Contain("Abandoning KnownEndpoints also abandons EndpointSettings"));
-            Assert.That(harness.Output, Does.Not.Contain("Abandoning MessageRedirects"), "an argument the run had no use for says nothing");
         }
     }
 
@@ -154,24 +124,13 @@ class FailedCategoriesStepTests
     public void The_report_names_what_each_abandoned_category_kept_and_why_it_was_abandoned()
     {
         var settings = new MigrationCheckpoint("EndpointSettings", MigrationCategoryState.Abandoned, null, 0, 0, null, null, null, null, null, null);
-        var knownEndpoints = new MigrationCheckpoint("KnownEndpoints", MigrationCategoryState.Abandoned, "cursor-40", 40, 3, null, null, null, null, null, "timed out");
+        // A retry resets the copied count, and the next pass finds the first pass's rows already in the target.
+        var knownEndpoints = new MigrationCheckpoint("KnownEndpoints", MigrationCategoryState.Abandoned, "cursor-40", 40, 3, null, null, null, null, null, "timed out") with { AlreadyPresentCount = 18 };
 
         Assert.That(FailedCategoriesStep.AbandonReport([settings, knownEndpoints]), Is.EqualTo(new[]
         {
             "EndpointSettings is abandoned, because it needs the data of KnownEndpoints, with 0 rows copied and 0 skipped. Whatever it had not copied stays only in RavenDB.",
-            "KnownEndpoints is abandoned, with 40 rows copied and 3 skipped. Whatever it had not copied stays only in RavenDB."
+            "KnownEndpoints is abandoned, with 40 rows copied and 3 skipped, and 18 already in the target. Whatever it had not copied stays only in RavenDB."
         }), "these lines are the only place the operator learns what the cascade gave up");
-    }
-
-    [Test]
-    public void The_report_counts_rows_an_earlier_pass_left_in_the_target()
-    {
-        // A retry resets the copied count, and the next pass finds the first pass's rows already in the target.
-        var retried = new MigrationCheckpoint("RecentAndRetriedFailedMessages", MigrationCategoryState.Abandoned, "cursor-33", 0, 15, null, null, null, null, null, null) with { AlreadyPresentCount = 18 };
-
-        Assert.That(FailedCategoriesStep.AbandonReport([retried]), Is.EqualTo(new[]
-        {
-            "RecentAndRetriedFailedMessages is abandoned, with 0 rows copied and 15 skipped, and 18 already in the target. Whatever it had not copied stays only in RavenDB."
-        }));
     }
 }

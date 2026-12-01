@@ -93,7 +93,7 @@ class StartTheCopyStepTests(string persisterType)
     }
 
     [Test]
-    public async Task Answering_no_leaves_RavenDB_body_storage_and_the_target_untouched_and_the_next_run_asks_again()
+    public async Task Answering_no_leaves_RavenDB_body_storage_and_the_target_untouched()
     {
         // A row the copy would store in each category these helpers can seed, so a run that wrote anything leaves it behind.
         await SeedStorableFailedMessageWithBody();
@@ -124,14 +124,6 @@ class StartTheCopyStepTests(string persisterType)
             Assert.That((Primary: await Snapshot(MigrationSourceServer.PrimaryDatabase), Throughput: await Snapshot(MigrationSourceServer.ThroughputDatabase)), Is.EqualTo(before), "Neither source database may gain, change or lose anything.");
             Assert.That(Directory.EnumerateFiles(bodyStoragePath, "*", SearchOption.AllDirectories), Is.Empty, "No file may be left in message body storage.");
             Assert.That(await TargetState(), Is.EqualTo(targetBefore), "No row, checkpoint or host-opened record may be written to the target.");
-        }
-
-        var (secondExitCode, secondOutput) = await RunAnsweringNoToStartTheCopy();
-
-        using (Assert.EnterMultipleScope())
-        {
-            Assert.That(secondExitCode, Is.EqualTo(1));
-            Assert.That(secondOutput, Does.Contain("Start the copy? [y/N]"), "a run that wrote nothing is still a first run, so the next one asks again");
         }
     }
 

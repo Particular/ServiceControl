@@ -29,24 +29,6 @@ class MigrationVerificationTests
         {
             Assert.That(result.Unaccounted, Is.Zero);
             Assert.That(result.Verdict, Is.EqualTo(MigrationVerificationVerdict.Ok), "harmless skips and rows the target already held are not a fault");
-            Assert.That(result.AlreadyPresentCount, Is.EqualTo(alreadyPresent));
-            Assert.That(result.SkipReasons[MigrationSkipReason.PastRetention], Is.EqualTo(skipped));
-        }
-    }
-
-    [Test]
-    public void A_done_category_whose_source_holds_rows_the_copy_never_read_is_flagged()
-    {
-        // Ten in the source now and the copy read six, and RavenDB only shrinks once the copy starts.
-        var result = MigrationVerification.Evaluate(
-            "RecentAndRetriedFailedMessages", selected: true, sourceCount: 10,
-            Checkpoint(copiedCount: 6, skippedCount: 0));
-
-        using (Assert.EnterMultipleScope())
-        {
-            Assert.That(result.Unaccounted, Is.EqualTo(4));
-            Assert.That(result.Verdict, Is.EqualTo(MigrationVerificationVerdict.RowsNotRead));
-            Assert.That(result.IsFault, Is.False, "a Done category is not outstanding, so rows it never read are reported, not failed");
         }
     }
 

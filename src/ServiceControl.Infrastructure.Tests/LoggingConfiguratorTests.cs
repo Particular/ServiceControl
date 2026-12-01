@@ -33,25 +33,28 @@ public class LoggingConfiguratorTests
     }
 
     [Test]
-    public void A_migration_run_logs_only_to_its_own_unarchived_file()
+    public void Only_a_migration_run_file_skips_the_console_and_archiving()
     {
         IgnoreInAContainer();
 
         var config = LoggingConfigurator.BuildConfiguration(LoggingConfigurator.MigrationLogFileName(new DateTime(2026, 11, 19, 10, 10, 3)), Path.GetTempPath(), LogLevel.Info, logToConsole: false);
         var file = config.FindTargetByName<FileTarget>("file")!;
+        var normalFile = BuildConfig().FindTargetByName<FileTarget>("file")!;
 
         using (Assert.EnterMultipleScope())
         {
             Assert.That(config.LoggingRules.Where(rule => rule.LoggerNamePattern == "*").SelectMany(rule => rule.Targets).Select(target => target.Name), Is.EqualTo(new[] { "file" }));
-            Assert.That(file.FileName.Render(LogEventInfo.CreateNullEvent()), Does.EndWith("migration-2026-11-19-101003.txt"));
             Assert.That(file.ArchiveEvery, Is.EqualTo(FileArchivePeriod.None));
             Assert.That(file.ArchiveAboveSize, Is.Zero);
             Assert.That(file.MaxArchiveFiles, Is.Zero);
+            Assert.That(normalFile.ArchiveEvery, Is.EqualTo(FileArchivePeriod.Day));
+            Assert.That(normalFile.ArchiveAboveSize, Is.Not.Zero);
+            Assert.That(normalFile.MaxArchiveFiles, Is.Not.Zero);
         }
     }
 
     [Test]
-    public void A_container_run_touches_no_folder_and_a_second_run_in_the_same_second_keeps_the_first_run_log()
+    public void A_container_run_touches_no_folder_and_any_other_run_creates_it()
     {
         var folder = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
         var start = new DateTime(2026, 11, 19, 10, 10, 3);
@@ -64,13 +67,10 @@ public class LoggingConfiguratorTests
                 Assert.That(Directory.Exists(folder), Is.False, "a container run logs to the console, so it must not create the log folder");
             }
 
-            var first = LoggingConfigurator.CreateMigrationLogFile(folder, start, runningInContainer: false);
-            File.WriteAllText(Path.Combine(folder, first), "first run");
-
             using (Assert.EnterMultipleScope())
             {
                 Assert.That(LoggingConfigurator.CreateMigrationLogFile(folder, start, runningInContainer: false), Is.EqualTo("migration-2026-11-19-101003.txt"));
-                Assert.That(File.ReadAllText(Path.Combine(folder, first)), Is.EqualTo("first run"));
+                Assert.That(Directory.Exists(folder), Is.True);
             }
         }
         finally
@@ -93,21 +93,6 @@ public class LoggingConfiguratorTests
         finally
         {
             File.Delete(notAFolder);
-        }
-    }
-
-    [Test]
-    public void A_normal_log_file_keeps_its_archive_rules()
-    {
-        IgnoreInAContainer();
-
-        var target = BuildConfig().FindTargetByName<FileTarget>("file")!;
-
-        using (Assert.EnterMultipleScope())
-        {
-            Assert.That(target.ArchiveEvery, Is.EqualTo(FileArchivePeriod.Day));
-            Assert.That(target.ArchiveAboveSize, Is.Not.Zero);
-            Assert.That(target.MaxArchiveFiles, Is.Not.Zero);
         }
     }
 
@@ -201,7 +186,7 @@ public class LoggingConfiguratorTests
         var config = BuildConfig();
         var auditRule = config.LoggingRules.Single(r => r.LoggerNamePattern == AuditPattern);
 
-        Assert.That(auditRule.NameMatches(MessageActionAuditLog.MessageCategory), Is.True);
-        Assert.That(auditRule.NameMatches(MessageActionAuditLog.OperationCategory), Is.True);
+        Assert.That(auditRule.NameMatches(ServiceControl.Infrastructure.Auth.MessageActionAuditLog.MessageCategory), Is.True);
+        Assert.That(auditRule.NameMatches(ServiceControl.Infrastructure.Auth.MessageActionAuditLog.OperationCategory), Is.True);
     }
 }

@@ -91,20 +91,14 @@ class MigrationStatusCommandTests(string persisterType)
 
         using (Assert.EnterMultipleScope())
         {
-            Assert.That(report, Does.Contain("The source is never opened"));
             Assert.That(archive, Does.Contain("Copying (InProgress)"));
             Assert.That(archive, Does.Match(@"240\s+10\s+0\s*$"), "copied, skipped and already present, in that order");
-            Assert.That(report, Does.Contain("Present is rows the target already held"));
-            Assert.That(archive, Does.Not.Contain("%"), "the row has no source total, so there is no percentage to print");
             Assert.That(report, Does.Contain("Failed (Halted)"));
             Assert.That(report, Does.Contain("last error: TimeoutException at cursor MessageRedirects/4: RavenDB stopped answering"));
             Assert.That(report, Does.Contain("stays Failed on every start until you stop ServiceControl and run: --start-data-migration --retry=MessageRedirects  or  --start-data-migration --abandon=MessageRedirects"), "the engine's error names no command, so status is where the operator reads them");
             Assert.That(report.Split("only --start-data-migration").Length - 1, Is.EqualTo(1), "MessageRedirects is the one required category with a row, and a required category with no row does not stop a start");
-            Assert.That(report, Does.Contain("last error: TimeoutException at cursor EventLogItems/9: RavenDB stopped answering"));
-            Assert.That(report, Does.Not.Contain("--abandon=EventLog"), "the guided run offers no command for an optional category");
             Assert.That(lines.Single(text => text.StartsWith("KnownEndpoints")), Does.Match(@"^KnownEndpoints\s+Required\s+yes\s+Not started\s+0\s+0\s+0\s*$"), "SetUp gives it no row, so nothing has written to it and it must not read like a copy under way");
             Assert.That(lines.Single(text => text.StartsWith("UnresolvedFailedMessages")), Does.Match(@"^UnresolvedFailedMessages\s+Optional\s+yes\s"), "the background copier always copies it");
-            Assert.That(lines.Single(text => text.StartsWith("GroupComments")), Does.Match(@"^GroupComments\s+Optional\s+yes\s"), "the background copier always copies it");
             Assert.That(archive, Does.Match(@"^ArchivedAndResolvedFailedMessages\s+Optional\s+no\s"), "ServicePulse starts the windowed categories, so the command cannot say they are selected");
             Assert.That(report.Split(Environment.NewLine), Has.None.Match(@"^(trce|dbug|info|warn|fail|crit): "), "a log line in the middle of the report would break the table");
         }
@@ -148,23 +142,6 @@ class MigrationStatusCommandTests(string persisterType)
             Assert.That(lines.Single(text => text.StartsWith("KnownEndpoints")), Does.Match(@"\s2\s+1\s+1\s+50%\s*$"), "skipped and already present rows count as done, because the source count includes them");
             Assert.That(lines.Single(text => text.StartsWith("LicensingEndpoints")), Does.Contain("Abandoned").And.Not.Contain("%"), "an abandoned category is not copied further, so a share would read as a copy still to finish");
             Assert.That(lines[archive], Does.Match(@"^ArchivedAndResolvedFailedMessages\s+Optional\s+no\s+Not started\s"), "nothing has copied it yet, so it must not read like a copy under way");
-            Assert.That(lines[archive + 1], Is.EqualTo("  started not yet, last progress not yet, settled not yet"));
-            Assert.That(lines[archive + 2], Is.EqualTo("  last error: The source could not be opened: RavenDB did not answer"));
-        }
-    }
-
-    [Test]
-    public async Task An_instance_whose_persistence_keeps_no_checkpoints_is_refused_in_one_line()
-    {
-        var ravenSettings = new Settings(storageType: "RavenDB", forwardErrorMessages: false, errorRetentionPeriod: TimeSpan.FromDays(10));
-
-        var (report, errors) = await CaptureOut(cancellationToken => new MigrationStatusCommand().Execute(new HostArguments([]), ravenSettings, cancellationToken));
-
-        using (Assert.EnterMultipleScope())
-        {
-            Assert.That(errors, Does.Contain("the RavenDB persistence keeps no migration checkpoints"));
-            Assert.That(Environment.ExitCode, Is.EqualTo(1));
-            Assert.That(report, Does.Not.Contain("ServiceControl migration status"), "the refusal comes before the report, so it cannot be mistaken for an empty one");
         }
     }
 

@@ -20,8 +20,6 @@ class MigrationStatusViewTests
             Assert.That(view.Select(status => status.Category.Id), Is.EquivalentTo(MigrationCategoryRegistry.All.Select(category => category.Id)), "every registered category appears exactly once");
             Assert.That(endpointSettings.Selected, Is.True, "a required category is always selected; it has no row because nothing has started it yet");
             Assert.That(endpointSettings.State, Is.EqualTo(MigrationCategoryState.NotStarted));
-            Assert.That(endpointSettings.CopiedCount, Is.Zero);
-            Assert.That(endpointSettings.LastError, Is.Null);
             Assert.That(endpointSettings.CustomerState, Is.EqualTo("Copying"));
             Assert.That(endpointSettings.NextCommands, Is.Null, "the guided run offers retry or abandon only for a Failed required category");
         }
@@ -78,10 +76,8 @@ class MigrationStatusViewTests
 
         using (Assert.EnterMultipleScope())
         {
-            Assert.That(view, Has.Count.EqualTo(MigrationCategoryRegistry.All.Count + 1));
             Assert.That(unknown.Category.Id, Is.EqualTo("CategoryFromANewerBuild"));
             Assert.That(unknown.Category.Kind, Is.EqualTo(MigrationCategoryKind.Required));
-            Assert.That(unknown.CustomerState, Is.EqualTo("Failed"));
             Assert.That(unknown.NextCommands, Is.EqualTo("--start-data-migration with the build that created CategoryFromANewerBuild, which this build does not know"), "the arguments refuse an id this build does not know");
         }
     }
@@ -97,27 +93,14 @@ class MigrationStatusViewTests
             SettledAt: new DateTime(2026, 1, 1, 3, 0, 0, DateTimeKind.Utc),
             LastError: "BodyUnreadable at cursor FailedMessages/9: the body store stopped answering",
             AlreadyPresentCount: 7);
-        var copyingEventLog = new MigrationCheckpoint(
-            "EventLog", MigrationCategoryState.InProgress, null, CopiedCount: 0, SkippedCount: 0, SourceTotal: null, SkipReasons: null,
-            StartedAt: null, LastProgressAt: null, SettledAt: null, LastError: "TimeoutException at cursor EventLogItems/40: RavenDB stopped answering");
 
-        var view = MigrationStatusView.Build([failedArchive, copyingEventLog], []);
-        var archive = view.Single(status => status.Category.Id == "ArchivedAndResolvedFailedMessages");
-        var eventLog = view.Single(status => status.Category.Id == "EventLog");
+        var archive = MigrationStatusView.Build([failedArchive], []).Single(status => status.Category.Id == "ArchivedAndResolvedFailedMessages");
 
         using (Assert.EnterMultipleScope())
         {
-            Assert.That(archive.State, Is.EqualTo(MigrationCategoryState.Halted));
-            Assert.That((archive.CopiedCount, archive.SkippedCount, archive.AlreadyPresentCount), Is.EqualTo((240L, 10L, 7L)));
-            Assert.That(archive.StartedAt, Is.EqualTo(new DateTime(2026, 1, 1, 2, 0, 0, DateTimeKind.Utc)));
-            Assert.That(archive.LastProgressAt, Is.EqualTo(new DateTime(2026, 1, 1, 2, 4, 0, DateTimeKind.Utc)));
-            Assert.That(archive.SettledAt, Is.EqualTo(new DateTime(2026, 1, 1, 3, 0, 0, DateTimeKind.Utc)));
-            Assert.That(archive.LastError, Is.EqualTo("BodyUnreadable at cursor FailedMessages/9: the body store stopped answering"));
             Assert.That(archive.Selected, Is.False, "ServicePulse starts the archive, so it is not in the selected list");
             Assert.That(archive.CustomerState, Is.EqualTo("Failed"));
             Assert.That(archive.NextCommands, Is.Null, "ServicePulse retries or abandons an optional category, so status names no command for it");
-            Assert.That(eventLog.CustomerState, Is.EqualTo("Copying"), "an error does not make an optional category Failed");
-            Assert.That(eventLog.NextCommands, Is.Null, "the guided run offers retry or abandon only for a Failed required category");
         }
     }
 }

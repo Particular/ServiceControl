@@ -52,15 +52,10 @@ static class MigrationOperatorCommands
 
     /// <summary>
     /// The row an abandon saves: Abandoned, settled at <paramref name="utcNow" />, with the cursor, counts, skip reasons and
-    /// error kept as the size of the loss and its cause. Throws InvalidOperationException for a category that cannot be abandoned.
+    /// error kept as the size of the loss and its cause.
     /// </summary>
     public static MigrationCheckpoint Abandon(MigrationCheckpoint checkpoint, DateTime utcNow) =>
-        checkpoint.CanBeAbandoned()
-            ? checkpoint with { State = MigrationCategoryState.Abandoned, SettledAt = utcNow }
-            : throw new InvalidOperationException(WhyItCannotBeAbandoned(checkpoint));
-
-    static string WhyItCannotBeAbandoned(MigrationCheckpoint checkpoint) =>
-        $"{checkpoint.CategoryId} is {checkpoint.State.CustomerState()} and cannot be abandoned.";
+        checkpoint with { State = MigrationCategoryState.Abandoned, SettledAt = utcNow };
 
     /// <summary>
     /// The categories whose rows depend on this one's rows, through data links only and at any depth, deepest first.
@@ -89,7 +84,7 @@ static class MigrationOperatorCommands
 
         if (!named.CanBeAbandoned())
         {
-            throw new InvalidOperationException(WhyItCannotBeAbandoned(named));
+            throw new InvalidOperationException($"{named.CategoryId} is {named.State.CustomerState()} and cannot be abandoned.");
         }
 
         // Saved unchanged to move its version. A copy still running on it then fails on its next batch.
