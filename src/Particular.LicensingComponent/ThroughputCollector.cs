@@ -178,8 +178,9 @@ public class ThroughputCollector(ILogger<ThroughputCollector> logger, ILicensing
             CustomerLicenseAmendments = (endpointMetadata, endpointMetadataAmendments) switch
             {
                 (null, null) => null,
-                (_, null) => null,
                 (null, _) => null,
+                (_, null) => null,
+                (_, LicensedEndpointDetailsAmendment amendments) when amendments.IsEmpty() => null,
                 (LicensedEndpointDetails baseDetails, LicensedEndpointDetailsAmendment amendments) => new LicenseAmendments
                 {
                     ExcludedQueues = [.. amendments.ExcludedQueues.Select(qId => new Report.QueueIdentity { NameHash = qId.NameHash, ScopeHash = qId.ScopeHash })],

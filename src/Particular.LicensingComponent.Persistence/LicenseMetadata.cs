@@ -9,7 +9,7 @@
         {
             public LicensedEndpointDetails Amend(LicensedEndpointDetailsAmendment? amendments)
             {
-                if (amendments is null)
+                if (amendments is null || amendments.IsEmpty())
                 {
                     return baseDetails;
                 }
@@ -50,7 +50,8 @@
                                         .. amendments.InfrastructureQueues,
                                         .. amendments.Endpoints.SelectMany(queue => queue.AmendedQueues)]),
                                         .. amendment?.AmendedQueues ?? []
-                                    ]
+                                    ],
+                                ExcludeThroughput = amendment?.ExcludeThroughput ?? endpoint.ExcludeThroughput
                             };
                         }),
                     .. amendments.Endpoints.Where(endpoint => !baseDetails.Endpoints.Any(baseEndpoint => baseEndpoint.ClientId == endpoint.ClientId))
@@ -59,8 +60,10 @@
                             ClientId = endpoint.ClientId,
                             Name = endpoint.Name,
                             Classification = endpoint.Classification,
-                            Queues = endpoint.AmendedQueues
+                            Queues = endpoint.AmendedQueues,
+                            ExcludeThroughput = endpoint.ExcludeThroughput
                         })];
+                baseDetails.IsAmended = true;
 
                 return baseDetails;
             }

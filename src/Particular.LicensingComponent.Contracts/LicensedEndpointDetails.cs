@@ -10,6 +10,7 @@
         public string? ServiceEndDate { get; set; }
         public Product[] Products { get; set; } = [];
         public bool ValidId { get; set; }
+        public bool IsAmended { get; set; }
     }
 
     public class LicensedEndpointDetailsAmendment
@@ -21,6 +22,12 @@
         public QueueIdentity[] UnassignedQueues { get; set; } = [];
         public QueueIdentity[] UnmappedQueues { get; set; } = [];
 
+        public bool IsEmpty() => Endpoints.Length == 0
+                && RemovedEndpointIds.Length == 0
+                && InfrastructureQueues.Length == 0
+                && ExcludedQueues.Length == 0
+                && UnassignedQueues.Length == 0
+                && UnmappedQueues.Length == 0;
     }
 
     public class Product
@@ -45,6 +52,7 @@
         public string? EndpointSize { get; set; }
 
         public QueueIdentity[] Queues { get; set; } = [];
+        public QueueIdentity[] ExcludeThroughput { get; set; } = [];
     }
 
     public class LicensedEndpointAmendment
@@ -53,5 +61,6 @@
         public required string Name { get; set; }
         public required int Classification { get; set; }
         public QueueIdentity[] AmendedQueues { get; set; } = [];
+        public QueueIdentity[] ExcludeThroughput { get; set; } = [];
     }
 }
