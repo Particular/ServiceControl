@@ -523,6 +523,41 @@ class FailedMessagesMigrationTargetTests : PersistenceTestBase
     }
 
     [Test]
+    public void A_message_of_any_status_without_its_claim_flag_fails_the_required_write()
+    {
+        var document = new IngestedFailure().ToFailedMessage(FailedMessageStatus.Archived);
+
+        var exception = Assert.ThrowsAsync<InvalidOperationException>(() => Target.Write(FailedMessagesCategory, BatchOf(WithClaimHeld(RowOf(document, SmallTextBody), null)), Checkpoint()));
+
+        Assert.That(exception.Message, Does.Contain($"'FailedMessages/{document.UniqueMessageId}'").And.Contain(MigrationMetadataKeys.RetryClaimHeld),
+            "the required source resolves the flag for every row, so a missing one is a defect whatever the status");
+    }
+
+    [Test]
+    public async Task An_unresolved_copy_accepts_a_message_without_the_claim_flag_as_holding_no_claim()
+    {
+        var failure = new IngestedFailure();
+
+        var result = await Target.Write(UnresolvedCategory, BatchOf(WithClaimHeld(RowOf(failure.ToFailedMessage(), SmallTextBody), null)), Checkpoint(MigrationCategoryIds.UnresolvedFailedMessages));
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(result.Copied, Is.EqualTo(1));
+            Assert.That(await Query(db => db.FailedMessageRetries.AsNoTracking().CountAsync()), Is.Zero);
+        }
+    }
+
+    [Test]
+    public void An_unresolved_copy_still_fails_a_retry_issued_message_without_the_claim_flag()
+    {
+        var document = new IngestedFailure().ToFailedMessage(FailedMessageStatus.RetryIssued);
+
+        var exception = Assert.ThrowsAsync<InvalidOperationException>(() => Target.Write(UnresolvedCategory, BatchOf(WithClaimHeld(RowOf(document, SmallTextBody), null)), Checkpoint(MigrationCategoryIds.UnresolvedFailedMessages)));
+
+        Assert.That(exception.Message, Does.Contain(MigrationMetadataKeys.RetryClaimHeld));
+    }
+
+    [Test]
     public async Task A_claim_holder_of_any_status_gets_a_retry_claim_and_a_message_without_one_does_not()
     {
         var unresolved = new IngestedFailure();
@@ -857,7 +892,7 @@ class FailedMessagesMigrationTargetTests : PersistenceTestBase
 
     static MigrationBatch BatchOf(params MigrationRow[] rows) => new(rows, rows[^1].SourceId);
 
-    // Every row carries the values the source resolves, as a real source's rows do, and a retry-issued one finds its claim still held.
+    // Every row carries the values the required source resolves, as a real source's rows do, and a retry-issued one finds its claim still held.
     static MigrationRow RowOf(FailedMessage document, MigrationBody body)
     {
         var metadata = new Dictionary<string, object>
@@ -866,10 +901,7 @@ class FailedMessagesMigrationTargetTests : PersistenceTestBase
             [MigrationMetadataKeys.LastModified] = new DateTime(2026, 9, 2, 8, 0, 0, DateTimeKind.Utc)
         };
 
-        if (document.Status == FailedMessageStatus.RetryIssued)
-        {
-            metadata[MigrationMetadataKeys.RetryClaimHeld] = true;
-        }
+        metadata[MigrationMetadataKeys.RetryClaimHeld] = document.Status == FailedMessageStatus.RetryIssued;
 
         return new($"FailedMessages/{document.UniqueMessageId}", document, metadata, body);
     }
