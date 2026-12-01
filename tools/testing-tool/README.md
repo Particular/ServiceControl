@@ -165,6 +165,8 @@ tools/testing-tool/
 
 ## Run locally
 
+Install the [Aspire CLI](https://aspire.dev/get-started/install-cli/) version 17 or later to build the solution or run the AppHost.
+
 ```bash
 dotnet build tools/testing-tool/TestingTool.slnx --configuration Release
 dotnet run --project tools/testing-tool/TestingTool --configuration Release

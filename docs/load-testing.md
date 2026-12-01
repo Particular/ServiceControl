@@ -6,6 +6,8 @@ The [testing tool README](../tools/testing-tool/README.md) is the full reference
 
 ## Quick start: full stack with Aspire
 
+Install the [Aspire CLI](https://aspire.dev/get-started/install-cli/) version 17 or later to build or run the AppHost.
+
 The Aspire AppHost starts the whole system with a single command: the ServiceControl platform (RabbitMQ by default), the testing tool, and a complete observability stack (OTel Collector, Jaeger, Prometheus, and Grafana with a prebuilt dashboard).
 
 ```bash
