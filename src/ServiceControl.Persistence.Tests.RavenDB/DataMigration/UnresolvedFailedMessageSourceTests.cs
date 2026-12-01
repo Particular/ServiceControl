@@ -117,12 +117,7 @@ class UnresolvedFailedMessageSourceTests : RavenMigrationSourceTestBase
     {
         var unresolved = await SeedFailedMessage(new IngestedFailure().ToFailedMessage(FailedMessageStatus.Unresolved));
 
-        using (var session = DocumentStore.OpenAsyncSession())
-        {
-            await session.StoreAsync(new FailedMessageRetry { FailedMessageId = unresolved.Id, RetryBatchId = "RetryBatches/staging" }, RetryDocumentDataStore.MakeFailedMessageRetriesDocumentId(unresolved.UniqueMessageId));
-            await session.SaveChangesAsync();
-        }
-
+        await RetryBatchStore.AssignMessagesToBatch("RetryBatches/staging", [unresolved.UniqueMessageId]);
         await CompleteDatabaseOperation();
 
         Assert.That((await ReadAll()).Single().Metadata, Does.Not.ContainKey(MigrationMetadataKeys.RetryClaimHeld), "the claim holder is copied with the required category, and this copy finds it already present");

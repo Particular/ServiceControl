@@ -132,8 +132,16 @@ class FailedMessageStream(RavenReadOnlySourceLifecycle lifecycle)
 
         using var session = lifecycle.OpenSession(lifecycle.Settings.DatabaseName);
 
-        var claims = await session.LoadAsync<FailedMessageRetry>(claimIds.Distinct(StringComparer.OrdinalIgnoreCase), cancellationToken);
-        var held = claims.Where(claim => claim.Value is not null).Select(claim => claim.Key).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        // A query, because a load of ids totalling 1,024 characters or more is a POST the read-only source refuses.
+        // It reads all documents because ServiceControl writes claims with no collection.
+        var query = session.Advanced.AsyncDocumentQuery<FailedMessageRetry>(collectionName: "@all_docs").WhereIn("id()", claimIds.Distinct(StringComparer.OrdinalIgnoreCase).Cast<object>());
+        await using var results = await session.Advanced.StreamAsync(query, cancellationToken);
+
+        var held = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        while (await results.MoveNextAsync())
+        {
+            held.Add(results.Current.Id);
+        }
 
         return batch with
         {

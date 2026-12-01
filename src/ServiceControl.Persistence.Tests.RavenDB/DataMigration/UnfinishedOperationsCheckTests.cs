@@ -50,18 +50,7 @@ class UnfinishedOperationsCheckTests : RavenMigrationSourceTestBase
     [Test]
     public async Task Passes_when_only_a_retry_claim_is_persisted()
     {
-        var messageId = Guid.NewGuid().ToString();
-        var claimId = RetryDocumentDataStore.MakeFailedMessageRetriesDocumentId(messageId);
-        using (var session = DocumentStore.OpenAsyncSession(new Raven.Client.Documents.Session.SessionOptions { Database = ((RavenPersisterSettings)PersistenceSettings).DatabaseName }))
-        {
-            await session.StoreAsync(new FailedMessageRetry
-            {
-                Id = claimId,
-                FailedMessageId = messageId,
-                RetryBatchId = RetryDocumentDataStore.MakeDocumentId("completed-batch")
-            }, claimId);
-            await session.SaveChangesAsync();
-        }
+        await RetryBatchStore.AssignMessagesToBatch(RetryDocumentDataStore.MakeDocumentId("completed-batch"), [Guid.NewGuid().ToString()]);
 
         await using var source = await OpenMigrationSource();
 
