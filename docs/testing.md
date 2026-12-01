@@ -104,7 +104,7 @@ Containers built by a PR and stored on GitHub Container Registry can be tested l
 
 1. Set up your GitHub Container Registry credentials as described in the [Container tests](#container-tests) section above.
 2. Install the [Aspire CLI](https://aspire.dev/get-started/install-cli/).
-3. Run `aspire update` so that the testing AppHost file `docs/test-ghcr-tag-aspire/AppHost.cs` uses the latest Aspire SDK and RabbitMQ integration package.
+3. Run `aspire update` so that the testing AppHost file `docs/test-ghcr-tag-aspire/AppHost.cs` uses the latest Aspire hosting and RabbitMQ integration packages.
 4. Run `aspire run docs/test-ghcr-tag-aspire/AppHost.cs -- tag` to start the application, where `tag` is the PR-based tag (in the form `pr-####`) to test. Without a tag, the command uses the `latest` tag.
 5. Open the dashboard from the link in the terminal. The dashboard shows the assigned ports for each service:
     * RabbitMQ Management (Login: `guest`/`guest`)
