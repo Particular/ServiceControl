@@ -7,8 +7,6 @@ using ServiceControl.Persistence.DataMigration;
 
 public sealed class FakeMigrationTargetReadiness : IMigrationTargetReadiness
 {
-    public List<IMigrationStartupCheck> Checks { get; } = [];
-
     /// <summary>
     /// How many times the run asked for the target's checks.
     /// </summary>
@@ -21,7 +19,7 @@ public sealed class FakeMigrationTargetReadiness : IMigrationTargetReadiness
     public IReadOnlyList<IMigrationStartupCheck> ContributedChecks()
     {
         ChecksRequested++;
-        return Checks;
+        return [];
     }
 
     public Task RecordHostOpened(CancellationToken cancellationToken = default)

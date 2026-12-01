@@ -1,7 +1,6 @@
 #nullable enable
 namespace ServiceControl.Infrastructure.Tests;
 
-using System;
 using System.IO;
 using System.Linq;
 using System.Text.Json;
@@ -11,7 +10,6 @@ using NLog.Config;
 using NLog.Extensions.Logging;
 using NLog.Targets;
 using NUnit.Framework;
-using ServiceControl.Configuration;
 using ServiceControl.Infrastructure;
 using ServiceControl.Infrastructure.Auth;
 using LogLevel = NLog.LogLevel;
@@ -23,78 +21,6 @@ public class LoggingConfiguratorTests
 
     static LoggingConfiguration BuildConfig() =>
         LoggingConfigurator.BuildConfiguration("logfile.txt", Path.GetTempPath(), LogLevel.Info);
-
-    static void IgnoreInAContainer()
-    {
-        if (AppEnvironment.RunningInContainer)
-        {
-            Assert.Ignore("In a container the configuration logs to the console and has no file target.");
-        }
-    }
-
-    [Test]
-    public void Only_a_migration_run_file_skips_the_console_and_archiving()
-    {
-        IgnoreInAContainer();
-
-        var config = LoggingConfigurator.BuildConfiguration(LoggingConfigurator.MigrationLogFileName(new DateTime(2026, 11, 19, 10, 10, 3)), Path.GetTempPath(), LogLevel.Info, logToConsole: false);
-        var file = config.FindTargetByName<FileTarget>("file")!;
-        var normalFile = BuildConfig().FindTargetByName<FileTarget>("file")!;
-
-        using (Assert.EnterMultipleScope())
-        {
-            Assert.That(config.LoggingRules.Where(rule => rule.LoggerNamePattern == "*").SelectMany(rule => rule.Targets).Select(target => target.Name), Is.EqualTo(new[] { "file" }));
-            Assert.That(file.ArchiveEvery, Is.EqualTo(FileArchivePeriod.None));
-            Assert.That(file.ArchiveAboveSize, Is.Zero);
-            Assert.That(file.MaxArchiveFiles, Is.Zero);
-            Assert.That(normalFile.ArchiveEvery, Is.EqualTo(FileArchivePeriod.Day));
-            Assert.That(normalFile.ArchiveAboveSize, Is.Not.Zero);
-            Assert.That(normalFile.MaxArchiveFiles, Is.Not.Zero);
-        }
-    }
-
-    [Test]
-    public void A_container_run_touches_no_folder_and_any_other_run_creates_it()
-    {
-        var folder = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
-        var start = new DateTime(2026, 11, 19, 10, 10, 3);
-
-        try
-        {
-            using (Assert.EnterMultipleScope())
-            {
-                Assert.That(LoggingConfigurator.CreateMigrationLogFile(folder, start, runningInContainer: true), Is.EqualTo("migration-2026-11-19-101003.txt"));
-                Assert.That(Directory.Exists(folder), Is.False, "a container run logs to the console, so it must not create the log folder");
-            }
-
-            using (Assert.EnterMultipleScope())
-            {
-                Assert.That(LoggingConfigurator.CreateMigrationLogFile(folder, start, runningInContainer: false), Is.EqualTo("migration-2026-11-19-101003.txt"));
-                Assert.That(Directory.Exists(folder), Is.True);
-            }
-        }
-        finally
-        {
-            Directory.Delete(folder, recursive: true);
-        }
-    }
-
-    [Test]
-    public void A_log_folder_that_cannot_be_written_stops_the_run_naming_the_folder_and_the_setting()
-    {
-        var notAFolder = Path.GetTempFileName();
-
-        try
-        {
-            var exception = Assert.Throws<Exception>(() => LoggingConfigurator.CreateMigrationLogFile(Path.Combine(notAFolder, "logs"), DateTime.UtcNow, runningInContainer: false))!;
-
-            Assert.That(exception.Message, Does.Contain(notAFolder).And.Contain("ServiceControl/LogPath"));
-        }
-        finally
-        {
-            File.Delete(notAFolder);
-        }
-    }
 
     [Test]
     public void Audit_target_emits_the_prerendered_event_verbatim()

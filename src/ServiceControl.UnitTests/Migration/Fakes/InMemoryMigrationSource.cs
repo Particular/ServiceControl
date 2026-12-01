@@ -91,13 +91,7 @@ public sealed class InMemoryMigrationSource : IMigrationSource
         return OpenFailure is { } failure ? Task.FromException(failure) : Task.CompletedTask;
     }
 
-    /// <summary>
-    /// The checks this source contributes for the required copy.
-    /// </summary>
-    public List<IMigrationStartupCheck> RequiredChecks { get; } = [];
-
-    public IReadOnlyList<IMigrationStartupCheck> ContributedChecks(MigrationCategoryKind copying) =>
-        copying == MigrationCategoryKind.Required ? RequiredChecks : [];
+    public IReadOnlyList<IMigrationStartupCheck> ContributedChecks(MigrationCategoryKind copying) => [];
 
     Task<string> IMigrationSource.Version(CancellationToken cancellationToken) => Task.FromResult(Version);
 
