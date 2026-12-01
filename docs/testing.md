@@ -44,6 +44,8 @@ The `GooglePubSub` tests read their connection string from `ServiceControl_Trans
 
 Each job sets `ResourceNamePrefix` to a prefix built from the run ID, the attempt, and the operating system, so that parallel jobs do not share resources. The last step deletes every subscription and topic with that prefix, even when the tests fail.
 
+The test fixtures run in parallel, because each test waits on Pub/Sub administration calls. The shared fixtures reuse fixed names such as `TransportTestDispatcher`, so each fixture adds a segment derived from its class name to the configured prefix. The configured prefix stays at the start of every resource name, so the cleanup step still finds them. More concurrent fixtures create more topics and subscriptions at once; Pub/Sub allows 100 administration operations per second per project.
+
 To run the tests locally against the emulator:
 
 1. Start the emulator: `docker run --rm -p 8085:8085 gcr.io/google.com/cloudsdktool/google-cloud-cli:emulators gcloud beta emulators pubsub start --host-port=0.0.0.0:8085`
