@@ -53,6 +53,13 @@ public sealed class SmokeApiClient(HttpClient http)
         return response.StatusCode == HttpStatusCode.NotFound ? null : await Read<FailedMessageDetail>(response, ct);
     }
 
+    /// <summary>Reads the body of a failed message from the primary, which serves it from external body storage.</summary>
+    public async Task<byte[]> GetFailedMessageBody(string id, CancellationToken ct)
+    {
+        using var response = await Send(HttpMethod.Get, $"/api/messages/{UriEscape(id)}/body", null, ct, HttpStatusCode.OK);
+        return await response.Content.ReadAsByteArrayAsync(ct);
+    }
+
     public Task RetryMessage(string id, CancellationToken ct) => Run(HttpMethod.Post, $"/api/errors/{UriEscape(id)}/retry", null, ct, HttpStatusCode.Accepted);
 
     public Task RetryGroup(string groupId, CancellationToken ct) =>

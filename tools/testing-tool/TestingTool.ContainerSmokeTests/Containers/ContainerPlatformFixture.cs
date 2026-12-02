@@ -1,6 +1,6 @@
-namespace ServiceControl.Container.Tests.Containers;
+namespace TestingTool.ContainerSmokeTests.Containers;
 
-using ServiceControl.Container.Tests;
+using TestingTool.ContainerSmokeTests;
 
 using NUnit.Framework;
 

@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Microsoft.Extensions.DependencyInjection;
 using NServiceBus;
 using NServiceBus.Features;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -30,8 +31,8 @@ public class SmokeEndpointLifecycleTests
         }
     }
 
-    Task<SmokeEndpoint> Start(string name, Action<EndpointConfiguration>? configure = null, CancellationToken ct = default) =>
-        SmokeEndpoint.Start(name, config => config.UseTransport(new LearningTransport { StorageDirectory = storage }), configure, observations, "error", ct);
+    Task<SmokeEndpoint> Start(string name, Action<EndpointConfiguration>? configure = null, CancellationToken ct = default, Action<IServiceCollection>? services = null) =>
+        SmokeEndpoint.Start(name, config => config.UseTransport(new LearningTransport { StorageDirectory = storage }), configure, observations, "error", ct, services);
 
     static Dictionary<string, string> Headers(string metadataFile) =>
         JsonSerializer.Deserialize<Dictionary<string, string>>(File.ReadAllText(metadataFile))!;
@@ -96,6 +97,35 @@ public class SmokeEndpointLifecycleTests
         await using var endpoint = await Start("Smoke.Heartbeat", config => config.SendHeartbeatTo("Particular.ServiceControl", TimeSpan.FromSeconds(1)));
 
         await WaitUntil(() => QueueHeaders("Particular.ServiceControl").Any(h => h["NServiceBus.EnclosedMessageTypes"] == "ServiceControl.Plugin.Heartbeat.Messages.EndpointHeartbeat"));
+    }
+
+    [Test]
+    public async Task The_custom_checks_plugin_runs_the_smoke_check_and_reports_it_failing_then_passing_to_the_service_control_queue()
+    {
+        Directory.CreateDirectory(Path.Combine(storage, "Particular.ServiceControl"));
+        var state = new SmokeCustomCheckState("Smoke.run1");
+
+        await using var endpoint = await Start("Smoke.CustomCheck", config =>
+        {
+            config.AddCustomCheck<SmokeCustomCheck>();
+            config.ReportCustomChecksTo("Particular.ServiceControl", SmokeCustomCheck.ReportTimeToLive);
+        }, services: services => services.AddSingleton(state));
+
+        var bodies = Path.Combine(storage, "Particular.ServiceControl", ".bodies");
+        IEnumerable<(bool Failed, string? Reason)> Reports() => (Directory.Exists(bodies) ? Directory.GetFiles(bodies, "*.body.txt") : [])
+            .Select(f => JsonSerializer.Deserialize<JsonElement>(File.ReadAllText(f)))
+            .Where(r => r.GetProperty("CustomCheckId").GetString() == "Smoke.run1")
+            .Select(r => (r.GetProperty("HasFailed").GetBoolean(), r.GetProperty("FailureReason").GetString()));
+
+        await WaitUntil(() => Reports().Any(r => r.Failed));
+        Assert.That(Reports().First(r => r.Failed).Reason, Is.EqualTo(state.FailureReason));
+
+        state.Pass();
+        await WaitUntil(() => Reports().Any(r => !r.Failed));
+
+        // The plugin reports on every run, and each report carries the time to live that the cleanup waits for.
+        var metadata = Directory.GetFiles(Path.Combine(storage, "Particular.ServiceControl"), "*.metadata.txt").Select(f => Headers(f));
+        Assert.That(metadata.Select(h => h["NServiceBus.Transport.Learning.TimeToBeReceived"]).Distinct().Single(), Is.EqualTo(SmokeCustomCheck.ReportTimeToLive.ToString()));
     }
 
     [Test]

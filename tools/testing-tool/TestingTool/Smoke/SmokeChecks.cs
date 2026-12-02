@@ -1,8 +1,11 @@
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Options;
+using Microsoft.Extensions.DependencyInjection;
 using NServiceBus;
-using ServiceControl.Plugin.CustomChecks.Messages;
+using TestingTool.Scenarios;
 using static TestingTool.Smoke.SmokeApiClient;
 
 namespace TestingTool.Smoke;
@@ -26,7 +29,7 @@ public sealed class SmokeChecks(
     public IReadOnlyList<SmokeCheck> Create() =>
     [
         new("custom-check-fail-then-pass", "Custom check fails, then passes",
-            "Reports a failed then a passed custom check with a run-specific id to the primary input queue, and reads it from GET /api/customchecks?status=fail and ?status=pass.",
+            "Starts a real endpoint named after the run with the NServiceBus.CustomChecks plugin and one check that fails, then passes. The plugin reports to the primary input queue. Reads the check from GET /api/customchecks?status=fail and ?status=pass.",
             CustomCheckFailThenPass),
         new("heartbeat-beating-then-dead", "Heartbeat is healthy, then the endpoint is reported dead",
             "Starts a real endpoint named after the run with the NServiceBus.Heartbeat plugin and reads heartbeat_information.reported_status from GET /api/endpoints: beating, then dead after the endpoint host stops. Takes about a minute.",
@@ -46,6 +49,9 @@ public sealed class SmokeChecks(
         new("integration-event", "MessageFailed integration event is received",
             "Subscribes this endpoint to ServiceControl.Contracts.MessageFailed, fails one message, and matches the published event by a run header and the failed message id. Needs SERVICECONTROL_ENABLEEXTERNALINTEGRATIONSPUBLISHING=true on the instance that ingests errors.",
             IntegrationEvent),
+        new("error-large-body", "Large failed message body is stored and read back whole",
+            "Fails one message whose body is 150 KiB of generated text (about 190 KiB serialized, above the 100 KB external body storage threshold and under Azure Service Bus Standard's 256 KiB limit), then reads GET /api/messages/{id}/body from the primary and compares the text, length and SHA-256 with what was sent.",
+            ErrorLargeBody),
         new("retry-single", "Retry one failed message",
             "Fails two messages in a run-specific group, retries one with POST /api/errors/{id}/retry, and checks that it was handled and resolved while the other stayed unresolved.",
             RetrySingle),
@@ -80,10 +86,11 @@ public sealed class SmokeChecks(
     async Task CustomCheckFailThenPass(SmokeContext ctx, CancellationToken ct)
     {
         var checkId = $"Smoke.{ctx.RunId}";
-        var hostId = Guid.NewGuid();
-        var reason = $"Smoke run {ctx.RunId} reports a failure";
+        var state = new SmokeCustomCheckState(checkId);
+        // Wait for queued reports to expire after endpoint shutdown; reports already being processed can still arrive.
         ctx.OnCleanup(async token =>
         {
+            await Task.Delay(SmokeCustomCheck.ReportTimeToLive, token);
             foreach (var status in new[] { "fail", "pass" })
             {
                 foreach (var view in (await api.GetCustomChecks(status, token)).Where(c => c.CustomCheckId == checkId))
@@ -93,18 +100,23 @@ public sealed class SmokeChecks(
             }
         });
 
-        await SendCustomCheck(checkId, hostId, ctx.RunId, failed: true, reason, ct);
+        await StartEndpoint(ctx, $"TestingTool.Smoke.{ctx.RunId}", config =>
+        {
+            config.AddCustomCheck<SmokeCustomCheck>();
+            config.ReportCustomChecksTo(options.Value.ServiceControlInputQueue, SmokeCustomCheck.ReportTimeToLive);
+        }, ct, services => services.AddSingleton(state));
+
         await ctx.WaitFor("the custom check to appear as failed", async token =>
         {
             var checks = (await api.GetCustomChecks("fail", token)).Where(c => c.CustomCheckId == checkId).ToList();
             return checks.Count == 0
                 ? PollResult.Waiting<CustomCheckView>($"no failed check with id {checkId}")
-                : checks[0].FailureReason == reason
+                : checks[0].FailureReason == state.FailureReason
                     ? PollResult.Done(checks[0])
                     : PollResult.Waiting<CustomCheckView>($"failure reason was '{checks[0].FailureReason}'");
         }, ct);
 
-        await SendCustomCheck(checkId, hostId, ctx.RunId, failed: false, null, ct);
+        state.Pass();
         await ctx.WaitFor("the custom check to pass and leave the failed list", async token =>
         {
             var passed = (await api.GetCustomChecks("pass", token)).Any(c => c.CustomCheckId == checkId);
@@ -112,24 +124,7 @@ public sealed class SmokeChecks(
             return passed && !stillFailed ? PollResult.Done(true) : PollResult.Waiting<bool>($"passed list has it: {passed}, failed list has it: {stillFailed}");
         }, ct);
 
-        ctx.Detail = $"Custom check {checkId} was reported failed, then passed.";
-    }
-
-    Task SendCustomCheck(string checkId, Guid hostId, string runId, bool failed, string? reason, CancellationToken ct)
-    {
-        var send = new SendOptions();
-        send.SetDestination(options.Value.ServiceControlInputQueue);
-        return session.Send(new ReportCustomCheckResult
-        {
-            HostId = hostId,
-            CustomCheckId = checkId,
-            Category = "Smoke",
-            HasFailed = failed,
-            FailureReason = reason,
-            ReportedAt = DateTime.UtcNow,
-            EndpointName = $"TestingTool.Smoke.{runId}",
-            Host = "TestingTool.Smoke"
-        }, send, ct);
+        ctx.Detail = $"Custom check {checkId} was run by the NServiceBus.CustomChecks plugin, reported failed, then passed.";
     }
 
     async Task HeartbeatBeatingThenDead(SmokeContext ctx, CancellationToken ct)
@@ -158,9 +153,9 @@ public sealed class SmokeChecks(
         });
 
     /// <summary>Starts a run-scoped endpoint on the transport of the load endpoint. The cleanup stops it if the check did not.</summary>
-    async Task<SmokeEndpoint> StartEndpoint(SmokeContext ctx, string name, Action<EndpointConfiguration>? configure, CancellationToken ct)
+    async Task<SmokeEndpoint> StartEndpoint(SmokeContext ctx, string name, Action<EndpointConfiguration>? configure, CancellationToken ct, Action<IServiceCollection>? configureServices = null)
     {
-        var endpoint = await SmokeEndpoint.Start(name, config => NServiceBusEndpointExtensions.ConfigureTransport(config, configuration), configure, observations, options.Value.ErrorQueueName, ct);
+        var endpoint = await SmokeEndpoint.Start(name, config => NServiceBusEndpointExtensions.ConfigureTransport(config, configuration), configure, observations, options.Value.ErrorQueueName, ct, configureServices);
         ctx.OnEndpointStop(token => endpoint.StopAsync(token));
         return endpoint;
     }
@@ -322,6 +317,53 @@ public sealed class SmokeChecks(
         ctx.Detail = $"MessageFailed was received for failed message {failed.Id}.";
     }
 
+    /// <summary>The body size of the load scenario that exercises external body storage.</summary>
+    const int LargeBodyTextBytes = 150 * 1024;
+
+    /// <summary>The documented default of <c>MaxBodySizeToStore</c>.</summary>
+    const int BodyStorageThresholdBytes = 100 * 1024;
+
+    async Task ErrorLargeBody(SmokeContext ctx, CancellationToken ct)
+    {
+        var text = MessageTextGenerator.GenerateBody(0, LargeBodyTextBytes);
+        var failures = await FailMessages(ctx, "large-body", 1, note: text, ct: ct);
+        var failed = (await WaitForFailures(ctx, failures, ct)).Messages[0];
+
+        var stored = await api.GetFailedMessageBody(failed.Id, ct);
+        SmokeMessage received;
+        try
+        {
+            received = JsonSerializer.Deserialize<SmokeMessage>(stored)!;
+        }
+        catch (JsonException ex)
+        {
+            throw new SmokeCheckFailedException($"The stored body of failed message {failed.Id} has {stored.Length} bytes and is not the message sent, it may be cut short: {ex.Message}");
+        }
+
+        RequireWholeBody(stored.Length, received.Note, text, failed.Id);
+
+        ctx.Detail = $"The stored body of failed message {failed.Id} has {stored.Length} bytes, above the {BodyStorageThresholdBytes} byte threshold, and carries all {text.Length} characters of the text sent (SHA-256 {Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text)))[..16]}).";
+    }
+
+    /// <summary>A body cut at the storage threshold, or altered, fails here instead of passing on presence.</summary>
+    public static void RequireWholeBody(int storedBytes, string receivedText, string sentText, string failedId)
+    {
+        if (storedBytes <= BodyStorageThresholdBytes)
+        {
+            throw new SmokeCheckFailedException($"The body of failed message {failedId} has {storedBytes} bytes, which does not exceed the {BodyStorageThresholdBytes} byte threshold, so it does not exercise external storage");
+        }
+
+        if (receivedText.Length != sentText.Length)
+        {
+            throw new SmokeCheckFailedException($"The body of failed message {failedId} carries {receivedText.Length} characters of text, {sentText.Length} were sent");
+        }
+
+        if (!SHA256.HashData(Encoding.UTF8.GetBytes(receivedText)).AsSpan().SequenceEqual(SHA256.HashData(Encoding.UTF8.GetBytes(sentText))))
+        {
+            throw new SmokeCheckFailedException($"The body of failed message {failedId} has the length sent, but its text differs");
+        }
+    }
+
     async Task RetrySingle(SmokeContext ctx, CancellationToken ct)
     {
         var failures = await FailMessages(ctx, "retry-single", 2, ct: ct);
@@ -394,7 +436,7 @@ public sealed class SmokeChecks(
         var from = source.MainAddress;
         var to = target.MainAddress;
 
-        var failures = await FailMessages(ctx, "redirect", 1, source.MainAddress, ct);
+        var failures = await FailMessages(ctx, "redirect", 1, source.MainAddress, ct: ct);
         var failed = (await WaitForFailures(ctx, failures, ct)).Messages[0];
         if (failed.QueueAddress != from)
         {
@@ -455,7 +497,7 @@ public sealed class SmokeChecks(
     /// Sends failing messages that ServiceControl groups under an exception type unique to this check of
     /// this run. The group therefore holds only these messages, so a group retry cannot touch anything else.
     /// </summary>
-    async Task<Failures> FailMessages(SmokeContext ctx, string checkId, int count, string? destination = null, CancellationToken ct = default)
+    async Task<Failures> FailMessages(SmokeContext ctx, string checkId, int count, string? destination = null, string? note = null, CancellationToken ct = default)
     {
         var exceptionType = $"TestingTool.Smoke.Failure_{ctx.RunId}_{checkId}".Replace('-', '_');
         var messageIds = new List<string>();
@@ -474,7 +516,7 @@ public sealed class SmokeChecks(
                 RunId = ctx.RunId,
                 Marker = marker,
                 Fail = true,
-                Note = checkId,
+                Note = note ?? checkId,
                 FailureType = exceptionType
             }, messageId, destination: destination, ct: ct);
         }

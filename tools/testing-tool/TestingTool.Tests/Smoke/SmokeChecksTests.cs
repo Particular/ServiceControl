@@ -4,7 +4,6 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Options;
 using NServiceBus;
 using NUnit.Framework;
-using ServiceControl.Plugin.CustomChecks.Messages;
 using TestingTool.Smoke;
 
 namespace TestingTool.Tests.Smoke;
@@ -48,36 +47,6 @@ public class SmokeChecksTests
         }
     }
 
-    IEnumerable<ReportCustomCheckResult> Reports => session.Sent.Select(s => s.Message).OfType<ReportCustomCheckResult>();
-
-    [Test]
-    public async Task Custom_check_passes_when_the_api_shows_this_runs_check_fail_then_pass()
-    {
-        var checks = CreateChecks(r =>
-        {
-            var failed = r.RequestUri!.Query.Contains("status=fail");
-            var own = Reports.LastOrDefault();
-            var ownIsListed = own is not null && own.HasFailed == failed;
-            var entry = ownIsListed ? $$"""{"id":"u1","custom_check_id":"{{own!.CustomCheckId}}","status":"{{(failed ? "fail" : "pass")}}","failure_reason":{{JsonSerializer.Serialize(own.FailureReason)}},"reported_at":"2026-01-01T00:00:00Z"}""" : "";
-            return r.Method == HttpMethod.Delete ? FakeHttpHandler.Status(HttpStatusCode.Accepted) : FakeHttpHandler.Json($"[{entry}]");
-        });
-
-        await Run(checks, "custom-check-fail-then-pass", Context());
-
-        Assert.That(Reports.Select(r => r.HasFailed).ToArray(), Is.EqualTo(new[] { true, false }));
-        Assert.That(Reports.Select(r => r.CustomCheckId).Distinct().Single(), Is.EqualTo($"Smoke.{RunId}"));
-    }
-
-    [Test]
-    public void Custom_check_ignores_a_failed_check_from_another_run()
-    {
-        var checks = CreateChecks(r => FakeHttpHandler.Json("""[{"id":"u0","custom_check_id":"Smoke.smoke-older","status":"fail","failure_reason":"x","reported_at":"2026-01-01T00:00:00Z"}]"""));
-
-        var ex = Assert.ThrowsAsync<SmokeCheckFailedException>(() => Run(checks, "custom-check-fail-then-pass", Context()));
-
-        Assert.That(ex!.Message, Does.Contain($"no failed check with id Smoke.{RunId}"));
-    }
-
     [Test]
     public void Audit_check_fails_without_a_remote_audit_instance()
     {
@@ -113,6 +82,56 @@ public class SmokeChecksTests
         Assert.That(failing.Select(f => f.Message.FailureType).Distinct().Single(), Is.EqualTo($"TestingTool.Smoke.Failure_{RunId.Replace('-', '_')}_retry_single"));
         Assert.That(failing.All(f => f.Message.Fail && f.Headers[SmokeHeaders.RunId] == RunId), Is.True);
         Assert.That(server.Retried, Has.Count.EqualTo(1));
+    }
+
+    [Test]
+    public async Task Error_large_body_sends_a_body_above_the_storage_threshold_and_reads_it_whole()
+    {
+        var server = new FailureServer(session, observations);
+        var checks = CreateChecks(server.Handle);
+        var context = Context();
+
+        await Run(checks, "error-large-body", context);
+
+        var sent = (SmokeMessage)session.Sent.Single().Message;
+        Assert.That(sent.Note.Length, Is.GreaterThanOrEqualTo(150 * 1024));
+        Assert.That(JsonSerializer.SerializeToUtf8Bytes(sent).Length, Is.GreaterThan(100 * 1024).And.LessThanOrEqualTo(200 * 1024));
+        Assert.That(context.Detail, Does.Contain("SHA-256"));
+    }
+
+    [Test]
+    public void Error_large_body_fails_when_the_stored_body_is_cut_short_of_the_text_sent()
+    {
+        var server = new FailureServer(session, observations) { StoredBodyLimit = 120 * 1024 };
+        var checks = CreateChecks(server.Handle);
+
+        var ex = Assert.ThrowsAsync<SmokeCheckFailedException>(() => Run(checks, "error-large-body", Context()));
+
+        Assert.That(ex!.Message, Does.Contain("cut short"));
+    }
+
+    [Test]
+    public void A_stored_body_with_the_length_sent_but_other_text_fails_the_check()
+    {
+        var ex = Assert.Throws<SmokeCheckFailedException>(() => SmokeChecks.RequireWholeBody(200 * 1024, new string('a', 1000), new string('b', 1000), "id1"));
+
+        Assert.That(ex!.Message, Does.Contain("text differs"));
+    }
+
+    [Test]
+    public void A_stored_body_with_fewer_characters_than_sent_fails_the_check()
+    {
+        var ex = Assert.Throws<SmokeCheckFailedException>(() => SmokeChecks.RequireWholeBody(200 * 1024, "ab", "abc", "id1"));
+
+        Assert.That(ex!.Message, Does.Contain("were sent"));
+    }
+
+    [Test]
+    public void A_body_at_or_below_the_storage_threshold_does_not_pass()
+    {
+        var ex = Assert.Throws<SmokeCheckFailedException>(() => SmokeChecks.RequireWholeBody(100 * 1024, "a", "a", "id1"));
+
+        Assert.That(ex!.Message, Does.Contain("does not exceed"));
     }
 
     [Test]
@@ -186,6 +205,9 @@ public class SmokeChecksTests
 
         public bool RetryResolvesEverything { get; init; }
         public bool HandlesRetries { get; init; } = true;
+
+        /// <summary>Serves the stored body cut to this many bytes, as a storage threshold bug would.</summary>
+        public int? StoredBodyLimit { get; init; }
         public List<string> Retried { get; } = [];
         public List<string> Archived { get; } = [];
 
@@ -220,6 +242,12 @@ public class SmokeChecksTests
                 var ids = JsonSerializer.Deserialize<string[]>(request.Content!.ReadAsStringAsync().Result)!;
                 Archived.AddRange(ids);
                 return FakeHttpHandler.Status(HttpStatusCode.Accepted);
+            }
+
+            if (path.StartsWith("/api/messages/") && path.EndsWith("/body"))
+            {
+                var bytes = JsonSerializer.SerializeToUtf8Bytes(failing.Single().Message);
+                return new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(StoredBodyLimit is { } limit ? bytes[..limit] : bytes) };
             }
 
             var id = path.Split('/')[3];

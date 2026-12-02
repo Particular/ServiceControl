@@ -1,4 +1,4 @@
-namespace ServiceControl.Container.Tests.Containers;
+namespace TestingTool.ContainerSmokeTests.Containers;
 
 using System.Text.Json;
 using NUnit.Framework;

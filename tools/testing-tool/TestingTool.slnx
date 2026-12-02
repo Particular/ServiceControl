@@ -4,4 +4,5 @@
     <Project Path="TestingTool/TestingTool.csproj"/>
     <Project Path="TestingTool.AppHost/TestingTool.AppHost.csproj"/>
     <Project Path="TestingTool.Tests/TestingTool.Tests.csproj"/>
+    <Project Path="TestingTool.ContainerSmokeTests/TestingTool.ContainerSmokeTests.csproj"/>
 </Solution>

@@ -109,13 +109,14 @@ Every check sends its own messages with a run identifier (`smoke-<8 hex digits>`
 
 | Check | What it does | What it verifies |
 |---|---|---|
-| `custom-check-fail-then-pass` | Reports a failed, then a passed custom check with id `Smoke.<run>` to the primary input queue | `GET /api/customchecks?status=fail` lists it with the failure reason, then `?status=pass` lists it and `?status=fail` does not |
+| `custom-check-fail-then-pass` | Starts a run-scoped endpoint `TestingTool.Smoke.<run>` with the `NServiceBus.CustomChecks` plugin and one check with id `Smoke.<run>`, run every 2 seconds. The check fails until the tool sees it failed, then passes. The plugin reports to the primary input queue | `GET /api/customchecks?status=fail` lists it with the failure reason, then `?status=pass` lists it and `?status=fail` does not |
 | `heartbeat-beating-then-dead` | Starts a real in-process endpoint `TestingTool.Smoke.<run>` with the NServiceBus.Heartbeat plugin, then stops its host | `GET /api/endpoints` shows `heartbeat_information.reported_status` `beating`, then `dead` (about 45 seconds after the host stops with the default 40 second grace period; the check waits up to 100 seconds) |
 | `audit-ingestion-fulltext` | Handles a message with a run-specific word in the body | `GET /api/messages/search?q=<word>` finds it with status `successful`, and `GET /api/messages/{id}/body` contains the word |
 | `fanout-conversation` | Handles a message that sends two children per level for two levels, with a run-specific conversation id | `GET /api/conversations/{id}` returns the seven messages, and every `NServiceBus.RelatedTo` header points at a parent in the conversation |
 | `saga-audit` | Runs a real saga (start, step, finish) with saga auditing to the audit queue | `GET /api/messages/search` finds the start message with its saga id, and `GET /api/sagas/{id}` lists `new`, `updated`, `completed` |
 | `monitoring-data` | Starts a real endpoint `TestingTool.Smoke.<run>` with the NServiceBus.Metrics.ServiceControl plugin (2 second interval, as the load endpoint) and handles three messages that each take 100 ms | `GET /monitored-endpoints` on the monitoring instance lists the endpoint with a `processingTime` average above zero. Cleanup deletes the instance ids that monitoring reports for it |
 | `integration-event` | Subscribes the tool endpoint to `ServiceControl.Contracts.MessageFailed` and fails one message | The published event arrives with the run header and the failed message id that `GET /api/recoverability/groups/{id}/errors` returns |
+| `error-large-body` | Fails one message whose text is 150 KiB (the `large-messages` size, about 190 KiB serialized) in a group unique to the run | `GET /api/messages/{id}/body` on the primary returns more than 100 KB, and the text has the length and SHA-256 that were sent. With `--s3-body-storage` this reads the body back from the bucket |
 | `retry-single` | Fails two messages in a group unique to the run, then retries one with `POST /api/errors/{id}/retry` | The tool handled and `GET /api/errors/{id}` reports `resolved` for that message, and its sibling is unresolved and unhandled |
 | `retry-group` | Fails three messages in a unique group, then retries the group with `POST /api/recoverability/groups/{id}/errors/retry` | Every message was handled and is `resolved` |
 | `edit-and-retry` | Fails a message, then edits it with `POST /api/edit/{id}` (snake_case body, every original header, `Fail` cleared) | The edited message arrives with `ServiceControl.EditOf` set to the failed message id and the edited text |
@@ -131,11 +132,11 @@ Prerequisites on the instance under test:
 - The monitoring check needs `TestingTool__MonitoringApiUrl` to point at the monitoring instance. The AppHost sets it.
 - Stop the retry, archive and retention-sweep jobs first: they act on every failed message group, so a start is refused while one runs. Scenarios and bypass writers may keep running.
 
-Run it against a test instance only. Cleanup stops the run-scoped endpoint hosts, removes custom checks, endpoint and monitoring records, and redirects, and archives unresolved failures. Audited messages and resolved or archived failures remain subject to ServiceControl retention. If cleanup fails, the row reports the error and warns that data may remain.
+Run it against a test instance only. Cleanup stops the run-scoped endpoint hosts and waits 8 seconds for queued custom-check reports to expire before deleting their records. A report already being processed can recreate a custom-check record after deletion. Cleanup also removes endpoint and monitoring records and redirects, and archives unresolved failures. Audited messages and resolved or archived failures remain subject to ServiceControl retention. If cleanup fails, the row reports the error and warns that data may remain.
 
 Limits of the automation:
 
-- The heartbeat, monitoring and redirect checks start real NServiceBus endpoints, each in its own host in the tool process, next to `TestingTool.Load`. They use the same transport, topology and serializer as the load endpoint, send failures to the same error queue, and handle only smoke messages. Their input addresses come from the transport (`ReceiveAddresses.MainReceiveAddress`), so SQL Server schema and catalog are included. Stopping a host, which a check does explicitly for the heartbeat and always at the end (before any API cleanup, so an unreachable ServiceControl cannot delay it), stops that endpoint and its plugins; it does not stop the tool or the load endpoint. It also does not delete the queues or tables the endpoint created: those run-scoped transport entities stay until the broker or database is torn down. The check exercises the NServiceBus.Heartbeat and NServiceBus.Metrics.ServiceControl plugins.
+- The custom check, heartbeat, monitoring and redirect checks start real NServiceBus endpoints, each in its own host in the tool process, next to `TestingTool.Load`. They use the same transport, topology and serializer as the load endpoint, send failures to the same error queue, and handle only smoke messages. Their input addresses come from the transport (`ReceiveAddresses.MainReceiveAddress`), so SQL Server schema and catalog are included. Stopping a host, which a check does explicitly for the heartbeat and always at the end (before any API cleanup, so an unreachable ServiceControl cannot delay it), stops that endpoint and its plugins; it does not stop the tool or the load endpoint. It also does not delete the queues or tables the endpoint created: those run-scoped transport entities stay until the broker or database is torn down. The checks exercise the NServiceBus.CustomChecks, NServiceBus.Heartbeat and NServiceBus.Metrics.ServiceControl plugins.
 - The saga is a real saga in the tool endpoint with the NServiceBus.SagaAudit plugin and learning persistence in the temp folder, not a snapshot written by hand.
 - Rows marked manual are not automated: instance installation and upgrade, how ServicePulse renders custom checks, heartbeats, recoverability screens, search, the sequence diagram, the saga view and the monitoring graphs, the public integration events sample, chaos testing, and performance, load and stability testing. The API data behind the rendered views is verified by the automated rows above.
 
@@ -144,6 +145,8 @@ API:
 - `GET /api/smoke` — the current or last run, or the idle checklist
 - `POST /api/smoke/start` — start a run; 400 when one is running or a conflicting job is running
 - `POST /api/smoke/stop` — cancel the current run
+
+Packaged ServiceControl containers can run the same checks without the Aspire AppHost: see [container tests](TestingTool.ContainerSmokeTests/README.md).
 
 ## Layout
 
@@ -158,6 +161,7 @@ tools/testing-tool/
   TestingTool.Scenarios/         # IScenario contract + the six scenario implementations
   TestingTool.Contracts/         # shared DTOs (scenarios, status, jobs, bypass)
   TestingTool.Tests/             # Unit tests for the tool itself
+  TestingTool.ContainerSmokeTests/    # Opt-in tests that run the smoke checks against packaged ServiceControl containers
   TestingTool.AppHost/           # Aspire AppHost — orchestrates platform, tool, and observability stack
     obs/                         # observability config: OTel Collector, Prometheus, Grafana provisioning
                                  #   + prebuilt dashboard

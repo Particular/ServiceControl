@@ -73,7 +73,6 @@
     <Project Path="ServiceControl.SagaAudit/ServiceControl.SagaAudit.csproj" />
   </Folder>
   <Folder Name="/Instances/Shared/Testing/">
-    <Project Path="ServiceControl.Container.Tests/ServiceControl.Container.Tests.csproj" />
     <Project Path="ServiceControl.AcceptanceTesting/ServiceControl.AcceptanceTesting.csproj" />
     <Project Path="ServiceControl.MultiInstance.AcceptanceTests/ServiceControl.MultiInstance.AcceptanceTests.csproj" />
   </Folder>

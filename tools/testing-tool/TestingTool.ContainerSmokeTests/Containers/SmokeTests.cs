@@ -1,6 +1,6 @@
-namespace ServiceControl.Container.Tests.Containers;
+namespace TestingTool.ContainerSmokeTests.Containers;
 
-using ServiceControl.Container.Tests;
+using TestingTool.ContainerSmokeTests;
 
 using System.Net.Http.Json;
 using System.Text.Json;
