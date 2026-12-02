@@ -389,7 +389,7 @@
       <dev:version />
     </command:details>
     <maml:description>
-      <maml:para>Stops the ServiceControl Audit service, writes the maintenance mode setting to its configuration file, and starts the service again. In maintenance mode the instance does not ingest audit messages and its RavenDB database stays available. Run Stop-ServiceControlAuditMaintenance to clear the setting and stop the service. Requires an elevated session. Alias: audit-startmaintenance</maml:para>
+      <maml:para>Stops the ServiceControl Audit service, writes the maintenance mode setting to its configuration file, and starts the service again. In maintenance mode the instance does not ingest audit messages and its RavenDB database stays available. Run Stop-ServiceControlAuditMaintenance to clear the setting and stop the service. Requires an elevated session. Only supported for instances that use the embedded RavenDB database. Alias: audit-startmaintenance</maml:para>
     </maml:description>
     <command:syntax>
       <command:syntaxItem>
@@ -481,7 +481,7 @@
       <dev:version />
     </command:details>
     <maml:description>
-      <maml:para>Stops the ServiceControl service, writes the maintenance mode setting to its configuration file, and starts the service again. In maintenance mode the instance does not ingest error messages and its RavenDB database stays available. Run Stop-ServiceControlMaintenance to clear the setting and stop the service. Requires an elevated session. Alias: sc-startmaintenance</maml:para>
+      <maml:para>Stops the ServiceControl service, writes the maintenance mode setting to its configuration file, and starts the service again. In maintenance mode the instance does not ingest error messages and its RavenDB database stays available. Run Stop-ServiceControlMaintenance to clear the setting and stop the service. Requires an elevated session. Only supported for instances that use the embedded RavenDB database. Alias: sc-startmaintenance</maml:para>
     </maml:description>
     <command:syntax>
       <command:syntaxItem>

@@ -32,6 +32,12 @@ namespace ServiceControl.Management.PowerShell
                 return;
             }
 
+            if (!instance.UsesEmbeddedDatabase)
+            {
+                WriteWarning($"No action taken. {instance.Name} does not use the embedded RavenDB database");
+                return;
+            }
+
             if (!instance.TryStopService())
             {
                 ThrowTerminatingError(new ErrorRecord(new Exception($"Failed to stop {instance.Name}"), "StopFailure", ErrorCategory.InvalidResult, null));
