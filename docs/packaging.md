@@ -22,6 +22,10 @@ Every project that uses the artifacts needs a build-order `ProjectReference` to 
 - The `ServiceControlInstaller.Engine` project to create the above-mentioned required zip files
 - The `Particular.PlatformSample.ServiceControl` project to create the Platform sample required NuGet package
 
+## Shared AWS SDK assemblies
+
+The ServiceControl and ServiceControl.Audit hosts reference `AWSSDK.SecurityToken`, which also brings `AWSSDK.Core` into the host dependency graph. `PluginAssemblyLoadContext` prefers compatible host assemblies, so the SQS transport and persisters share Core and Security Token Service (STS) types. This sharing matters for web identity (EKS IRSA) and assume-role credentials: the [AWS SDK searches loaded assemblies by name](https://github.com/aws/aws-sdk-net/blob/4.0.103.0/sdk/src/Core/Amazon.Runtime/Internal/ServiceClientHelpers.cs), across load contexts. Selecting another plugin's STS assembly with a private Core copy produces incompatible credential types. `SharedAwsSdkTests` checks the packaged host dependencies and type sharing across transport and persister contexts.
+
 ## Assembly version mismatches
 
 There can be an issue when the main instance folder and the selected transport/persister component each have a copy of the same assembly but reference different versions. At install time, one of the two versions is copied into the instance binary folder, and the instance may fail at runtime.

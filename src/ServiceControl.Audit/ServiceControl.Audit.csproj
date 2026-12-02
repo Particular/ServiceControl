@@ -24,6 +24,8 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- Share AWS Core and STS across plugin load contexts; see docs/packaging.md. -->
+    <PackageReference Include="AWSSDK.SecurityToken" />
     <PackageReference Include="ByteSize" />
     <PackageReference Include="Microsoft.Data.SqlClient.Extensions.Azure" />
     <PackageReference Include="Microsoft.Extensions.Hosting.WindowsServices" />
