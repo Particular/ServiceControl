@@ -34,6 +34,7 @@ This section points to sources that explain why ServiceControl is designed the w
 - [Throughput collection](throughput-collection.md) — how usage data is collected and why the throughput queue has a fixed name
 - [SQL persister schemas](sql-persister-schemas.md) — which schema each SQL persister uses by default and why a primary and an audit instance cannot share one
 - [Usage report contents](usage-report.md): every key the usage report carries, every setting it leaves out, and why
+- [Primary instance scale-out](primary-instance-scale-out.md): what an error ingestion worker leaves out, which paths tolerate several processes, and which components assume a single full instance
 
 ## Guidelines
 
@@ -49,6 +50,7 @@ This section points to sources that explain why ServiceControl is designed the w
 ## Decisions and rationale
 
 - [Architecture and design decisions](decisions/)
+- [Primary instance scale-out](decisions/2026-10-09-primary-instance-scale-out.md): why exactly one full primary instance runs against a database, and why leases and persisted state for active-active were deferred
 - [RavenDB index search engine and rebuilds](decisions/2026-10-20-ravendb-index-search-engine-and-rebuilds.md) — which search engine a new or rebuilt index uses, why ServiceControl no longer writes database engine settings, how developers and operators learn about an index rebuild, why a locked index with a changed definition stops the start-up, and why ServiceControl queries only through static indexes
 - [RavenDB index database placement](decisions/2026-11-12-ravendb-index-database-placement.md) — which database an index class is deployed to in the error persister, why the namespace decides it, and how to add a new index
 
