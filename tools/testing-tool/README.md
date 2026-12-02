@@ -309,7 +309,9 @@ on its own, set it to the broker your ServiceControl instance uses:
 | starts with `amqp:` or `amqps:` (e.g. `amqp://guest:guest@localhost:5672`) | RabbitMQ — quorum queues, conventional routing topology |
 | contains an `Endpoint=sb://...` entry (e.g. `Endpoint=sb://my-namespace.servicebus.windows.net/;SharedAccessKeyName=...;SharedAccessKey=...`) | Azure Service Bus — default topic topology. The direct error and audit writers send through the same endpoint, so they use it too |
 | SQL Server connection string with `Initial Catalog` or `Database` (e.g. `Server=localhost;Database=Transport;...`) | SQL Server |
-| not set or empty | Learning transport (local standalone runs only — ServiceControl won't see the messages) |
+| PostgreSQL connection string with `Host` (e.g. `Host=localhost;Database=Transport;Username=...;Password=...`) | PostgreSQL. The tool signs in with the password only; it has no token authentication |
+| `Region=...`, optionally with `QueueNamePrefix=...` and `TopicNamePrefix=...` (e.g. `Region=us-east-2`) | Amazon SQS. Credentials always come from the AWS default credential chain, never from the connection string |
+| not set or empty | Learning transport (local standalone runs only — ServiceControl won't see the messages). With `TestingTool__RequireTransport=true` startup fails instead |
 | anything else | startup fails with an error naming `ConnectionStrings__transport` |
 
 The selected transport is logged at startup (`Using RabbitMQ transport` etc.). The smoke tests start their own run-scoped endpoints with the same selection, so they need the same `ConnectionStrings__transport`.
@@ -325,6 +327,7 @@ All configuration is via environment variables (no files, no database). Settings
 | Setting | Default | Description |
 |---|---|---|
 | `ConnectionStrings__transport` (env) | *(none — Learning transport)* | Transport connection string; see [Transport](#transport) |
+| `TestingTool__RequireTransport` | `false` | When `true`, an empty transport connection string is an error instead of a fallback to the Learning transport |
 | `TestingTool__ServiceControlApiUrl` | `http://localhost:33333` | ServiceControl REST API base URL |
 | `TestingTool__ReplayInterval` | `00:02:00` | Default interval for the retry job |
 | `TestingTool__ReplayMinGroupSize` | `1` | Min messages in a group before retrying |

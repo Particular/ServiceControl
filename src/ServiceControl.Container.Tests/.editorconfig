@@ -1,0 +1,5 @@
+[*.cs]
+
+# Justification: test code has no synchronization context
+dotnet_diagnostic.CA2007.severity = none
+dotnet_diagnostic.PS0018.severity = none
