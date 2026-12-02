@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Linq;
 using Microsoft.Extensions.DependencyInjection;
 using NServiceBus;
+using Transport.GooglePubSub;
 
 public class GooglePubSubTransportCustomization : TransportCustomization<GooglePubSubTransport>
 {
