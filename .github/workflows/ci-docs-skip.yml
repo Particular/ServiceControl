@@ -19,7 +19,7 @@ jobs:
     strategy:
       matrix:
         os-name: [ Windows, Linux ]
-        test-category: [ DefaultCore, DefaultMonitoring, Raven, SqlServer, PostgreSql, RabbitMQ, AzureServiceBus, AzureStorageQueues, MSMQ, SQS, IBMMQ ]
+        test-category: [ DefaultCore, DefaultMonitoring, Raven, SqlServer, PostgreSql, RabbitMQ, AzureServiceBus, AzureStorageQueues, MSMQ, SQS, IBMMQ, GooglePubSub ]
         exclude:
           - os-name: Linux
             test-category: MSMQ
