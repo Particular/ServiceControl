@@ -28,7 +28,13 @@ Setup declares the event types only when `EnableExternalIntegrationsPublishing` 
 
 ## Queue length
 
-The monitoring instance does not report queue lengths for this transport yet. The Pub/Sub API has no backlog count, so queue length has to come from Cloud Monitoring.
+The monitoring instance does not report queue lengths for this transport. The Pub/Sub API has no backlog count, so queue length has to come from Cloud Monitoring.
+
+## Usage reporting
+
+The transport registers no `IBrokerThroughputQuery`, so the primary does not read usage from the broker. Usage comes from endpoints that call `ReportUsageInformationToServiceControl()`, available from NServiceBus 10.3, and from audit and monitoring instances. An endpoint that uses none of them is missing from the usage report. The report's `ReportMethod` is `ServiceControl`, and its `MessageTransport` is `GooglePubSub`.
+
+Endpoint reports count every message the endpoint processes successfully, including events from its event subscriptions. Broker counts would come from Cloud Monitoring, one per subscription, and an endpoint that handles events receives from more than one subscription. [Usage on the Google Cloud Pub/Sub transport comes from the endpoints](decisions/2026-12-01-google-pubsub-usage-collection.md) explains the choice.
 
 ## Headers with empty values
 
