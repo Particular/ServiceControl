@@ -6,15 +6,13 @@ using ServiceControl.Persistence.EFCore.Infrastructure;
 
 class SqlServerFullTextSearchDialect : IFullTextSearchDialect
 {
-    // Both columns are covered by the index the AddFullTextSearch migration creates, and a NULL body
-    // simply does not match.
     public IQueryable<FailedMessageEntity> Search(IQueryable<FailedMessageEntity> source, string searchTerms)
     {
         var searchCondition = ToPhrases(searchTerms);
 
         return source.Where(message =>
             EF.Functions.Contains(message.HeadersJson, searchCondition) ||
-            EF.Functions.Contains(message.BodyText!, searchCondition));
+            BodySearchText.Contains(message.BodyText, searchCondition));
     }
 
     // CONTAINS parses its argument as query syntax, where two bare words in a row are an error. A

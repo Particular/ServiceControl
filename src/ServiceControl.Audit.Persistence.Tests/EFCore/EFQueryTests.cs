@@ -3,6 +3,7 @@ namespace ServiceControl.Audit.Persistence.Tests
     using System;
     using System.Collections.Generic;
     using System.Linq;
+    using System.Text;
     using System.Threading;
     using System.Threading.Tasks;
     using Monitoring;
@@ -116,6 +117,21 @@ namespace ServiceControl.Audit.Persistence.Tests
             var found = await MessagesViewStore.QueryMessages("billing-3333-5678", new PagingInfo(), new SortInfo("time_sent", "desc"));
 
             Assert.That(found.Results.Select(view => view.MessageId), Is.EqualTo(new[] { "billing-3333-5678" }));
+        }
+
+        [TestCase("""{"Email":"bob.smith@example.org"}""", "bob.smith@example.org")]
+        [TestCase("""{"Url":"https://shop.example.com/orders/42"}""", "https://shop.example.com/orders/42")]
+        [TestCase("""{"OrderId":"order-1234","Email":"bob@example.org"}""", "order-1234")]
+        [TestCase("""{"City":"Zürich","Email":"x@example.org"}""", "Zürich")]
+        [TestCase("""{"Customer":{"Emails":["ann@example.org","ann.b@example.co.uk"]}}""", "ann.b@example.co.uk")]
+        public async Task Finds_a_value_in_a_compact_json_body_that_contains_a_domain_name(string body, string searchTerms)
+        {
+            await Ingest(MakeMessage(messageId: "matching"), Encoding.UTF8.GetBytes(body));
+            await Ingest(MakeMessage(messageId: "other"), Encoding.UTF8.GetBytes("""{"Note":"unrelated"}"""));
+
+            var found = await MessagesViewStore.QueryMessages(searchTerms, new PagingInfo(), new SortInfo("time_sent", "desc"));
+
+            Assert.That(found.Results.Select(view => view.MessageId), Is.EqualTo(new[] { "matching" }));
         }
 
         [Test]

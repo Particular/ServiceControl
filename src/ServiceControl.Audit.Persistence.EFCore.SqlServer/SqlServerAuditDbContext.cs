@@ -13,6 +13,8 @@ public class SqlServerAuditDbContext(DbContextOptions<SqlServerAuditDbContext> o
 
         // The full text index needs a unique single column key, and the primary key has two columns.
         modelBuilder.Entity<AuditMessageEntity>().HasIndex(e => e.Id).IsUnique();
+
+        BodySearchText.Register(modelBuilder);
     }
 
     public override bool IsDuplicateKeyException(DbUpdateException exception)

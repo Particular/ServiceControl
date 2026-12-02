@@ -12,7 +12,7 @@ class SqlServerFullTextSearchDialect : IFullTextSearchDialect
 
         return source.Where(message =>
             EF.Functions.Contains(message.HeadersJson, searchCondition) ||
-            EF.Functions.Contains(message.BodyText!, searchCondition));
+            BodySearchText.Contains(message.BodyText, searchCondition));
     }
 
     static string ToPhrases(string searchTerms) =>
