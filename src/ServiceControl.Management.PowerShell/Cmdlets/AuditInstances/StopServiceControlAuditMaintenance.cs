@@ -26,6 +26,12 @@ namespace ServiceControl.Management.PowerShell
                 return;
             }
 
+            if (!instance.InMaintenanceMode)
+            {
+                WriteWarning($"No action taken. {instance.Name} is not in maintenance mode");
+                return;
+            }
+
             if (!instance.TryStopService())
             {
                 ThrowTerminatingError(new ErrorRecord(new Exception($"Failed to stop {instance.Name}"), "StopFailure", ErrorCategory.InvalidResult, null));
