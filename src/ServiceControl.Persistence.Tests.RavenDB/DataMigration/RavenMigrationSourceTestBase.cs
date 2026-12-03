@@ -95,11 +95,11 @@ abstract class RavenMigrationSourceTestBase : RavenPersistenceTestBase
         return failedMessage;
     }
 
-    protected static async Task<List<MigrationBatch>> CollectBatches(IMigrationSource source, MigrationCategory category, string resumeAfter = null, int batchSize = 100)
+    protected static async Task<List<MigrationBatch>> CollectBatches(IMigrationSource source, MigrationCategory category, DateTime? copiesFrom = null, string resumeAfter = null, int batchSize = 100)
     {
         var batches = new List<MigrationBatch>();
 
-        await foreach (var batch in source.Read(category, resumeAfter, batchSize, TestContext.CurrentContext.CancellationToken))
+        await foreach (var batch in source.Read(category, copiesFrom, resumeAfter, batchSize, TestContext.CurrentContext.CancellationToken))
         {
             batches.Add(batch);
         }

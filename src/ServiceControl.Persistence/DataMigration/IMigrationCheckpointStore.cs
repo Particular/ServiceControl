@@ -76,6 +76,14 @@ public sealed record MigrationCheckpoint(
     public long? StartedWindowSeconds { get; init; } = StartedWindowSeconds;
 
     /// <summary>
+    /// The oldest time an optional category copies from: StartedAt minus its window, or null when it saved no window.
+    /// Throws InvalidOperationException when there is a window but no StartedAt.
+    /// </summary>
+    public DateTime? CopiesFrom => StartedWindowSeconds is { } windowSeconds
+        ? (StartedAt ?? throw new InvalidOperationException($"Category {CategoryId} has a {windowSeconds} second window but no StartedAt, so where it copies from cannot be worked out.")) - TimeSpan.FromSeconds(windowSeconds)
+        : null;
+
+    /// <summary>
     /// The source's row count that --start-data-migration took before the copy, or null when nothing counted the category.
     /// The copy's progress lines and the Done column of --migration-status show the rows done as a share of it.
     /// </summary>

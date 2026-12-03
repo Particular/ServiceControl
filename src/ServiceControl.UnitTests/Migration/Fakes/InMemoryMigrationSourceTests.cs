@@ -20,7 +20,7 @@ class InMemoryMigrationSourceTests
         source.Seed("EndpointSettings", Row("a"), Row("b"), Row("c"), Row("d"), Row("e"));
 
         var batches = new List<MigrationBatch>();
-        await foreach (var batch in source.Read(MigrationCategoryRegistry.Find("EndpointSettings")!, resumeAfter: null, batchSize: 2))
+        await foreach (var batch in source.Read(MigrationCategoryRegistry.Find("EndpointSettings")!, copiesFrom: null, resumeAfter: null, batchSize: 2))
         {
             batches.Add(batch);
         }
@@ -40,7 +40,7 @@ class InMemoryMigrationSourceTests
         source.Seed("EndpointSettings", Row("a"), Row("b"), Row("c"));
 
         var batches = new List<MigrationBatch>();
-        await foreach (var batch in source.Read(MigrationCategoryRegistry.Find("EndpointSettings")!, resumeAfter: "a", batchSize: 10))
+        await foreach (var batch in source.Read(MigrationCategoryRegistry.Find("EndpointSettings")!, copiesFrom: null, resumeAfter: "a", batchSize: 10))
         {
             batches.Add(batch);
         }
@@ -56,7 +56,7 @@ class InMemoryMigrationSourceTests
 
         Assert.ThrowsAsync<InvalidOperationException>(async () =>
         {
-            await foreach (var _ in source.Read(MigrationCategoryRegistry.Find("EndpointSettings")!, resumeAfter: "no-such-row", batchSize: 10))
+            await foreach (var _ in source.Read(MigrationCategoryRegistry.Find("EndpointSettings")!, copiesFrom: null, resumeAfter: "no-such-row", batchSize: 10))
             {
             }
         });

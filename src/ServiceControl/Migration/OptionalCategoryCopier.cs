@@ -53,7 +53,7 @@ sealed class OptionalCategoryCopier(IServiceProvider services, Settings settings
         var target = services.GetRequiredService<IMigrationTarget>();
         await using var source = PersistenceFactory.CreateMigrationSource(settings);
         var copyable = MigrationStartup.CopyableCategoryIds(source.SupportedCategoryIds, target.SupportedCategoryIds);
-        var options = MigrationEngineOptions.FromSettings(Settings.SettingsRootNamespace, settings.EventsRetentionPeriod, settings.ErrorRetentionPeriod);
+        var options = MigrationEngineOptions.FromSettings(Settings.SettingsRootNamespace);
         var engine = new MigrationEngine(source, target, store, services.GetRequiredService<TimeProvider>(), options,
             services.GetRequiredService<ILogger<MigrationEngine>>());
         var categories = engine.SelectCategories(MigrationCategoryKind.Optional)

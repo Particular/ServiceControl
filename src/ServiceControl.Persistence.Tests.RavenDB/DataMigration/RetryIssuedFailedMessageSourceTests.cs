@@ -167,7 +167,7 @@ class RetryIssuedFailedMessageSourceTests : RavenMigrationSourceTestBase
 
         await using var source = await OpenMigrationSource();
 
-        Assert.That(await source.Count(Category), Is.EqualTo(3), "the holder, the retry-issued message and the newest unresolved message");
+        Assert.That(await source.Count(Category, null), Is.EqualTo(3), "the holder, the retry-issued message and the newest unresolved message");
     }
 
     [Test]

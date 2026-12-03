@@ -20,14 +20,16 @@ sealed class EFCoreMigrationTarget(
     IMigrationSqlDialect migrationDialect,
     IBodyStoragePersistence storagePersistence,
     EFPersisterSettings settings,
+    TimeProvider timeProvider,
     ILogger<EFCoreMigrationTarget> logger) : DataStoreBase(scopeFactory), IMigrationTarget
 {
     readonly FrozenDictionary<string, IMigrationCategoryWriter> writers = new IMigrationCategoryWriter[]
     {
         new KnownEndpointsWriter(migrationDialect),
         new EndpointSettingsWriter(migrationDialect),
-        new FailedMessagesWriter(migrationDialect, storagePersistence, settings),
-        new UnresolvedFailedMessagesWriter(migrationDialect, storagePersistence, settings),
+        new FailedMessagesWriter(migrationDialect, storagePersistence, settings, timeProvider),
+        new UnresolvedFailedMessagesWriter(migrationDialect, storagePersistence, settings, timeProvider),
+        new ArchivedAndResolvedFailedMessagesWriter(migrationDialect, storagePersistence, settings, timeProvider),
         new LicensingEndpointsWriter(migrationDialect),
         new LicensingThroughputWriter(migrationDialect),
         new LicensingReportMasksWriter(migrationDialect),
@@ -40,7 +42,8 @@ sealed class EFCoreMigrationTarget(
         new PendingIntegrationEventsWriter(migrationDialect),
         new CustomChecksWriter(migrationDialect),
         new FailedErrorImportsWriter(migrationDialect, storagePersistence, settings),
-        new GroupCommentsWriter(migrationDialect)
+        new GroupCommentsWriter(migrationDialect),
+        new EventLogWriter(migrationDialect, settings, timeProvider)
     }.ToFrozenDictionary(writer => writer.CategoryId, StringComparer.Ordinal);
 
     public Task Open(CancellationToken cancellationToken = default) =>

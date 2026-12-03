@@ -23,7 +23,7 @@ class MigrationEngineRunCategoriesTests
         var checkpointStore = new InMemoryMigrationCheckpointStore();
         var target = new InMemoryMigrationTarget(checkpointStore);
         var engine = new MigrationEngine(source, target, checkpointStore, new FakeTimeProvider(),
-            new MigrationEngineOptions(TimeSpan.Zero, 5, 100, []), NullLogger<MigrationEngine>.Instance);
+            new MigrationEngineOptions(TimeSpan.Zero, 5, 100), NullLogger<MigrationEngine>.Instance);
         // The reverse of registry order, so an engine that re-sorted by Order would run KnownEndpoints first.
         MigrationCategory[] given = [MigrationCategoryRegistry.Find("MessageRedirects")!, MigrationCategoryRegistry.Find("KnownEndpoints")!];
         foreach (var category in given)
@@ -50,7 +50,7 @@ class MigrationEngineRunCategoriesTests
         IReadOnlyList<MigrationCheckpoint>? rowsAtFirstWrite = null;
         var target = new InMemoryMigrationTarget(checkpointStore) { BeforeWrite = _ => rowsAtFirstWrite ??= checkpointStore.ReadAll().GetAwaiter().GetResult() };
         var engine = new MigrationEngine(source, target, checkpointStore, new FakeTimeProvider(),
-            new MigrationEngineOptions(TimeSpan.Zero, 5, 100, []), NullLogger<MigrationEngine>.Instance);
+            new MigrationEngineOptions(TimeSpan.Zero, 5, 100), NullLogger<MigrationEngine>.Instance);
         // Three, so recording only the next category would still leave the last one missing.
         MigrationCategory[] given = [MigrationCategoryRegistry.Find("KnownEndpoints")!, MigrationCategoryRegistry.Find("EndpointSettings")!, MigrationCategoryRegistry.Find("MessageRedirects")!];
         foreach (var category in given)
@@ -77,7 +77,7 @@ class MigrationEngineRunCategoriesTests
         var halted = await checkpointStore.Upsert(new MigrationCheckpoint("KnownEndpoints", MigrationCategoryState.Halted, "KnownEndpoints-1", 1, 0, null, null, firstStarted, firstStarted, firstStarted, "Halted: earlier run"));
         var target = new InMemoryMigrationTarget(checkpointStore);
         var engine = new MigrationEngine(source, target, checkpointStore, new FakeTimeProvider(),
-            new MigrationEngineOptions(TimeSpan.Zero, 5, 100, []), NullLogger<MigrationEngine>.Instance);
+            new MigrationEngineOptions(TimeSpan.Zero, 5, 100), NullLogger<MigrationEngine>.Instance);
         source.Seed("KnownEndpoints", Row("KnownEndpoints-1"), Row("KnownEndpoints-2"));
         // MessageRedirects does not follow KnownEndpoints, so a Failed KnownEndpoints cannot hold it back.
         source.Seed("MessageRedirects", Row("MessageRedirects-1"));
@@ -102,7 +102,7 @@ class MigrationEngineRunCategoriesTests
         await checkpointStore.Upsert(new MigrationCheckpoint("KnownEndpoints", MigrationCategoryState.Complete, "KnownEndpoints-1", 1, 0, 1, null, DateTime.UtcNow, DateTime.UtcNow, DateTime.UtcNow, null));
         var target = new InMemoryMigrationTarget(checkpointStore);
         var engine = new MigrationEngine(source, target, checkpointStore, new FakeTimeProvider(),
-            new MigrationEngineOptions(TimeSpan.Zero, 5, 100, []), NullLogger<MigrationEngine>.Instance);
+            new MigrationEngineOptions(TimeSpan.Zero, 5, 100), NullLogger<MigrationEngine>.Instance);
         source.Seed("KnownEndpoints", Row("KnownEndpoints-1"));
 
         var results = await engine.RunCategories([MigrationCategoryRegistry.Find("KnownEndpoints")!, MigrationCategoryRegistry.Find("EndpointSettings")!]);
@@ -121,7 +121,7 @@ class MigrationEngineRunCategoriesTests
         var checkpointStore = new InMemoryMigrationCheckpointStore();
         var target = new InMemoryMigrationTarget(checkpointStore);
         var engine = new MigrationEngine(new InMemoryMigrationSource(), target, checkpointStore, new FakeTimeProvider(),
-            new MigrationEngineOptions(TimeSpan.Zero, 5, 100, []), NullLogger<MigrationEngine>.Instance);
+            new MigrationEngineOptions(TimeSpan.Zero, 5, 100), NullLogger<MigrationEngine>.Instance);
 
         var results = await engine.RunCategories([]);
 
@@ -141,7 +141,7 @@ class MigrationEngineRunCategoriesTests
         var checkpointStore = new InMemoryMigrationCheckpointStore();
         var target = new InMemoryMigrationTarget(checkpointStore) { DefaultBatchSize = 1, FailOnCallNumber = 1 };
         var engine = new MigrationEngine(source, target, checkpointStore, new FakeTimeProvider(),
-            new MigrationEngineOptions(TimeSpan.Zero, 5, 100, []), NullLogger<MigrationEngine>.Instance);
+            new MigrationEngineOptions(TimeSpan.Zero, 5, 100), NullLogger<MigrationEngine>.Instance);
         var first = MigrationCategoryRegistry.Find("KnownEndpoints")!;
         var second = MigrationCategoryRegistry.Find("MessageRedirects")!;
         source.Seed(first.Id, Row("k-1"));

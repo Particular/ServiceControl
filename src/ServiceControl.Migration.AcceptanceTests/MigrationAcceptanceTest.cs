@@ -410,21 +410,16 @@ abstract class MigrationAcceptanceTest
         public Task StopAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
     }
 
-    protected Settings MigrationSettings(bool copyEventLog = false, Action<Settings> customize = null)
+    protected Settings MigrationSettings(Action<Settings> customize = null)
     {
-        SetSourceVariable("SERVICECONTROL_MIGRATION_EVENTLOGWINDOW", copyEventLog ? null : "0");
-        SetSourceVariable("SERVICECONTROL_MIGRATION_ARCHIVEDANDRESOLVEDFAILEDMESSAGESWINDOW", "0");
         customize?.Invoke(Settings);
         return Settings;
     }
 
     protected async Task RunRequiredCopy(
         Action<IServiceCollection> customize = null,
-        bool leaveOptionalIncomplete = false,
         CancellationToken cancellationToken = default)
     {
-        MigrationSettings(copyEventLog: leaveOptionalIncomplete);
-
         await MigrateThenRunHost(builder => customize?.Invoke(builder.Services));
 
         var copyable = MigrationStartup.CopyableCategoryIds(await SourceSupportedCategoryIds(), Target.SupportedCategoryIds);
@@ -438,16 +433,6 @@ abstract class MigrationAcceptanceTest
             async () => (await targetCheckpointStore.ReadAll(cancellationToken))
                 .Count(checkpoint => copied.Contains(checkpoint.CategoryId) && checkpoint.State.IsFinished()) == copied.Length,
             "the required copy finished");
-
-        if (leaveOptionalIncomplete)
-        {
-            var eventLog = await targetCheckpointStore.Read(MigrationCategoryIds.EventLog, cancellationToken);
-            await targetCheckpointStore.Upsert(eventLog with
-            {
-                State = MigrationCategoryState.Halted,
-                LastError = "Halted by the test fixture."
-            }, cancellationToken);
-        }
     }
 
     protected async Task<IReadOnlyList<EndpointSettings>> WaitForEndpointSettingsResponse(TimeSpan timeout)
@@ -553,6 +538,7 @@ abstract class MigrationAcceptanceTest
     }
 
     protected IEndpointSettingsStore EndpointSettingsStore => targetServices.GetRequiredService<IEndpointSettingsStore>();
+    protected IEventLogDataStore EventLogDataStore => targetServices.GetRequiredService<IEventLogDataStore>();
     protected IMigrationTargetReadiness TargetReadiness => targetServices.GetRequiredService<IMigrationTargetReadiness>();
     protected IMigrationCheckpointStore CheckpointStore => targetServices.GetRequiredService<IMigrationCheckpointStore>();
     protected IRetryBatchStore RetryBatchStore => targetServices.GetRequiredService<IRetryBatchStore>();
@@ -595,7 +581,7 @@ abstract class MigrationAcceptanceTest
         var category = MigrationCategoryRegistry.Find(categoryId) ?? throw new ArgumentException($"'{categoryId}' is not a migration category.", nameof(categoryId));
         var before = await targetCheckpointStore.Read(categoryId, cancellationToken);
         var target = new RecordingMigrationTarget(Target);
-        var options = new MigrationEngineOptions(TimeSpan.Zero, Persistence.DataMigration.MigrationSettings.DefaultHaltThresholdPercent, Persistence.DataMigration.MigrationSettings.DefaultHaltThresholdMinimum, []) { BodyRetryBackoff = TimeSpan.Zero };
+        var options = new MigrationEngineOptions(TimeSpan.Zero, Persistence.DataMigration.MigrationSettings.DefaultHaltThresholdPercent, Persistence.DataMigration.MigrationSettings.DefaultHaltThresholdMinimum) { BodyRetryBackoff = TimeSpan.Zero };
 
         await using var source = await OpenSource(cancellationToken);
         var engine = new MigrationEngine(source, target, targetCheckpointStore, TimeProvider.System, options, NullLogger<MigrationEngine>.Instance);

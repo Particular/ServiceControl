@@ -56,13 +56,11 @@ public sealed class MigrationEngine(
     public IReadOnlyDictionary<(string CategoryId, MigrationSkipReason Reason), long> BenignSkipsThisRun => benignSkips;
 
     /// <summary>
-    /// The categories of one kind to copy, in the order to copy them. Optional categories the operator did not
-    /// ask for are left out.
+    /// The categories of one kind, in the order to copy them.
     /// </summary>
     public IReadOnlyList<MigrationCategory> SelectCategories(MigrationCategoryKind kind) =>
         MigrationCategoryRegistry.All
             .Where(c => c.Kind == kind)
-            .Where(c => kind == MigrationCategoryKind.Required || options.SelectedOptionalCategoryIds.Contains(c.Id))
             .OrderBy(c => c.Order)
             .ToArray();
 
@@ -141,6 +139,8 @@ public sealed class MigrationEngine(
             }, cancellationToken);
         }
 
+        var copiesFrom = checkpoint.CopiesFrom;
+
         var isFirstBatch = true;
         // Per run, not the persisted totals: the skips an earlier run made stay on the row, so counting them
         // again would stop a run resumed from its cursor on its first batch.
@@ -154,7 +154,7 @@ public sealed class MigrationEngine(
         {
             var batchSize = await target.BatchSizeFor(category, cancellationToken);
 
-            await foreach (var batch in source.Read(category, checkpoint.Cursor, batchSize, cancellationToken).WithCancellation(cancellationToken))
+            await foreach (var batch in source.Read(category, copiesFrom, checkpoint.Cursor, batchSize, cancellationToken).WithCancellation(cancellationToken))
             {
                 if (!isFirstBatch && category.Kind == MigrationCategoryKind.Optional)
                 {
@@ -218,7 +218,7 @@ public sealed class MigrationEngine(
                 }
 
                 processedThisRun += bodySkips + result.Copied + result.Skipped + result.AlreadyPresent;
-                skippedThisRun += bodySkips + FaultSkips(result.SkipReasons);
+                skippedThisRun += FaultSkips(bodySkipReasons) + FaultSkips(result.SkipReasons);
 
                 if (HaltThreshold.Exceeded(skippedThisRun, processedThisRun, options.HaltThresholdPercent, options.HaltThresholdMinimum))
                 {
@@ -269,7 +269,18 @@ public sealed class MigrationEngine(
             return await Settle(checkpoint with { State = MigrationCategoryState.Halted, LastError = reason }, cancellationToken);
         }
 
-        return await Settle(checkpoint with { State = FaultSkips(checkpoint.SkipReasons) > 0 ? MigrationCategoryState.CompleteWithErrors : MigrationCategoryState.Complete }, cancellationToken);
+        var state = FaultSkips(checkpoint.SkipReasons) > 0 ? MigrationCategoryState.CompleteWithErrors : MigrationCategoryState.Complete;
+        if (state == MigrationCategoryState.Complete && checkpoint.SourceTotal is { } sourceTotal)
+        {
+            var accountedFor = checkpoint.CopiedCount + checkpoint.SkippedCount + checkpoint.AlreadyPresentCount;
+            if (accountedFor < sourceTotal)
+            {
+                logger.LogWarning("Category {CategoryId} is Done but accounted for {AccountedFor} of the {SourceTotal} rows counted before the copy. {MissingRows} rows are missing. They are usually rows the source removed during the copy, such as by retention, but a reader fault looks the same. For a large gap, compare the source and target counts for the category.",
+                    category.Id, accountedFor, sourceTotal, sourceTotal - accountedFor);
+            }
+        }
+
+        return await Settle(checkpoint with { State = state }, cancellationToken);
     }
 
     // A harmless skip loses nothing, as IsBenign says, so it neither stops a category nor leaves it Failed.

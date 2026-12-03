@@ -1,0 +1,166 @@
+namespace ServiceControl.Migration.AcceptanceTests;
+
+using System;
+using System.IO;
+using System.Linq;
+using System.Threading.Tasks;
+using Microsoft.EntityFrameworkCore;
+using NUnit.Framework;
+using ServiceControl.EventLog;
+using ServiceControl.Hosting.Commands;
+using ServiceControl.MessageFailures;
+using ServiceControl.Persistence.DataMigration;
+using ServiceControl.Persistence.Tests;
+
+[TestFixture]
+[NonParallelizable]
+class When_an_optional_category_is_started : MigrationAcceptanceTest
+{
+    const string SeededPrefix = "seeded in RavenDB ";
+
+    [Test]
+    public async Task The_host_copies_the_event_log_then_the_archive_in_the_background_while_the_api_answers()
+    {
+        var archived = new IngestedFailure();
+        var eventLogItemCount = await Target.BatchSizeFor(MigrationCategoryRegistry.Find(MigrationCategoryIds.EventLog)!) + 1;
+        await SeedEventLogItems(eventLogItemCount);
+        await SeedSource(EventLogItem(-1, DateTime.UtcNow.AddDays(-30)));
+        await SeedArchived(archived);
+
+        // Two batches and one pause, so the event log is still copying after its first batch.
+        SetSourceVariable("SERVICECONTROL_MIGRATION_THROTTLEPAUSEMILLISECONDS", "3000");
+        await ExpectExitCode(MigrateCommand.Run(MigrationSettings()));
+        await StartCategory(MigrationCategoryIds.EventLog);
+        await StartCategory(MigrationCategoryIds.ArchivedAndResolvedFailedMessages);
+
+        await RunHostUntilTheApiAnswers();
+
+        await WaitUntil(
+            async () => (await ReadCheckpoint(MigrationCategoryIds.EventLog)).CopiedCount > 0,
+            "the background copy committed the first event log batch");
+
+        var eventLogWhileCopying = await ReadCheckpoint(MigrationCategoryIds.EventLog);
+        var archiveWhileCopying = await ReadCheckpoint(MigrationCategoryIds.ArchivedAndResolvedFailedMessages);
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(eventLogWhileCopying.State, Is.Not.EqualTo(MigrationCategoryState.Complete), "the copy is paused after its first batch");
+            Assert.That(archiveWhileCopying.State, Is.EqualTo(MigrationCategoryState.NotStarted), "the archive is copied after the event log, so it has not begun while the event log is still copying");
+        }
+
+        await WaitUntil(
+            async () => (await ReadCheckpoint(MigrationCategoryIds.ArchivedAndResolvedFailedMessages)).State == MigrationCategoryState.Complete,
+            "the background copy finished the archive",
+            TimeSpan.FromMinutes(2));
+
+        var eventLog = await ReadCheckpoint(MigrationCategoryIds.EventLog);
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(eventLog.State, Is.EqualTo(MigrationCategoryState.Complete));
+            Assert.That(eventLog.StartedAt, Is.Not.Null, "the first run stamps the start that the window counts back from");
+            Assert.That(eventLog.CopiedCount, Is.EqualTo(eventLogItemCount), "an item raised 30 days ago is outside the 14 day window");
+            Assert.That(await QueryTarget(db => db.EventLogItems.CountAsync(item => item.Description.StartsWith(SeededPrefix))), Is.EqualTo(eventLogItemCount));
+            Assert.That((await GetFailedMessage(archived.UniqueMessageId)).Status, Is.EqualTo(FailedMessageStatus.Archived));
+        }
+    }
+
+    [Test]
+    public async Task Without_a_row_neither_category_is_copied()
+    {
+        var archived = new IngestedFailure();
+        await SeedEventLogItems(3);
+        await SeedArchived(archived);
+
+        await ExpectExitCode(MigrateCommand.Run(MigrationSettings()));
+        await RunHostUntilTheApiAnswers();
+
+        await WaitUntil(
+            async () => (await ReadCheckpoint(MigrationCategoryIds.UnresolvedFailedMessages))?.State.IsFinished() == true
+                && (await ReadCheckpoint(MigrationCategoryIds.GroupComments))?.State.IsFinished() == true,
+            "the background copy finished the categories that have rows");
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(await QueryTarget(db => db.EventLogItems.CountAsync(item => item.Description.StartsWith(SeededPrefix))), Is.Zero);
+            Assert.That(await FindFailedMessage(archived.UniqueMessageId), Is.Null);
+            Assert.That(await ReadCheckpoint(MigrationCategoryIds.EventLog), Is.Null);
+            Assert.That(await ReadCheckpoint(MigrationCategoryIds.ArchivedAndResolvedFailedMessages), Is.Null);
+        }
+
+        var status = await StatusReport();
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(StatusLine(status, MigrationCategoryIds.EventLog), Does.Contain("Not started"));
+            Assert.That(StatusLine(status, MigrationCategoryIds.ArchivedAndResolvedFailedMessages), Does.Contain("Not started"));
+        }
+    }
+
+    [Test]
+    public async Task The_status_report_shows_the_counted_total_and_leaves_it_blank_when_nothing_counted_the_category()
+    {
+        await SeedCheckpoint(new MigrationCheckpoint(MigrationCategoryIds.EventLog, MigrationCategoryState.Complete, null, 3, 0, 7, null, DateTime.UtcNow, null, DateTime.UtcNow, null));
+        await SeedCheckpoint(new MigrationCheckpoint(MigrationCategoryIds.ArchivedAndResolvedFailedMessages, MigrationCategoryState.Complete, null, 3, 0, null, null, DateTime.UtcNow, null, DateTime.UtcNow, null));
+
+        var status = await StatusReport();
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(TotalColumn(status, MigrationCategoryIds.EventLog), Is.EqualTo("7"));
+            Assert.That(TotalColumn(status, MigrationCategoryIds.ArchivedAndResolvedFailedMessages), Is.Empty);
+        }
+    }
+
+    static string TotalColumn(string report, string categoryId)
+    {
+        var end = report.Split(Environment.NewLine).Single(line => line.StartsWith("Category ")).IndexOf("Total", StringComparison.Ordinal) + "Total".Length;
+        return StatusLine(report, categoryId)[(end - 10)..end].Trim();
+    }
+
+    async Task<string> StatusReport()
+    {
+        var original = Console.Out;
+        using var captured = new StringWriter();
+        Console.SetOut(captured);
+
+        try
+        {
+            await MigrationStatusCommand.Report(Settings);
+        }
+        finally
+        {
+            Console.SetOut(original);
+        }
+
+        return captured.ToString();
+    }
+
+    static string StatusLine(string report, string categoryId) =>
+        report.Split(Environment.NewLine).Single(line => line.StartsWith(categoryId + " "));
+
+    // The row is written with no StartedAt, so the engine's first run stamps it.
+    Task StartCategory(string categoryId) =>
+        SeedCheckpoint(new MigrationCheckpoint(categoryId, MigrationCategoryState.NotStarted, null, 0, 0, null, null, null, null, null, null)
+        {
+            StartedWindowSeconds = (long)TimeSpan.FromDays(14).TotalSeconds
+        });
+
+    Task SeedEventLogItems(int count) =>
+        SeedSource([.. Enumerable.Range(0, count).Select(index => EventLogItem(index, DateTime.UtcNow.AddHours(-1)))]);
+
+    static (string Id, object Document) EventLogItem(int index, DateTime raisedAt) =>
+        ($"EventLogItem/MessageFailures/MessageFailed/{Guid.NewGuid()}",
+            new EventLogItem { Description = $"{SeededPrefix}{index}", Severity = Severity.Info, RaisedAt = raisedAt, Category = "MessageFailures", EventType = "MessageFailed" });
+
+    // The expiry stamp goes on after the body, because SeedSourceWithBody stores no metadata, and without one the message is already past retention.
+    async Task SeedArchived(IngestedFailure failure)
+    {
+        await SeedSourceWithBody(failure.ToFailedMessage(FailedMessageStatus.Archived), failure.Body, failure.ContentType);
+
+        using var session = SourceStore.OpenAsyncSession(Source.PrimaryDatabase);
+        var document = await session.LoadAsync<FailedMessage>($"FailedMessages/{failure.UniqueMessageIdString}");
+        session.Advanced.GetMetadataFor(document)[Raven.Client.Constants.Documents.Metadata.Expires] = DateTime.UtcNow.Date.AddDays(30);
+        await session.SaveChangesAsync();
+    }
+}

@@ -15,5 +15,5 @@ sealed class UnresolvedFailedMessagesReader(RavenReadOnlySourceLifecycle lifecyc
     public override string CategoryId => MigrationCategoryIds.UnresolvedFailedMessages;
 
     public override IAsyncEnumerable<MigrationBatch> Read(string? resumeAfter, int batchSize, CancellationToken cancellationToken = default) =>
-        ReadStatuses(resumeAfter, batchSize, cancellationToken);
+        ReadStatuses(resumeAfter, batchSize, null, cancellationToken);
 }

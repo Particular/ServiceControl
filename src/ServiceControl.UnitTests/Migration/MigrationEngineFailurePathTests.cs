@@ -19,7 +19,7 @@ class MigrationEngineFailurePathTests
     static MigrationRow Row(string id) => new(id, new object(), new Dictionary<string, object?>());
 
     static MigrationEngine BuildEngine(InMemoryMigrationSource source, InMemoryMigrationCheckpointStore checkpointStore, InMemoryMigrationTarget target) =>
-        new(source, target, checkpointStore, new FakeTimeProvider(), new MigrationEngineOptions(TimeSpan.Zero, 5, 100, []), NullLogger<MigrationEngine>.Instance);
+        new(source, target, checkpointStore, new FakeTimeProvider(), new MigrationEngineOptions(TimeSpan.Zero, 5, 100), NullLogger<MigrationEngine>.Instance);
 
     [Test]
     public async Task A_failing_write_halts_the_category_and_records_the_error_instead_of_throwing()
@@ -130,7 +130,7 @@ class MigrationEngineFailurePathTests
         source.SetBody("msg-2", new MigrationBody(new byte[] { 2 }, "text/plain"));
         var checkpointStore = new InMemoryMigrationCheckpointStore();
         var target = new InMemoryMigrationTarget(checkpointStore) { DefaultBatchSize = 2, FailOnCallNumber = 1 };
-        var options = new MigrationEngineOptions(TimeSpan.Zero, 5, 100, []) { BodyRetryBackoff = TimeSpan.Zero };
+        var options = new MigrationEngineOptions(TimeSpan.Zero, 5, 100) { BodyRetryBackoff = TimeSpan.Zero };
         var firstRun = new MigrationEngine(source, target, checkpointStore, new FakeTimeProvider(), options, NullLogger<MigrationEngine>.Instance);
         var halted = await firstRun.RunCategoryAsync(category);
 
@@ -205,7 +205,7 @@ class MigrationEngineFailurePathTests
         var checkpointStore = new HaltSaveFailsCheckpointStore();
         var target = new InMemoryMigrationTarget(checkpointStore) { FailOnCallNumber = 1 };
         var logger = new CapturingLogger();
-        var engine = new MigrationEngine(source, target, checkpointStore, new FakeTimeProvider(), new MigrationEngineOptions(TimeSpan.Zero, 5, 100, []), logger);
+        var engine = new MigrationEngine(source, target, checkpointStore, new FakeTimeProvider(), new MigrationEngineOptions(TimeSpan.Zero, 5, 100), logger);
 
         Assert.ThrowsAsync<TimeoutException>(() => engine.RunCategoryAsync(category));
 
@@ -223,7 +223,7 @@ class MigrationEngineFailurePathTests
         target.RejectKey("a", MigrationSkipReason.BodyUnreadable);
         var logger = new CapturingLogger();
         // A floor of zero lets the one rejected row halt the category.
-        var options = new MigrationEngineOptions(TimeSpan.Zero, HaltThresholdPercent: 5, HaltThresholdMinimum: 0, []);
+        var options = new MigrationEngineOptions(TimeSpan.Zero, HaltThresholdPercent: 5, HaltThresholdMinimum: 0);
         var engine = new MigrationEngine(source, target, checkpointStore, new FakeTimeProvider(), options, logger);
 
         Assert.ThrowsAsync<TimeoutException>(() => engine.RunCategoryAsync(category));
@@ -241,7 +241,7 @@ class MigrationEngineFailurePathTests
         var target = new InMemoryMigrationTarget(checkpointStore);
         target.RejectKey("a", MigrationSkipReason.BodyUnreadable);
         // A floor of zero lets the one rejected row halt the category.
-        var options = new MigrationEngineOptions(TimeSpan.Zero, HaltThresholdPercent: 5, HaltThresholdMinimum: 0, []);
+        var options = new MigrationEngineOptions(TimeSpan.Zero, HaltThresholdPercent: 5, HaltThresholdMinimum: 0);
         var engine = new MigrationEngine(source, target, checkpointStore, new FakeTimeProvider(), options, NullLogger<MigrationEngine>.Instance);
 
         Assert.ThrowsAsync<TimeoutException>(() => engine.RunCategoryAsync(category));
@@ -314,7 +314,7 @@ class MigrationEngineFailurePathTests
         // Save 1 moves the row to in progress; save 2 is the first batch, by which point the other host has moved it on.
         var checkpointStore = new ConflictOnNthSaveCheckpointStore { ConflictOnSave = 2 };
         var target = new InMemoryMigrationTarget(checkpointStore) { DefaultBatchSize = 2 };
-        var engine = new MigrationEngine(source, target, checkpointStore, new FakeTimeProvider(), new MigrationEngineOptions(TimeSpan.Zero, 5, 100, []), NullLogger<MigrationEngine>.Instance);
+        var engine = new MigrationEngine(source, target, checkpointStore, new FakeTimeProvider(), new MigrationEngineOptions(TimeSpan.Zero, 5, 100), NullLogger<MigrationEngine>.Instance);
 
         Assert.ThrowsAsync<MigrationCheckpointConflictException>(() => engine.RunCategoryAsync(category));
 

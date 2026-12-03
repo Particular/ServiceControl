@@ -27,7 +27,7 @@ class PendingIntegrationEventsSourceTests : RavenMigrationSourceTestBase
         {
             Assert.That(contexts, Has.All.InstanceOf<TestDispatchContext>(), "an untyped context would serialize as the JSON library's own type and never dispatch");
             Assert.That(contexts.Cast<TestDispatchContext>().Select(context => context.Value), Is.EquivalentTo(new[] { "one", "two" }));
-            Assert.That(await source.Count(category), Is.EqualTo(2));
+            Assert.That(await source.Count(category, null), Is.EqualTo(2));
         }
     }
 

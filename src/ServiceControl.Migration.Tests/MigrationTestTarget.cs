@@ -22,14 +22,12 @@ static class MigrationTestTarget
 
     /// <summary>
     /// The connection string for the target the persister type names.
-    /// PostgreSQL starts a test container when no connection string is set.
+    /// Both databases start a test container when no connection string is set.
     /// </summary>
     public static Task<string> ConnectionString(string persisterType) =>
         persisterType == PostgreSql
             ? PostgreSqlSharedContainer.GetConnectionStringAsync()
-            // CI's SQL Server action publishes this variable, and the fallback is a local developer default.
-            : Task.FromResult(Environment.GetEnvironmentVariable("ServiceControl_Persistence_SqlServer_ConnectionString")
-                ?? "Server=localhost;Database=ServiceControl;Trusted_Connection=True;TrustServerCertificate=True");
+            : SqlServerSharedContainer.GetConnectionStringAsync();
 
     /// <summary>
     /// The variable that names the target schema. Set it to a NewSchema value before the Settings are built.
