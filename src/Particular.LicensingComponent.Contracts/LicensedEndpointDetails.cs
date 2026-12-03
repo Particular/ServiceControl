@@ -61,6 +61,5 @@
         public required string Name { get; set; }
         public required int Classification { get; set; }
         public QueueIdentity[] AmendedQueues { get; set; } = [];
-        public QueueIdentity[] ExcludeThroughput { get; set; } = [];
     }
 }

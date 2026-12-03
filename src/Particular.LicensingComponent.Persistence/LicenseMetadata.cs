@@ -51,7 +51,6 @@
                                         .. amendments.Endpoints.SelectMany(queue => queue.AmendedQueues)]),
                                         .. amendment?.AmendedQueues ?? []
                                     ],
-                                ExcludeThroughput = amendment?.ExcludeThroughput ?? endpoint.ExcludeThroughput
                             };
                         }),
                     .. amendments.Endpoints.Where(endpoint => !baseDetails.Endpoints.Any(baseEndpoint => baseEndpoint.ClientId == endpoint.ClientId))
@@ -61,7 +60,6 @@
                             Name = endpoint.Name,
                             Classification = endpoint.Classification,
                             Queues = endpoint.AmendedQueues,
-                            ExcludeThroughput = endpoint.ExcludeThroughput
                         })];
                 baseDetails.IsAmended = true;
 
