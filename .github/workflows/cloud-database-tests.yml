@@ -3,6 +3,12 @@ on:
   schedule:
     - cron: '17 3 * * *'
   workflow_call:
+    inputs:
+      image-tag:
+        description: Tag of the ServiceControl container images to smoke test against the database. Without it, the persistence and acceptance suites run instead.
+        required: false
+        type: string
+        default: ''
   workflow_dispatch:
     inputs:
       target:
@@ -54,10 +60,10 @@ jobs:
         id: select
         run: |
           $all = @(
-            @{ target = 'azure-sqlserver';    provider = 'SqlServer'  }
-            @{ target = 'azure-postgresql';   provider = 'PostgreSql' }
-            @{ target = 'aurora-postgresql';  provider = 'PostgreSql' }
-            @{ target = 'rds-sqlserver';      provider = 'SqlServer'  }
+            @{ target = 'azure-sqlserver';    provider = 'SqlServer'; storage = 'SQLServer' }
+            @{ target = 'azure-postgresql';   provider = 'PostgreSql'; storage = 'PostgreSQL' }
+            @{ target = 'aurora-postgresql';  provider = 'PostgreSql'; storage = 'PostgreSQL' }
+            @{ target = 'rds-sqlserver';      provider = 'SqlServer'; storage = 'SQLServer' }
           )
 
           # A tag push or the nightly schedule has no input, and runs everything.
@@ -122,6 +128,7 @@ jobs:
           ./tools/dotnet-install.sh --skip-non-versioned-files --install-dir /usr/share/dotnet --runtime aspnetcore --version ${{ env.RuntimeVersion }}
       - name: Build
         id: build
+        if: inputs.image-tag == ''
         background: true
         run: |
           dotnet build $Env:PERSISTENCE_PROJECT --configuration Release
@@ -154,8 +161,57 @@ jobs:
           # previous attempt's server may still be there or still be deleting.
           name: sc-ct-${{ github.run_id }}-${{ github.run_attempt }}
       - name: Wait for build
+        if: inputs.image-tag == ''
         wait: build
+      - name: Log in to GitHub container registry
+        if: inputs.image-tag != ''
+        uses: docker/login-action@v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      # See tools/testing-tool/TestingTool.ContainerSmokeTests/README.md. The database is also the
+      # transport, and the containers reach it over the same public endpoint the runner does.
+      - name: Run container smoke tests
+        if: inputs.image-tag != ''
+        env:
+          PARTICULARSOFTWARE_LICENSE: ${{ secrets.LICENSETEXT }}
+          SC_CONTAINER_TESTS_TAG: ${{ inputs.image-tag }}
+          PROVIDER: ${{ matrix.provider }}
+          STORAGE: ${{ matrix.storage }}
+        run: |
+          $connectionString = (Get-Item "Env:ServiceControl_Persistence_$($Env:PROVIDER)_ConnectionString").Value
+
+          # The primary and audit instances each need their own body location.
+          $bodies = Join-Path $Env:RUNNER_TEMP 'bodies'
+          New-Item -ItemType Directory -Force "$bodies/primary", "$bodies/audit" | Out-Null
+          chmod -R 777 $bodies
+
+          $settings = @{
+            TRANSPORTTYPE = $Env:STORAGE
+            CONNECTIONSTRING = $connectionString
+            STORAGETYPE = $Env:STORAGE
+            DATABASE_CONNECTIONSTRING = $connectionString
+            MESSAGEBODY_STORAGETYPE = 'FileSystem'
+            PARTICULARSOFTWARE_LICENSE = $Env:PARTICULARSOFTWARE_LICENSE
+          }
+          $config = Join-Path $Env:RUNNER_TEMP 'containers.json'
+          $settings | ConvertTo-Json | Set-Content $config
+
+          $Env:SC_CONTAINER_TESTS_CONFIG = $config
+          $Env:SC_CONTAINER_TESTS_MOUNTS = "${bodies}:/bodies"
+          $Env:SC_CONTAINER_TESTS_PRIMARY_MESSAGEBODY_FILESYSTEM_STORAGEPATH = '/bodies/primary'
+          $Env:SC_CONTAINER_TESTS_AUDIT_MESSAGEBODY_FILESYSTEM_STORAGEPATH = '/bodies/audit'
+
+          # PostgreSQL transport tables are addressed by quoted name, so a dotted queue name is one table.
+          if ($Env:PROVIDER -eq 'PostgreSql') {
+            $Env:TestingTool__ServiceControlInputQueue = '"Particular.ServiceControl"'
+            $Env:TestingTool__MonitoringQueueName = '"Particular.Monitoring"'
+          }
+
+          dotnet test tools/testing-tool/TestingTool.ContainerSmokeTests --configuration Release
       - name: Run tests
+        if: inputs.image-tag == ''
         uses: Particular/run-tests-action@v1.9.0
         with:
           projects: ${{ env.PERSISTENCE_PROJECT }};${{ env.ACCEPTANCE_PROJECT }};${{ env.AUDIT_PERSISTENCE_PROJECT }};${{ env.AUDIT_ACCEPTANCE_PROJECT }}

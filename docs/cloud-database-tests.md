@@ -9,6 +9,10 @@ The `Cloud database tests` workflow (`.github/workflows/cloud-database-tests.yml
 | `ServiceControl_Persistence_SqlServer_TokenConnectionString` | `azure-sqlserver` | A Microsoft Entra ID token |
 | `ServiceControl_Persistence_PostgreSql_TokenConnectionString` | `azure-postgresql`, `aurora-postgresql` | A Microsoft Entra ID token on Azure, an IAM token on Aurora |
 
+## Container smoke tests
+
+When the release workflow calls the workflow, it passes `image-tag`, the release tag. Each target then runs the [container smoke tests](../tools/testing-tool/TestingTool.ContainerSmokeTests/README.md) instead of the persistence and acceptance suites. The tests start the released primary, audit and monitoring images against the provisioned database, which also serves as the transport. Message bodies go to the file system. Nightly and manual runs have no image tag and run the persistence and acceptance suites, so the token authentication fixtures below run only there.
+
 ## Schema cleanup
 
 The cloud workflow sets `ServiceControl_TESTS_SKIP_SCHEMA_CLEANUP=true` on its test step. SQL Server and PostgreSQL test helpers leave each test's schema in place, avoiding schema-drop timeouts. Tests still use unique schemas and retain host shutdown, connection disposal, and temporary-file cleanup. The provisioning action deletes the server in its post step, including on test failure or cancellation.
