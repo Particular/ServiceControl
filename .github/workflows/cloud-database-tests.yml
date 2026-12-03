@@ -298,7 +298,7 @@ jobs:
             $builder = [System.Data.Common.DbConnectionStringBuilder]::new()
             $builder.set_ConnectionString($Env:ServiceControl_Persistence_SqlServer_ConnectionString)
             if ($builder['Server'] -notin 'localhost', '127.0.0.1') { throw 'The SQL Server connection string does not address the local host.' }
-            $builder['Server'] = $gateway
+            $builder['Server'] = [string]$gateway
             Write-Output "::add-mask::$($builder.get_ConnectionString())"
             $Env:ServiceControl_Persistence_SqlServer_ConnectionString = $builder.get_ConnectionString()
           }
@@ -306,7 +306,7 @@ jobs:
             $builder = [System.Data.Common.DbConnectionStringBuilder]::new()
             $builder.set_ConnectionString($Env:ServiceControl_Persistence_PostgreSql_ConnectionString)
             if ($builder['Host'] -notin 'localhost', '127.0.0.1') { throw 'The PostgreSQL connection string does not address the local host.' }
-            $builder['Host'] = $gateway
+            $builder['Host'] = [string]$gateway
             Write-Output "::add-mask::$($builder.get_ConnectionString())"
             $Env:ServiceControl_Persistence_PostgreSql_ConnectionString = $builder.get_ConnectionString()
           }
