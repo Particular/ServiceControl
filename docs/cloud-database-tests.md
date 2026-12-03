@@ -27,7 +27,7 @@ Each smoke scenario has separate `transport`, `storage`, and `bodystorage` value
 | PostgreSQL container | PostgreSQL container | File system |
 | RabbitMQ | RavenDB container | RavenDB attachments |
 
-Conditional installer steps provision each dependency. The SQL Server, PostgreSQL, RabbitMQ, Azure Service Bus, and Azure storage-account installers are also used by CI. The single `Run container smoke tests` step then builds the settings file and per-instance body settings from the scenario's transport, storage, and body storage, and ends with `dotnet test`. Local services expose a Docker bridge address that both the runner and the ServiceControl containers can reach. The RavenDB container uses `ghcr.io/particular/servicecontrol-ravendb` with the same tag as the application images.
+Conditional installer steps provision each dependency. The SQL Server, PostgreSQL, RabbitMQ, Azure Service Bus, and Azure storage-account installers are also used by CI. The single `Run container smoke tests` step then builds the settings file and per-instance body settings from the scenario's transport, storage, and body storage, and ends with `dotnet test --logger GitHubActions`, which reports results as annotations and in the job summary. Local services expose a Docker bridge address that both the runner and the ServiceControl containers can reach. The RavenDB container uses `ghcr.io/particular/servicecontrol-ravendb` with the same tag as the application images.
 
 File system bodies use separate primary and audit directories. Azure Blob bodies use separate containers in the account created by the Azure storage installer. RavenDB stores bodies internally and receives no external body-storage settings.
 

@@ -296,19 +296,19 @@ jobs:
           # The installers export a localhost address, which is not the runner's from inside a container.
           if ($Env:LOCAL_SQL -eq 'true') {
             $builder = [System.Data.Common.DbConnectionStringBuilder]::new()
-            $builder.ConnectionString = $Env:ServiceControl_Persistence_SqlServer_ConnectionString
+            $builder.set_ConnectionString($Env:ServiceControl_Persistence_SqlServer_ConnectionString)
             if ($builder['Server'] -notin 'localhost', '127.0.0.1') { throw 'The SQL Server connection string does not address the local host.' }
             $builder['Server'] = $gateway
-            Write-Output "::add-mask::$($builder.ConnectionString)"
-            $Env:ServiceControl_Persistence_SqlServer_ConnectionString = $builder.ConnectionString
+            Write-Output "::add-mask::$($builder.get_ConnectionString())"
+            $Env:ServiceControl_Persistence_SqlServer_ConnectionString = $builder.get_ConnectionString()
           }
           if ($Env:LOCAL_POSTGRES -eq 'true') {
             $builder = [System.Data.Common.DbConnectionStringBuilder]::new()
-            $builder.ConnectionString = $Env:ServiceControl_Persistence_PostgreSql_ConnectionString
+            $builder.set_ConnectionString($Env:ServiceControl_Persistence_PostgreSql_ConnectionString)
             if ($builder['Host'] -notin 'localhost', '127.0.0.1') { throw 'The PostgreSQL connection string does not address the local host.' }
             $builder['Host'] = $gateway
-            Write-Output "::add-mask::$($builder.ConnectionString)"
-            $Env:ServiceControl_Persistence_PostgreSql_ConnectionString = $builder.ConnectionString
+            Write-Output "::add-mask::$($builder.get_ConnectionString())"
+            $Env:ServiceControl_Persistence_PostgreSql_ConnectionString = $builder.get_ConnectionString()
           }
 
           $config = @{
@@ -376,7 +376,7 @@ jobs:
           $Env:SC_CONTAINER_TESTS_CONFIG = $configPath
           $Env:SC_CONTAINER_TESTS_TAG = $Env:IMAGE_TAG
 
-          dotnet test tools/testing-tool/TestingTool.ContainerSmokeTests --configuration Release
+          dotnet test tools/testing-tool/TestingTool.ContainerSmokeTests --configuration Release --logger GitHubActions
       - name: Remove RavenDB
         if: always() && matrix.persistence == 'RavenDB'
         run: |
