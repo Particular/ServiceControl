@@ -20,7 +20,7 @@ class When_an_operator_retries_or_abandons_a_failed_category : MigrationAcceptan
         await CopyCategory(MigrationCategoryIds.RetryOperations);
         await SeedCheckpoint(await ReadCheckpoint(MigrationCategoryIds.RetryOperations) with { State = MigrationCategoryState.Halted, LastError = "test" });
 
-        await ExpectExitCode(MigrateCommand.Run(Settings, GuidedMigrationArguments.Unattended with { Retry = new HashSet<string>(StringComparer.Ordinal) { "RetryOperations" } }, MigrationConsole.System()));
+        await ExpectExitCode(MigrateCommand.Run(Settings, GuidedMigrationArguments.Unattended with { Retry = new HashSet<string>(StringComparer.Ordinal) { "RetryOperations" } }, MigrationConsole.System(), AllowingAnUnreleasedMigration()));
 
         using (Assert.EnterMultipleScope())
         {
@@ -40,7 +40,7 @@ class When_an_operator_retries_or_abandons_a_failed_category : MigrationAcceptan
             Throws.Exception.With.Message.Contain("--abandon=MessageRedirects"), "the host stays closed behind a Failed required category, and its refusal names the way out");
 
         var before = DateTime.UtcNow;
-        await ExpectExitCode(MigrateCommand.Run(Settings, GuidedMigrationArguments.Unattended with { Abandon = new HashSet<string>(StringComparer.Ordinal) { "MessageRedirects" } }, MigrationConsole.System()));
+        await ExpectExitCode(MigrateCommand.Run(Settings, GuidedMigrationArguments.Unattended with { Abandon = new HashSet<string>(StringComparer.Ordinal) { "MessageRedirects" } }, MigrationConsole.System(), AllowingAnUnreleasedMigration()));
         var after = DateTime.UtcNow;
 
         var abandoned = await ReadCheckpoint(MigrationCategoryIds.MessageRedirects);

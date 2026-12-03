@@ -57,7 +57,7 @@ class GroupCommentsMigrationTests : MigrationAcceptanceTest
         await SeedSourceGroupComments((groupId, "Waiting on the payments team"));
         MigrationSettings();
 
-        await MigrateCommand.Run(Settings, null);
+        await MigrateCommand.Run(Settings, AllowingAnUnreleasedMigration());
 
         // The sweep that runs once ServiceControl opens, before the background copy has reached the unresolved message.
         await RunRetentionSweep();

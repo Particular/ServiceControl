@@ -123,7 +123,7 @@ class RecentErrorsMigrationTests : MigrationAcceptanceTest
         var failure = await Seed(FailedMessageStatus.Unresolved);
         using var cancellation = new CancellationTokenSource(TimeSpan.FromMinutes(3));
 
-        await MigrateCommand.Run(Settings, null, cancellation.Token);
+        await MigrateCommand.Run(Settings, AllowingAnUnreleasedMigration(), cancellation.Token);
 
         var failedMessages = await ReadCheckpoint(RequiredCategoryId);
 

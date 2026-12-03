@@ -22,7 +22,7 @@ class When_the_source_holds_unfinished_operations : MigrationAcceptanceTest
         await SeedSource((batchId, new { Status = 2 }));
         using var cancellation = new CancellationTokenSource(TimeSpan.FromMinutes(3));
 
-        var refusal = Assert.ThrowsAsync<Exception>(async () => await MigrateCommand.Run(Settings, null, cancellation.Token));
+        var refusal = Assert.ThrowsAsync<Exception>(async () => await MigrateCommand.Run(Settings, AllowingAnUnreleasedMigration(), cancellation.Token));
 
         using (Assert.EnterMultipleScope())
         {
@@ -39,7 +39,7 @@ class When_the_source_holds_unfinished_operations : MigrationAcceptanceTest
         MigrationSettings();
         var failure = new IngestedFailure();
         await SeedSourceWithBody(failure.ToFailedMessage(), failure.Body, failure.ContentType);
-        await MigrateCommand.Run(Settings, null);
+        await MigrateCommand.Run(Settings, AllowingAnUnreleasedMigration());
         await SeedSource(($"RetryBatches/{Guid.NewGuid()}", new { Status = 2 }));
 
         await RunHostUntilTheApiAnswers();

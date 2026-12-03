@@ -319,7 +319,7 @@ class When_unresolved_failed_messages_are_migrated : MigrationAcceptanceTest
 
         using var cancellation = new CancellationTokenSource(TimeSpan.FromMinutes(3));
 
-        var refused = Assert.ThrowsAsync<Exception>(async () => await MigrateCommand.Run(Settings, null, cancellation.Token));
+        var refused = Assert.ThrowsAsync<Exception>(async () => await MigrateCommand.Run(Settings, AllowingAnUnreleasedMigration(), cancellation.Token));
 
         var checkpoint = await ReadCheckpoint(OfflineCategoryId);
 
