@@ -1,5 +1,6 @@
 namespace ServiceControl.Persistence.RavenDB
 {
+    using System;
     using System.Collections.Generic;
     using System.Linq;
     using System.Threading;
@@ -44,6 +45,9 @@ namespace ServiceControl.Persistence.RavenDB
 
             await LicenseStatusCheck.WaitForLicenseOrThrow(documentStore, cancellationToken);
             await ConfigureExpiration(settings, cancellationToken);
+
+            // Last, so the stamp only says a version ran when everything above succeeded.
+            await VersionStamp.Record(documentStore, settings.DatabaseName, TimeProvider.System, cancellationToken);
         }
 
         static bool IsThroughputIndex(AbstractIndexCreationTask index) => index.GetType().Namespace == typeof(EndpointIndex).Namespace;

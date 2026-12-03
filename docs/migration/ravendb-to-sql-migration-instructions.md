@@ -98,7 +98,7 @@ In an environment variable, you can leave out the `SERVICECONTROL_` prefix. You 
 
 > [!IMPORTANT]
 >
-> - Upgrade the instance to the latest version in the usual way, and keep it on RavenDB. The version that copies the data must be the version that last ran against RavenDB.
+> - Upgrade the instance to the latest version in the usual way, and keep it on RavenDB. The version that copies the data must be the version that last ran against RavenDB. Start it once on RavenDB, without `MigrationMode`, and let it finish starting. A startup check refuses the copy until it has.
 > - Do not start ServiceControl again until step 6. If ServiceControl starts on the new database before `--start-data-migration`, it writes rows to the database, and the migration then refuses that database. If this happens, start again from a new, empty database.
 
 Then make the source report. The report shows what ServiceControl can read from RavenDB, so you find a wrong setting early. Start the instance executable with the `--migration-source-report` argument:
@@ -267,6 +267,7 @@ The source report, the dry run and the migration show these errors when they can
 - `refused its client certificate access ...`: give that certificate Read access to the database, or use a certificate that already has this access.
 - `is secured but no client certificate is configured`: the connection string starts with `https://`. Set `ServiceControl/RavenDB/ClientCertificatePath` or `ServiceControl/RavenDB/ClientCertificateBase64`.
 - `is valid from ... to ..., which does not include now`: the client certificate expired, or it is not valid yet. Use a current certificate.
+- `has no version recorded` or `was last run by version ...`: the RavenDB source was not last run by this version of ServiceControl. Start this version on RavenDB without `MigrationMode`, let it finish starting, stop it, and run `--start-data-migration` again.
 - `ServiceControl expects RavenDB Server version ... or higher`: the external RavenDB server is older than this version of ServiceControl supports. Upgrade the RavenDB server.
 - `could not start a server for the embedded database ...`: the rest of the line gives the reason. Usually a ServiceControl instance still holds the data directory. Stop that instance and try again. The other reasons are a port that is already in use, and a missing RavenDB server.
 - `did not finish loading within 5 minutes`: another process holds the embedded data directory, or the directory is damaged. You cannot change the 5 minutes.

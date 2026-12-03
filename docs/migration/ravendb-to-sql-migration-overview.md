@@ -273,9 +273,10 @@ In this order, cheapest first:
 
    If every required category is already Done or Abandoned, the offline command can succeed without opening the source. Normal startup does not need the source; only the online copier opens it.
 
-9. The source holds no persisted retry batches, forwarding marker, archive operations or batches, or unarchive operations or batches. The check names an example document from each unfinished family. Completed retry history and outstanding retry claims do not cause this refusal.
+9. The source has been run by exactly this version of ServiceControl. See [Reading from RavenDB](#reading-from-ravendb).
+10. The source holds no persisted retry batches, forwarding marker, archive operations or batches, or unarchive operations or batches. The check names an example document from each unfinished family. Completed retry history and outstanding retry claims do not cause this refusal.
 
-Checks stop at the first refusal, which names the check. Check 9 runs only offline. If persisted operations remain, start ServiceControl on RavenDB again, let them finish, stop it, and rerun `--start-data-migration`.
+Checks stop at the first refusal, which names the check. Checks 9 and 10 run only offline. If persisted operations remain, start ServiceControl on RavenDB again, let them finish, stop it, and rerun `--start-data-migration`.
 
 ```mermaid
 flowchart LR
@@ -295,7 +296,7 @@ flowchart LR
 
 - **The source opens RavenDB read-only**: connect, check the version, stop. It never runs RavenDB's database setup, and it refuses any write request.
 - **Both source databases are opened through one `IDocumentStore`**, which is why they must be on the same server or cluster.
-- **Upgrade on RavenDB first**, so the build doing the copy is the one that last ran against the source. Nothing checks this.
+- **The source must have been run by this exact version.** Every normal start, and `--setup`, ends its RavenDB database setup by writing the `VersionStamps/LastSuccessfulSetup` document to the primary database, holding the version that completed it and the time. The stamp never moves to an older version. The source check refuses a source whose stamp is missing or differs from the version doing the copy, and names both. To satisfy it, start the version that will copy the data on RavenDB, without `MigrationMode`, and let it finish starting. A start in maintenance mode runs no setup and writes no stamp. Versions that predate the stamp leave none. The document is not a migration category and is not copied.
 - **Distance to the source sets the pace.** Each message body is one round trip, and they are not batched. Egress out of RavenDB Cloud is billed to the customer.
 
 ### Writing to SQL
