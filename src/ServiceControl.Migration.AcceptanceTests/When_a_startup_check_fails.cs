@@ -72,7 +72,7 @@ class When_a_startup_check_fails : MigrationAcceptanceTest
         using var cancellation = new CancellationTokenSource(TimeSpan.FromMinutes(3));
 
         var refusal = Assert.ThrowsAsync<Exception>(async () =>
-            await MigrateCommand.Run(Settings, null, cancellation.Token));
+            await MigrateCommand.Run(Settings, AllowingAnUnreleasedMigration(), cancellation.Token));
 
         using (Assert.EnterMultipleScope())
         {

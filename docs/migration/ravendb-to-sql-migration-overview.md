@@ -1,7 +1,7 @@
 # Migration Engine: Design Overview
 
 > [!NOTE]
-> This build does not carry the whole migration yet. This page describes it as it will be when it ships.
+> This build does not carry the whole migration yet. This page describes it as it will be when it ships. `MigrationIsReleasedCheck` refuses production copies until it does.
 
 [The instructions](ravendb-to-sql-migration-instructions.md) describe how an operator runs the migration, and the [system diagram](migration-system-design-diagram.svg) shows which class does what.
 

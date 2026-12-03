@@ -29,7 +29,7 @@ class When_an_optional_category_is_started : MigrationAcceptanceTest
 
         // Two batches and one pause, so the event log is still copying after its first batch.
         SetSourceVariable("SERVICECONTROL_MIGRATION_THROTTLEPAUSEMILLISECONDS", "3000");
-        await ExpectExitCode(MigrateCommand.Run(MigrationSettings()));
+        await ExpectExitCode(MigrateCommand.Run(MigrationSettings(), AllowingAnUnreleasedMigration()));
         await StartCategory(MigrationCategoryIds.EventLog);
         await StartCategory(MigrationCategoryIds.ArchivedAndResolvedFailedMessages);
 
@@ -72,7 +72,7 @@ class When_an_optional_category_is_started : MigrationAcceptanceTest
         await SeedEventLogItems(3);
         await SeedArchived(archived);
 
-        await ExpectExitCode(MigrateCommand.Run(MigrationSettings()));
+        await ExpectExitCode(MigrateCommand.Run(MigrationSettings(), AllowingAnUnreleasedMigration()));
         // Started only so its finish shows that the host's first pass has run.
         await StartOptionalCategory(MigrationCategoryIds.UnresolvedFailedMessages);
         await RunHostUntilTheApiAnswers();
@@ -104,7 +104,7 @@ class When_an_optional_category_is_started : MigrationAcceptanceTest
     {
         await SeedEventLogItems(3);
 
-        await ExpectExitCode(MigrateCommand.Run(MigrationSettings()));
+        await ExpectExitCode(MigrateCommand.Run(MigrationSettings(), AllowingAnUnreleasedMigration()));
         // Started only so its finish shows that the host's first pass has run before the event log row exists.
         await StartOptionalCategory(MigrationCategoryIds.UnresolvedFailedMessages);
         await RunHostUntilTheApiAnswers();

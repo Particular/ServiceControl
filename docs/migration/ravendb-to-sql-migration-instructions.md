@@ -1,5 +1,8 @@
 # Migration Engine: Instructions
 
+> [!NOTE]
+> Production copying remains blocked until the complete migration ships. `--start-data-migration` reports that copying is unavailable, and `--migration-status` refuses with the same message.
+
 This page tells you how to move the data of a ServiceControl error instance from RavenDB to SQL Server or PostgreSQL. The ServiceControl executable provides the offline command and the online copier, so you do not need a separate tool. [The migration overview](ravendb-to-sql-migration-overview.md) explains how the migration works and why.
 
 The migration does not move the audit instance or the monitoring instance. The audit instance has no migration path and the monitoring instance keeps its data in memory, so it has nothing to move.

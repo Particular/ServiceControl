@@ -23,7 +23,7 @@ class When_the_api_is_called_during_the_required_copy : MigrationAcceptanceTest
         var copyIsParked = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var releaseTheCopy = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         using var cancellation = new CancellationTokenSource(TimeSpan.FromMinutes(3));
-        var copy = MigrateCommand.Run(Settings, builder => builder.ParkFirstMigrationWrite(copyIsParked, releaseTheCopy.Task), cancellation.Token);
+        var copy = MigrateCommand.Run(Settings, AllowingAnUnreleasedMigration(builder => builder.ParkFirstMigrationWrite(copyIsParked, releaseTheCopy.Task)), cancellation.Token);
 
         try
         {

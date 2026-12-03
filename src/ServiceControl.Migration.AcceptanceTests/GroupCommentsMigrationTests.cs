@@ -57,7 +57,7 @@ class GroupCommentsMigrationTests : MigrationAcceptanceTest
         await SeedSourceGroupComments((groupId, "Waiting on the payments team"));
         MigrationSettings();
 
-        await MigrateCommand.Run(Settings, null);
+        await MigrateCommand.Run(Settings, AllowingAnUnreleasedMigration());
         await StartOptionalCategory(MigrationCategoryIds.UnresolvedFailedMessages);
         await StartOptionalCategory(MigrationCategoryIds.GroupComments);
 

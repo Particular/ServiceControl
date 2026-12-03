@@ -250,7 +250,7 @@ class When_unresolved_failed_messages_are_migrated : MigrationAcceptanceTest
         var failure = new IngestedFailure();
         await SeedFailure(failure);
 
-        await ExpectExitCode(MigrateCommand.Run(Settings));
+        await ExpectExitCode(MigrateCommand.Run(Settings, AllowingAnUnreleasedMigration()));
         await StartOptionalCategory(MigrationCategoryIds.UnresolvedFailedMessages);
         await RunHostUntilTheApiAnswers();
         await WaitUntil(async () => (await ReadCheckpoint(MigrationCategoryIds.UnresolvedFailedMessages))?.State.IsFinished() == true, "the unresolved copy finished");
@@ -284,7 +284,7 @@ class When_unresolved_failed_messages_are_migrated : MigrationAcceptanceTest
 
         await SeedFailure(new IngestedFailure());
 
-        await ExpectExitCode(MigrateCommand.Run(Settings));
+        await ExpectExitCode(MigrateCommand.Run(Settings, AllowingAnUnreleasedMigration()));
         await StartOptionalCategory(MigrationCategoryIds.UnresolvedFailedMessages);
         await RunHostUntilTheApiAnswers();
 
@@ -323,7 +323,7 @@ class When_unresolved_failed_messages_are_migrated : MigrationAcceptanceTest
 
         using var cancellation = new CancellationTokenSource(TimeSpan.FromMinutes(3));
 
-        var refused = Assert.ThrowsAsync<Exception>(async () => await MigrateCommand.Run(Settings, null, cancellation.Token));
+        var refused = Assert.ThrowsAsync<Exception>(async () => await MigrateCommand.Run(Settings, AllowingAnUnreleasedMigration(), cancellation.Token));
 
         var checkpoint = await ReadCheckpoint(OfflineCategoryId);
 

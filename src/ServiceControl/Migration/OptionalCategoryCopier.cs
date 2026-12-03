@@ -9,6 +9,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using ServiceBus.Management.Infrastructure.Settings;
+using ServiceControl.Migration.Checks;
 using ServiceControl.Persistence;
 using ServiceControl.Persistence.DataMigration;
 
@@ -71,6 +72,7 @@ sealed class OptionalCategoryCopier(IServiceProvider services, Settings settings
             return;
         }
 
+        await new MigrationIsReleasedCheck(services.GetService<AllowUnreleasedMigration>()).Run(cancellationToken);
         var target = services.GetRequiredService<IMigrationTarget>();
         await using var source = PersistenceFactory.CreateMigrationSource(settings);
         var copyable = MigrationStartup.CopyableCategoryIds(source.SupportedCategoryIds, target.SupportedCategoryIds);

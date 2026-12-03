@@ -31,6 +31,7 @@ MIGRATION
 Copies the required data from RavenDB into the configured SQL database, with ServiceControl stopped.
 It shows the configuration, runs the checks, counts the rows, copies, then
 verifies. Run it again to resume. After exit 0, start ServiceControl.
+This build still blocks copying and the status report until the complete migration is released.
 
    --non-interactive                       Answers yes to every yes or no prompt. A Failed category also needs --retry or --abandon.
    --abandon=<category>                    Abandons a Failed required category. Repeatable.
