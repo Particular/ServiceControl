@@ -39,7 +39,8 @@ public sealed class SmokeEndpoint : IAsyncDisposable
         Action<EndpointConfiguration>? configure,
         SmokeObservations observations,
         string errorQueue,
-        CancellationToken ct)
+        CancellationToken ct,
+        Action<IServiceCollection>? configureServices = null)
     {
         var config = new EndpointConfiguration(name);
         config.AssemblyScanner().Disable = true;
@@ -58,6 +59,7 @@ public sealed class SmokeEndpoint : IAsyncDisposable
         builder.Logging.SetMinimumLevel(LogLevel.Critical);
         builder.Services.AddSingleton(observations);
         builder.Services.AddSingleton(new SmokeEndpointIdentity(name));
+        configureServices?.Invoke(builder.Services);
         builder.Services.AddNServiceBusEndpoint(config);
 
         var host = builder.Build();

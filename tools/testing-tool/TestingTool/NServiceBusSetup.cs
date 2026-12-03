@@ -1,8 +1,12 @@
 using System.Data.Common;
+using Amazon;
+using Amazon.SimpleNotificationService;
+using Amazon.SQS;
 using Microsoft.Data.SqlClient;
 using Microsoft.Extensions.Options;
 using NServiceBus;
 using NServiceBus.Features;
+using Npgsql;
 using TestingTool.Auditing;
 using TestingTool.Smoke;
 
@@ -23,7 +27,9 @@ public static class NServiceBusEndpointExtensions
     /// <item>starts with <c>amqp:</c> or <c>amqps:</c> — RabbitMQ, quorum queues with conventional routing</item>
     /// <item>a connection string with an <c>Endpoint=sb://</c> entry — Azure Service Bus, default topic topology</item>
     /// <item>a SQL Server connection string naming a database (<c>Initial Catalog</c>/<c>Database</c>) — SQL Server</item>
-    /// <item>not set or empty — Learning transport, for local standalone runs</item>
+    /// <item>a PostgreSQL connection string naming a <c>Host</c> — PostgreSQL (password sign-in)</item>
+    /// <item><c>Region=...</c>, optionally with <c>QueueNamePrefix</c> and <c>TopicNamePrefix</c> — Amazon SQS, credentials from the AWS default chain</item>
+    /// <item>not set or empty — Learning transport, for local standalone runs; an error when <c>TestingTool:RequireTransport</c> is true</item>
     /// </list>
     /// Any other value throws, so a mistyped connection string can't silently send load to a
     /// Learning transport folder that ServiceControl never reads. The selected transport is
@@ -91,6 +97,12 @@ public static class NServiceBusEndpointExtensions
         string transportName;
         if (string.IsNullOrWhiteSpace(transportConnectionString))
         {
+            // Strict mode stops a container test from sending to a Learning folder that no container reads.
+            if (configuration.GetValue<bool>("TestingTool:RequireTransport"))
+            {
+                throw new InvalidOperationException("TestingTool:RequireTransport is set, but the 'transport' connection string (ConnectionStrings__transport) is empty, which would fall back to the Learning transport.");
+            }
+
             transportName = "Learning";
             config.UseTransport<LearningTransport>();
         }
@@ -112,12 +124,36 @@ public static class NServiceBusEndpointExtensions
             transportName = "SqlServer";
             config.UseTransport(new SqlServerTransport(transportConnectionString));
         }
+        else if (IsPostgreSqlConnectionString(transportConnectionString))
+        {
+            transportName = "PostgreSql";
+            config.UseTransport(new PostgreSqlTransport(transportConnectionString));
+        }
+        else if (TryParseSqsConnectionString(transportConnectionString, out var sqs))
+        {
+            transportName = "AmazonSqs";
+            // Credentials come from the AWS default chain, never from the connection string.
+            var transport = new SqsTransport(
+                new AmazonSQSClient(RegionEndpoint.GetBySystemName(sqs.Region)),
+                new AmazonSimpleNotificationServiceClient(RegionEndpoint.GetBySystemName(sqs.Region)));
+            if (!string.IsNullOrEmpty(sqs.QueueNamePrefix))
+            {
+                transport.QueueNamePrefix = sqs.QueueNamePrefix;
+            }
+
+            if (!string.IsNullOrEmpty(sqs.TopicNamePrefix))
+            {
+                transport.TopicNamePrefix = sqs.TopicNamePrefix;
+            }
+
+            config.UseTransport(transport);
+        }
         else
         {
             throw new InvalidOperationException(
                 "Unrecognised 'transport' connection string (ConnectionStrings__transport). Expected an " +
                 "amqp:// or amqps:// URI for RabbitMQ, an Endpoint=sb://... connection string for Azure Service Bus, or a SQL Server connection string with " +
-                "Initial Catalog/Database for SQL Server. Leave it unset to use the Learning transport.");
+                "Initial Catalog/Database for SQL Server, a PostgreSQL connection string with Host for PostgreSQL, or Region=...[;QueueNamePrefix=...][;TopicNamePrefix=...] for Amazon SQS. Leave it unset to use the Learning transport.");
         }
 
         return new SelectedTransport(transportName);
@@ -130,6 +166,38 @@ public static class NServiceBusEndpointExtensions
             var builder = new DbConnectionStringBuilder { ConnectionString = connectionString };
             return builder.TryGetValue("Endpoint", out var endpoint)
                    && endpoint.ToString()!.StartsWith("sb://", StringComparison.OrdinalIgnoreCase);
+        }
+        catch (ArgumentException)
+        {
+            return false;
+        }
+    }
+
+    static bool IsPostgreSqlConnectionString(string connectionString)
+    {
+        try
+        {
+            return !string.IsNullOrWhiteSpace(new NpgsqlConnectionStringBuilder(connectionString).Host);
+        }
+        catch (ArgumentException)
+        {
+            return false;
+        }
+    }
+
+    static bool TryParseSqsConnectionString(string connectionString, out (string Region, string? QueueNamePrefix, string? TopicNamePrefix) sqs)
+    {
+        sqs = default;
+        try
+        {
+            var builder = new DbConnectionStringBuilder { ConnectionString = connectionString };
+            if (!builder.TryGetValue("Region", out var region) || string.IsNullOrWhiteSpace(region.ToString()))
+            {
+                return false;
+            }
+
+            sqs = (region.ToString()!, builder.TryGetValue("QueueNamePrefix", out var q) ? q.ToString() : null, builder.TryGetValue("TopicNamePrefix", out var t) ? t.ToString() : null);
+            return true;
         }
         catch (ArgumentException)
         {

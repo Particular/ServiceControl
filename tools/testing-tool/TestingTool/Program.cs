@@ -338,3 +338,5 @@ app.MapPost("/api/smoke/stop", (SmokeRunner runner) =>
 app.MapFallbackToFile("index.html");
 
 app.Run();
+// Lets WebApplicationFactory<Program> host the tool in-process.
+public partial class Program;
