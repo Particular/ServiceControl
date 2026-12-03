@@ -21,4 +21,5 @@ jobs:
     uses: ./.github/workflows/cloud-database-tests.yml
     with:
       image-tag: ${{ github.ref_name }}
+      registry: ghcr
     secrets: inherit

@@ -117,7 +117,7 @@ Containers built by a PR and stored on GitHub Container Registry can be tested l
 
 ## Container tests with the testing tool
 
-The [container tests](../tools/testing-tool/TestingTool.ContainerSmokeTests/README.md) start the ServiceControl, audit and monitoring containers from an image tag and run the testing tool's smoke checks against them, using a transport, database and cloud resources that you provide. They run only when `SC_CONTAINER_TESTS_TAG` is set, so a normal test run never starts a container. The README covers the prerequisites, the settings and examples with PostgreSQL and with Amazon SQS and S3. The [cloud database workflow](cloud-database-tests.md#container-smoke-tests) provisions dependencies for an explicit list of transport, storage, and body-storage scenarios. It requires an image tag.
+The [container tests](../tools/testing-tool/TestingTool.ContainerSmokeTests/README.md) start the ServiceControl, audit and monitoring containers from an image tag and run the testing tool's smoke checks against them, using a transport, database and cloud resources that you provide. They run only when `SC_CONTAINER_TESTS_TAG` is set, so a normal test run never starts a container. The README covers the prerequisites, the settings and examples with PostgreSQL and with Amazon SQS and S3. The [cloud database workflow](cloud-database-tests.md#container-smoke-tests) provisions dependencies for an explicit list of transport, storage, and body-storage scenarios. It uses Docker Hub images by default, can use GHCR, and requires an image tag except on its scheduled `latest` run.
 
 ## Smoke tests with the testing tool
 

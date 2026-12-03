@@ -8,6 +8,11 @@ on:
         description: Image tag
         required: true
         type: string
+      registry:
+        description: Image registry, docker or ghcr
+        required: false
+        type: string
+        default: docker
   workflow_dispatch:
     inputs:
       image-tag:
@@ -15,6 +20,14 @@ on:
         required: false
         type: string
         default: 'latest'
+      registry:
+        description: Image registry
+        required: false
+        type: choice
+        default: docker
+        options:
+          - docker
+          - ghcr
       target:
         description: Database target
         required: true
@@ -26,7 +39,6 @@ on:
           - azure-postgresql
           - aurora-postgresql
           - rds-sqlserver
-          - local-sqlserver
           - local-postgresql
           - local-ravendb
 env:
@@ -50,12 +62,15 @@ jobs:
     outputs:
       targets: ${{ steps.select.outputs.targets }}
       image-tag: ${{ steps.select.outputs.image-tag }}
+      registry: ${{ steps.select.outputs.registry }}
     steps:
       - name: Select scenarios
         id: select
         env:
           # Read once, here. Every later step takes the tag from this step's outputs.
-          REQUESTED_TAG: ${{ inputs['image-tag'] || github.event.inputs['image-tag'] }}
+          # Only the scheduled run falls back to latest; manual and reusable calls must supply a tag.
+          REQUESTED_TAG: ${{ inputs['image-tag'] || github.event.inputs['image-tag'] || (github.event_name == 'schedule' && 'latest' || '') }}
+          REQUESTED_REGISTRY: ${{ inputs.registry || github.event.inputs.registry || 'docker' }}
           REQUESTED_TARGET: ${{ inputs.target || github.event.inputs.target }}
         run: |
           $tag = $Env:REQUESTED_TAG
@@ -67,9 +82,17 @@ jobs:
             throw "'$tag' is not a valid container image tag."
           }
 
+          # Map the registry name once. Later steps use the path.
+          $registryPaths = @{ docker = 'docker.io/particular'; ghcr = 'ghcr.io/particular' }
+          $registry = $Env:REQUESTED_REGISTRY.Trim()
+          if (-not $registryPaths.ContainsKey($registry)) {
+            throw "'$registry' is not a supported registry. Use docker or ghcr."
+          }
+          $registryPath = $registryPaths[$registry]
+
           # An omitted target runs all scenarios.
           $requested = $Env:REQUESTED_TARGET
-          Write-Output "Event $Env:GITHUB_EVENT_NAME, image tag '$tag', target '$requested'"
+          Write-Output "Event $Env:GITHUB_EVENT_NAME, image tag '$tag', registry '$registryPath', target '$requested'"
 
           # Container settings and connection-string variables use different provider names.
           $databases = @{
@@ -77,7 +100,6 @@ jobs:
             'azure-postgresql'  = @{ provider = 'PostgreSql'; persistence = 'PostgreSQL'; managed = $true }
             'aurora-postgresql' = @{ provider = 'PostgreSql'; persistence = 'PostgreSQL'; managed = $true }
             'rds-sqlserver'     = @{ provider = 'SqlServer';  persistence = 'SQLServer';  managed = $true }
-            'local-sqlserver'   = @{ provider = 'SqlServer';  persistence = 'SQLServer';  managed = $false }
             'local-postgresql'  = @{ provider = 'PostgreSql'; persistence = 'PostgreSQL'; managed = $false }
             'local-ravendb'     = @{ provider = 'RavenDB';    persistence = 'RavenDB';    managed = $false }
           }
@@ -88,9 +110,9 @@ jobs:
             @{ transport = 'RabbitMQ.QuorumConventionalRouting'; storage = 'azure-postgresql';  bodystorage = 'FileSystem' }
             @{ transport = 'AmazonSQS';                          storage = 'aurora-postgresql'; bodystorage = 'FileSystem' }
             # Disabled: needs a bucket installer with cleanup, S3 settings, and S3 in the body-storage allowlist.
-            # @{ transport = 'SQLServer';                        storage = 'local-sqlserver';   bodystorage = 'S3' }
+            # @{ transport = 'SQLServer';                        storage = 'local-postgresql';  bodystorage = 'S3' }
             @{ transport = 'RabbitMQ.QuorumConventionalRouting'; storage = 'rds-sqlserver';     bodystorage = 'FileSystem' }
-            @{ transport = 'SQLServer';                          storage = 'local-sqlserver';   bodystorage = 'FileSystem' }
+            @{ transport = 'SQLServer';                          storage = 'local-postgresql';  bodystorage = 'FileSystem' }
             @{ transport = 'PostgreSQL';                         storage = 'local-postgresql';  bodystorage = 'FileSystem' }
             @{ transport = 'RabbitMQ.QuorumConventionalRouting'; storage = 'local-ravendb';     bodystorage = 'RavenDB' }
           )
@@ -104,7 +126,7 @@ jobs:
             $scenario.managed = $database.managed
             $scenario.azure = ($database.managed -and $scenario.storage.StartsWith('azure-')) -or $scenario.transport -eq 'NetStandardAzureServiceBus' -or $scenario.bodystorage -eq 'AzureBlob'
             $scenario.aws = ($database.managed -and $scenario.storage -match '^(aurora|rds)-') -or $scenario.transport -eq 'AmazonSQS'
-            $scenario.localSql = (-not $database.managed -and $database.persistence -eq 'SQLServer') -or $scenario.transport -eq 'SQLServer'
+            $scenario.localSql = $scenario.transport -eq 'SQLServer'
             $scenario.localPostgres = (-not $database.managed -and $database.persistence -eq 'PostgreSQL') -or $scenario.transport -eq 'PostgreSQL'
           }
 
@@ -122,7 +144,7 @@ jobs:
           foreach ($body in 'FileSystem', 'AzureBlob') { if ($body -notin $smoke.bodystorage) { $problems += "no scenario for message body storage $body" } }
           if ($problems) { throw "Invalid scenario list: $($problems -join '; ')" }
 
-          Write-Output '::warning title=Smoke scenario disabled::SQLServer-local-sqlserver-S3 is commented out because no installer creates an S3 bucket. Message body storage S3 is not smoke tested.'
+          Write-Output '::warning title=Smoke scenario disabled::SQLServer-local-postgresql-S3 is commented out because no installer creates an S3 bucket. Message body storage S3 is not smoke tested.'
 
           if (@($smoke | Where-Object { $_.transport -eq 'AmazonSQS' -and (-not $requested -or $requested -eq 'all' -or $_.storage -eq $requested) })) {
             Write-Output '::warning title=SNS topics not cleaned up::The Amazon SQS scenario leaves GHA- SNS topics behind. The shared cleanup workflow removes only SQS queues.'
@@ -139,6 +161,7 @@ jobs:
           $matrix = @{ include = @($targets) }
           "targets=$(ConvertTo-Json -InputObject $matrix -Compress -Depth 4)" | Out-File -FilePath $Env:GITHUB_OUTPUT -Encoding utf8 -Append
           "image-tag=$tag" | Out-File -FilePath $Env:GITHUB_OUTPUT -Encoding utf8 -Append
+          "registry=$registryPath" | Out-File -FilePath $Env:GITHUB_OUTPUT -Encoding utf8 -Append
 
   test:
     name: ${{ matrix.name }}
@@ -151,6 +174,7 @@ jobs:
       matrix: ${{ fromJSON(needs.plan.outputs.targets) }}
     env:
       IMAGE_TAG: ${{ needs.plan.outputs.image-tag }}
+      IMAGE_REGISTRY: ${{ needs.plan.outputs.registry }}
     steps:
       - name: Check for secrets
         env:
@@ -202,7 +226,14 @@ jobs:
           # includes the attempt because run_id does not change when a run is retried, and the
           # previous attempt's server may still be there or still be deleting.
           name: sc-ct-${{ github.run_id }}-${{ github.run_attempt }}
+      - name: Log in to Docker Hub
+        if: startsWith(needs.plan.outputs.registry, 'docker.io/')
+        uses: docker/login-action@v4.8.0
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
       - name: Log in to GitHub container registry
+        if: startsWith(needs.plan.outputs.registry, 'ghcr.io/')
         uses: docker/login-action@v4.8.0
         with:
           registry: ghcr.io
@@ -219,7 +250,6 @@ jobs:
         with:
           connection-string-env-var: ServiceControl_Persistence_SqlServer_ConnectionString
           catalog: ServiceControl
-          enable-full-text-search: true
       - name: Setup PostgreSQL
         if: matrix.localPostgres
         uses: Particular/setup-postgres-action@v3.0.0
@@ -259,7 +289,7 @@ jobs:
           if ($LASTEXITCODE -ne 0 -or -not $gateway) { throw 'Could not find the gateway of the Docker bridge network.' }
 
           # The public URL is what RavenDB reports in its topology, so clients must be able to reach it.
-          docker run --detach --name sc-smoke-ravendb --publish 8080:8080 --env RAVEN_ServerUrl=http://0.0.0.0:8080 --env "RAVEN_PublicServerUrl=http://${gateway}:8080" "ghcr.io/particular/servicecontrol-ravendb:$Env:IMAGE_TAG"
+          docker run --detach --name sc-smoke-ravendb --publish 8080:8080 --env RAVEN_ServerUrl=http://0.0.0.0:8080 --env "RAVEN_PublicServerUrl=http://${gateway}:8080" "$Env:IMAGE_REGISTRY/servicecontrol-ravendb:$Env:IMAGE_TAG"
           if ($LASTEXITCODE -ne 0) { throw 'Could not start the RavenDB container.' }
 
           $ready = $false
@@ -375,6 +405,7 @@ jobs:
           $config | ConvertTo-Json | Set-Content $configPath
           $Env:SC_CONTAINER_TESTS_CONFIG = $configPath
           $Env:SC_CONTAINER_TESTS_TAG = $Env:IMAGE_TAG
+          $Env:SC_CONTAINER_TESTS_REGISTRY = $Env:IMAGE_REGISTRY
 
           dotnet test tools/testing-tool/TestingTool.ContainerSmokeTests --configuration Release --logger GitHubActions
       - name: Remove RavenDB
