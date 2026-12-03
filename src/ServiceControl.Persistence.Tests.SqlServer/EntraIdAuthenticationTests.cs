@@ -23,7 +23,7 @@ class EntraIdAuthenticationTests
 
         if (string.IsNullOrEmpty(connectionString))
         {
-            Assert.Ignore($"{ConnectionStringVariable} is not set. The cloud database tests set it for the azure-sqlserver target, see docs/cloud-database-tests.md.");
+            Assert.Ignore($"{ConnectionStringVariable} is not set. See docs/testing-persistence.md#token-authentication-fixtures.");
         }
     }
 

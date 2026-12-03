@@ -18,7 +18,7 @@ namespace ServiceControl.Audit.Persistence.Tests
 
             if (string.IsNullOrEmpty(connectionString))
             {
-                Assert.Ignore($"{TokenConnectionStrings.CloudVariable} is not set. The cloud database tests set it for the azure-postgresql and aurora-postgresql targets, see docs/cloud-database-tests.md.");
+                Assert.Ignore($"{TokenConnectionStrings.CloudVariable} is not set. See docs/testing-persistence.md#token-authentication-fixtures.");
             }
 
             var schema = $"sc_token_{Guid.NewGuid():n}";

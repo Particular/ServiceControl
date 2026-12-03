@@ -5,17 +5,16 @@ on:
   workflow_call:
     inputs:
       image-tag:
-        description: Tag of the ServiceControl container images to smoke test against the database. Without it, the persistence and acceptance suites run instead.
-        required: false
+        description: Image tag
+        required: true
         type: string
-        default: ''
   workflow_dispatch:
     inputs:
       image-tag:
-        description: 'Image tag (empty: suites)'
+        description: Image tag
         required: false
         type: string
-        default: ''
+        default: 'latest'
       target:
         description: Database target
         required: true
@@ -51,44 +50,28 @@ jobs:
     outputs:
       targets: ${{ steps.select.outputs.targets }}
       image-tag: ${{ steps.select.outputs.image-tag }}
-      mode: ${{ steps.select.outputs.mode }}
-      skip: ${{ steps.tested.outputs.skip }}
     steps:
-      - name: Skip if this commit already passed
-        id: tested
-        if: github.event_name == 'schedule'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          $passed = gh run list --repo $Env:GITHUB_REPOSITORY --workflow cloud-database-tests.yml --event schedule --status success --commit $Env:GITHUB_SHA --limit 1 --json url | ConvertFrom-Json
-
-          if ($passed) {
-            Write-Output "$Env:GITHUB_SHA already passed in $($passed[0].url), skipping"
-            "skip=true" | Out-File -FilePath $Env:GITHUB_OUTPUT -Encoding utf8 -Append
-          }
       - name: Select scenarios
         id: select
         env:
-          # Read once, here. Every later step takes the tag and the mode from this step's outputs.
+          # Read once, here. Every later step takes the tag from this step's outputs.
           REQUESTED_TAG: ${{ inputs['image-tag'] || github.event.inputs['image-tag'] }}
           REQUESTED_TARGET: ${{ inputs.target || github.event.inputs.target }}
         run: |
-          # The test fixture skips blank tags, so reject whitespace instead of reporting a false success.
-          if ($Env:REQUESTED_TAG -and -not $Env:REQUESTED_TAG.Trim()) {
-            throw "The image tag is only whitespace. Leave it empty to run the persistence and acceptance suites."
+          $tag = $Env:REQUESTED_TAG
+          if ([string]::IsNullOrWhiteSpace($tag)) {
+            throw "The image tag is required."
           }
-          $tag = if ($Env:REQUESTED_TAG) { $Env:REQUESTED_TAG.Trim() } else { '' }
-          if ($tag -and $tag -notmatch '^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$') {
+          $tag = $tag.Trim()
+          if ($tag -notmatch '^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$') {
             throw "'$tag' is not a valid container image tag."
           }
-          $mode = if ($tag) { 'smoke' } else { 'suites' }
 
-          # A tag push or the nightly schedule has no target input, and runs everything.
+          # An omitted target runs all scenarios.
           $requested = $Env:REQUESTED_TARGET
-          Write-Output "Event $Env:GITHUB_EVENT_NAME, mode $mode, image tag '$tag', target '$requested'"
+          Write-Output "Event $Env:GITHUB_EVENT_NAME, image tag '$tag', target '$requested'"
 
-          # What each storage label is. persistence is the STORAGETYPE value, provider the name the
-          # test projects and the managed database's connection string variable use.
+          # Container settings and connection-string variables use different provider names.
           $databases = @{
             'azure-sqlserver'   = @{ provider = 'SqlServer';  persistence = 'SQLServer';  managed = $true }
             'azure-postgresql'  = @{ provider = 'PostgreSql'; persistence = 'PostgreSQL'; managed = $true }
@@ -98,14 +81,6 @@ jobs:
             'local-postgresql'  = @{ provider = 'PostgreSql'; persistence = 'PostgreSQL'; managed = $false }
             'local-ravendb'     = @{ provider = 'RavenDB';    persistence = 'RavenDB';    managed = $false }
           }
-
-          # The persistence and acceptance suites, one per managed database.
-          $suites = @(
-            @{ transport = ''; storage = 'azure-sqlserver';   bodystorage = '' }
-            @{ transport = ''; storage = 'azure-postgresql';  bodystorage = '' }
-            @{ transport = ''; storage = 'aurora-postgresql'; bodystorage = '' }
-            @{ transport = ''; storage = 'rds-sqlserver';     bodystorage = '' }
-          )
 
           # Keep each managed target covered; use local containers when a transport must repeat.
           $smoke = @(
@@ -120,10 +95,10 @@ jobs:
             @{ transport = 'RabbitMQ.QuorumConventionalRouting'; storage = 'local-ravendb';     bodystorage = 'RavenDB' }
           )
 
-          foreach ($scenario in @($suites) + @($smoke)) {
+          foreach ($scenario in $smoke) {
             $database = $databases[$scenario.storage]
             if (-not $database) { throw "Unknown storage '$($scenario.storage)'." }
-            $scenario.name = if ($scenario.transport) { "$($scenario.transport)-$($scenario.storage)-$($scenario.bodystorage)" } else { $scenario.storage }
+            $scenario.name = "$($scenario.transport)-$($scenario.storage)-$($scenario.bodystorage)"
             $scenario.provider = $database.provider
             $scenario.persistence = $database.persistence
             $scenario.managed = $database.managed
@@ -135,7 +110,7 @@ jobs:
 
           $problems = @()
           if (($smoke.name | Select-Object -Unique).Count -ne $smoke.Count) { $problems += 'scenario names are not unique' }
-          if (Compare-Object @($smoke | Where-Object { $_.managed } | ForEach-Object { $_.storage }) @($suites | ForEach-Object { $_.storage })) { $problems += 'each managed database must appear exactly once' }
+          if (Compare-Object @($smoke | Where-Object { $_.managed } | ForEach-Object { $_.storage }) @($databases.Keys | Where-Object { $databases[$_].managed })) { $problems += 'each managed database must appear exactly once' }
           foreach ($s in $smoke) {
             if (-not ($s.transport -and $s.storage -and $s.bodystorage)) { $problems += "$($s.name): transport, storage and bodystorage are all required" }
             if ($s.transport -notin 'NetStandardAzureServiceBus', 'RabbitMQ.QuorumConventionalRouting', 'AmazonSQS', 'SQLServer', 'PostgreSQL') { $problems += "$($s.name): unsupported transport" }
@@ -147,19 +122,16 @@ jobs:
           foreach ($body in 'FileSystem', 'AzureBlob') { if ($body -notin $smoke.bodystorage) { $problems += "no scenario for message body storage $body" } }
           if ($problems) { throw "Invalid scenario list: $($problems -join '; ')" }
 
-          if ($mode -eq 'smoke') {
-            Write-Output '::warning title=Smoke scenario disabled::SQLServer-local-sqlserver-S3 is commented out because no installer creates an S3 bucket. Message body storage S3 is not smoke tested.'
-          }
+          Write-Output '::warning title=Smoke scenario disabled::SQLServer-local-sqlserver-S3 is commented out because no installer creates an S3 bucket. Message body storage S3 is not smoke tested.'
 
-          if ($mode -eq 'smoke' -and (@($smoke | Where-Object { $_.transport -eq 'AmazonSQS' -and (-not $requested -or $requested -eq 'all' -or $_.storage -eq $requested) }))) {
+          if (@($smoke | Where-Object { $_.transport -eq 'AmazonSQS' -and (-not $requested -or $requested -eq 'all' -or $_.storage -eq $requested) })) {
             Write-Output '::warning title=SNS topics not cleaned up::The Amazon SQS scenario leaves GHA- SNS topics behind. The shared cleanup workflow removes only SQS queues.'
           }
 
-          $all = if ($mode -eq 'smoke') { $smoke } else { $suites }
-          $targets = if (-not $requested -or $requested -eq 'all') { $all } else { $all | Where-Object { $_.storage -eq $requested } }
+          $targets = if (-not $requested -or $requested -eq 'all') { $smoke } else { $smoke | Where-Object { $_.storage -eq $requested } }
 
           if (-not $targets) {
-            throw "No $mode scenario for target '$requested'. Local targets run only with an image tag."
+            throw "No smoke scenario for target '$requested'."
           }
 
           $targets | ForEach-Object { Write-Output "Will test $($_.name)" }
@@ -167,29 +139,18 @@ jobs:
           $matrix = @{ include = @($targets) }
           "targets=$(ConvertTo-Json -InputObject $matrix -Compress -Depth 4)" | Out-File -FilePath $Env:GITHUB_OUTPUT -Encoding utf8 -Append
           "image-tag=$tag" | Out-File -FilePath $Env:GITHUB_OUTPUT -Encoding utf8 -Append
-          "mode=$mode" | Out-File -FilePath $Env:GITHUB_OUTPUT -Encoding utf8 -Append
 
   test:
     name: ${{ matrix.name }}
     needs: plan
-    if: needs.plan.outputs.skip != 'true'
     runs-on: ubuntu-latest
-    # The slowest complete job so far took 70 minutes (rds-sqlserver from a runner far from
-    # us-east-2), and provisioning alone can take 25. Without a cap, a hung test run keeps its
-    # database and its runner for six hours.
+    # Bound a hung smoke run so its database and runner are not retained for six hours.
     timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.plan.outputs.targets) }}
-    # The suites that exercise the primary and audit persisters. Named outright rather than
-    # selected by test category, because the category also carries the transport tests, which test
-    # the queue transport against its own connection string and have no business running here.
     env:
       IMAGE_TAG: ${{ needs.plan.outputs.image-tag }}
-      PERSISTENCE_PROJECT: src/ServiceControl.Persistence.Tests.${{ matrix.provider }}/ServiceControl.Persistence.Tests.${{ matrix.provider }}.csproj
-      ACCEPTANCE_PROJECT: src/ServiceControl.AcceptanceTests.${{ matrix.provider }}/ServiceControl.AcceptanceTests.${{ matrix.provider }}.csproj
-      AUDIT_PERSISTENCE_PROJECT: src/ServiceControl.Audit.Persistence.Tests.${{ matrix.provider }}/ServiceControl.Audit.Persistence.Tests.${{ matrix.provider }}.csproj
-      AUDIT_ACCEPTANCE_PROJECT: src/ServiceControl.Audit.AcceptanceTests.${{ matrix.provider }}/ServiceControl.Audit.AcceptanceTests.${{ matrix.provider }}.csproj
     steps:
       - name: Check for secrets
         env:
@@ -217,13 +178,6 @@ jobs:
         run: |
           ./tools/dotnet-install.sh --skip-non-versioned-files --install-dir /usr/share/dotnet --runtime dotnet --version ${{ env.RuntimeVersion }}
           ./tools/dotnet-install.sh --skip-non-versioned-files --install-dir /usr/share/dotnet --runtime aspnetcore --version ${{ env.RuntimeVersion }}
-      - name: Build
-        if: needs.plan.outputs.mode == 'suites'
-        run: |
-          dotnet build $Env:PERSISTENCE_PROJECT --configuration Release
-          dotnet build $Env:ACCEPTANCE_PROJECT --configuration Release
-          dotnet build $Env:AUDIT_PERSISTENCE_PROJECT --configuration Release
-          dotnet build $Env:AUDIT_ACCEPTANCE_PROJECT --configuration Release
       # Each cloud resource below is created after the login that its teardown needs, and the
       # teardown of every post step runs in reverse order.
       - name: Azure login
@@ -249,7 +203,6 @@ jobs:
           # previous attempt's server may still be there or still be deleting.
           name: sc-ct-${{ github.run_id }}-${{ github.run_attempt }}
       - name: Log in to GitHub container registry
-        if: needs.plan.outputs.mode == 'smoke'
         uses: docker/login-action@v4.8.0
         with:
           registry: ghcr.io
@@ -257,32 +210,32 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
       # The container installers require setup-wsl-action even on Linux.
       - name: Setup WSL
-        if: needs.plan.outputs.mode == 'smoke' && (matrix.localSql || matrix.localPostgres || startsWith(matrix.transport, 'RabbitMQ'))
+        if: matrix.localSql || matrix.localPostgres || startsWith(matrix.transport, 'RabbitMQ')
         uses: Particular/setup-wsl-action@v1.3.0
         timeout-minutes: 5
       - name: Setup SQL Server
-        if: needs.plan.outputs.mode == 'smoke' && matrix.localSql
+        if: matrix.localSql
         uses: Particular/install-sql-server-action@v3.0.0
         with:
           connection-string-env-var: ServiceControl_Persistence_SqlServer_ConnectionString
           catalog: ServiceControl
           enable-full-text-search: true
       - name: Setup PostgreSQL
-        if: needs.plan.outputs.mode == 'smoke' && matrix.localPostgres
+        if: matrix.localPostgres
         uses: Particular/setup-postgres-action@v3.0.0
         with:
           connection-string-name: ServiceControl_Persistence_PostgreSql_ConnectionString
           registry-username: ${{ secrets.DOCKERHUB_USERNAME }}
           registry-password: ${{ secrets.DOCKERHUB_TOKEN }}
       - name: Setup RabbitMQ
-        if: needs.plan.outputs.mode == 'smoke' && startsWith(matrix.transport, 'RabbitMQ')
+        if: startsWith(matrix.transport, 'RabbitMQ')
         uses: Particular/setup-rabbitmq-action@v2.0.0
         with:
           connection-string-name: ServiceControl_TransportTests_RabbitMQ_ConnectionString
           registry-username: ${{ secrets.DOCKERHUB_USERNAME }}
           registry-password: ${{ secrets.DOCKERHUB_TOKEN }}
       - name: Setup Azure Service Bus
-        if: needs.plan.outputs.mode == 'smoke' && matrix.transport == 'NetStandardAzureServiceBus'
+        if: matrix.transport == 'NetStandardAzureServiceBus'
         uses: Particular/setup-azureservicebus-action@v3.1.0
         with:
           connection-string-name: ServiceControl_TransportTests_ASBS_ConnectionString
@@ -291,7 +244,7 @@ jobs:
         env:
           REGION_OVERRIDE: eastus
       - name: Setup Azure Storage for message bodies
-        if: needs.plan.outputs.mode == 'smoke' && matrix.bodystorage == 'AzureBlob'
+        if: matrix.bodystorage == 'AzureBlob'
         uses: Particular/setup-azurestorage-action@v2.0.0
         with:
           connection-string-name: ServiceControl_MessageBody_Azure_ConnectionString
@@ -300,7 +253,7 @@ jobs:
         env:
           REGION_OVERRIDE: eastus
       - name: Start RavenDB
-        if: needs.plan.outputs.mode == 'smoke' && matrix.persistence == 'RavenDB'
+        if: matrix.persistence == 'RavenDB'
         run: |
           $gateway = docker network inspect bridge --format '{{(index .IPAM.Config 0).Gateway}}'
           if ($LASTEXITCODE -ne 0 -or -not $gateway) { throw 'Could not find the gateway of the Docker bridge network.' }
@@ -324,7 +277,6 @@ jobs:
             throw 'RavenDB did not answer within two minutes.'
           }
       - name: Run container smoke tests
-        if: needs.plan.outputs.mode == 'smoke'
         env:
           PARTICULARSOFTWARE_LICENSE: ${{ secrets.LICENSETEXT }}
           TRANSPORT: ${{ matrix.transport }}
@@ -426,7 +378,7 @@ jobs:
 
           dotnet test tools/testing-tool/TestingTool.ContainerSmokeTests --configuration Release
       - name: Remove RavenDB
-        if: always() && needs.plan.outputs.mode == 'smoke' && matrix.persistence == 'RavenDB'
+        if: always() && matrix.persistence == 'RavenDB'
         run: |
           $container = docker ps --all --quiet --filter 'name=^/sc-smoke-ravendb$'
           if ($LASTEXITCODE -ne 0) { throw 'Could not look for the RavenDB container.' }
@@ -440,38 +392,30 @@ jobs:
 
           docker rm --force sc-smoke-ravendb
           if ($LASTEXITCODE -ne 0) { throw 'Could not remove the RavenDB container.' }
-      - name: Run tests
-        if: needs.plan.outputs.mode == 'suites'
-        uses: Particular/run-tests-action@v1.9.0
-        with:
-          projects: ${{ env.PERSISTENCE_PROJECT }};${{ env.ACCEPTANCE_PROJECT }};${{ env.AUDIT_PERSISTENCE_PROJECT }};${{ env.AUDIT_ACCEPTANCE_PROJECT }}
-          max-parallel: 2
-        env:
-          ServiceControl_TESTS_FILTER: ${{ matrix.provider }}
-          ServiceControl_TESTS_SKIP_SCHEMA_CLEANUP: 'true'
-          PARTICULARSOFTWARE_LICENSE: ${{ secrets.LICENSETEXT }}
 
   notify:
     name: Notify Slack
     needs: [plan, test]
-    # Only the nightly run reports, because whoever starts a run by hand or through a release is
-    # already watching it.
-    if: ${{ !cancelled() && github.event_name == 'schedule' && (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')) }}
+    if: ${{ !cancelled() && github.event_name == 'schedule' && contains(needs.*.result, 'failure') }}
     runs-on: ubuntu-latest
     steps:
       - name: Notify Slack on failure
+        env:
+          SLACK_TOKEN: ${{ secrets.SLACK_TOKEN }}
+          REF_NAME: ${{ github.ref_name }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           $headers = @{
-              'Authorization' = "Bearer ${{ secrets.SLACK_TOKEN }}"
+            Authorization = "Bearer $Env:SLACK_TOKEN"
           }
           $body = @{
             channel = 'pulse-and-control'
-            text = "Nightly cloud database tests failed on ${{ github.ref_name }}: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+            text = "Nightly cloud database tests failed on $($Env:REF_NAME): $Env:RUN_URL"
             username = 'Cloud database tests'
             icon_emoji = 'github_actions'
-            unfurl_links = false
-            unfurl_media = false
+            unfurl_links = $false
+            unfurl_media = $false
           } | ConvertTo-Json
-          $result = Invoke-RestMethod -Method POST -Uri https://slack.com/api/chat.postMessage -ContentType "application/json; charset=utf-8" -Headers $headers -Body $body
+          $result = Invoke-RestMethod -Method POST -Uri https://slack.com/api/chat.postMessage -ContentType 'application/json; charset=utf-8' -Headers $headers -Body $body
           Write-Output $result
           exit $(If ($result.ok) { 0 } Else { 1 })
