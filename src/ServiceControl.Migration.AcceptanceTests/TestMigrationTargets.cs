@@ -31,6 +31,20 @@ static class TestMigrationTargets
             new StoppingAfterTheFirstSettleCheckpointStore((IMigrationCheckpointStore)ActivatorUtilities.CreateInstance(provider, registered.ImplementationType), stopping));
     }
 
+    public static void FailEveryCheckpointSaveFor(this WebApplicationBuilder builder, string categoryId)
+    {
+        var registered = builder.Services.Last(service => service.ServiceType == typeof(IMigrationCheckpointStore));
+
+        if (registered.ImplementationType is null)
+        {
+            throw new InvalidOperationException(
+                "IMigrationCheckpointStore is registered by a factory rather than by type, so the test decorator cannot rebuild the inner store. Register it as AddSingleton<IMigrationCheckpointStore, TStore>() or give the decorator a different seam.");
+        }
+
+        builder.Services.AddSingleton<IMigrationCheckpointStore>(provider =>
+            new FailingSavesCheckpointStore((IMigrationCheckpointStore)ActivatorUtilities.CreateInstance(provider, registered.ImplementationType), categoryId));
+    }
+
     public static void DecorateMigrationTarget(this WebApplicationBuilder builder, Func<IMigrationTarget, IMigrationTarget> decorate)
     {
         var registered = builder.Services.Last(service => service.ServiceType == typeof(IMigrationTarget));
@@ -119,4 +133,17 @@ sealed class ParkingMigrationTarget(IMigrationTarget inner, TaskCompletionSource
     public IReadOnlyCollection<string> SupportedCategoryIds => inner.SupportedCategoryIds;
 
     public IReadOnlyDictionary<string, Type> DocumentTypes => inner.DocumentTypes;
+}
+
+// Throws on every save of one category's row, which stands in for the database failing under that category alone.
+sealed class FailingSavesCheckpointStore(IMigrationCheckpointStore inner, string categoryId) : IMigrationCheckpointStore
+{
+    public Task<IReadOnlyList<MigrationCheckpoint>> ReadAll(CancellationToken cancellationToken = default) => inner.ReadAll(cancellationToken);
+
+    public Task<MigrationCheckpoint> Read(string id, CancellationToken cancellationToken = default) => inner.Read(id, cancellationToken);
+
+    public Task<MigrationCheckpoint> Upsert(MigrationCheckpoint checkpoint, CancellationToken cancellationToken = default) =>
+        checkpoint.CategoryId == categoryId
+            ? throw new InvalidOperationException($"The test fails every save of {categoryId}.")
+            : inner.Upsert(checkpoint, cancellationToken);
 }

@@ -67,6 +67,19 @@ class MigrationEngineWindowTests
     }
 
     [Test]
+    public async Task A_row_resumed_before_it_ever_ran_reads_its_window_from_the_moment_it_starts()
+    {
+        var now = new DateTimeOffset(StartedAt);
+        var (engine, source, store) = Build(now);
+        // ServicePulse resumes a paused category by saving it InProgress, which can happen before any run stamped StartedAt.
+        await store.Upsert(CheckpointRow(MigrationCategoryState.InProgress, null, (long)TimeSpan.FromDays(2).TotalSeconds));
+
+        await engine.RunCategoryAsync(Category);
+
+        Assert.That(source.ReadCopiesFrom.Single(), Is.EqualTo(now.UtcDateTime - TimeSpan.FromDays(2)));
+    }
+
+    [Test]
     public async Task A_row_with_no_saved_window_reads_with_no_window()
     {
         var (engine, source, store) = Build(new DateTimeOffset(StartedAt));

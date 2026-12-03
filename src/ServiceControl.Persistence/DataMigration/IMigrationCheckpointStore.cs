@@ -9,7 +9,7 @@ using System.Threading.Tasks;
 /// <summary>
 /// Where one category has got to. <see cref="MigrationCategoryStateExtensions.IsFinished" /> says which of these
 /// let the host open, and <see cref="MigrationCategoryStateExtensions.IsFailed" /> which wait for the operator. A
-/// start picks up every category that is neither.
+/// start picks up every category that is neither, except a Paused one.
 /// </summary>
 public enum MigrationCategoryState
 {
@@ -46,7 +46,11 @@ public enum MigrationCategoryState
     /// <summary>
     /// This category follows a category that is not Done or Abandoned, so it did not run. A restart clears it once that one is.
     /// </summary>
-    Blocked
+    Blocked,
+    /// <summary>
+    /// ServicePulse stopped this optional category for now. Nothing copies it until ServicePulse resumes it, and it is not finished.
+    /// </summary>
+    Paused
 }
 
 /// <summary>

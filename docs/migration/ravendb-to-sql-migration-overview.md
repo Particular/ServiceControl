@@ -27,7 +27,7 @@
 flowchart LR
     A["--start-data-migration: checks"] --> B["Copy required data<br/>ServiceControl stopped"]
     B --> V["Required all Done<br/>or Abandoned"] --> P["Command exits:<br/>start ServiceControl"]
-    P --> C["ServiceControl opens<br/>unresolved failed messages copy in the background<br/>other optional data once started in ServicePulse"]
+    P --> C["ServiceControl opens<br/>optional data copies in the background<br/>once started in ServicePulse"]
     C --> D["Everything Done or<br/>Abandoned: no further copying"]
 ```
 
@@ -35,13 +35,13 @@ flowchart LR
 
 The end goal is simple: **either all the data comes across, or you explicitly give up on a named part of it.**
 
-- **Each *category* of data is in one of four states:** Copying, Done, Failed or Abandoned.
+- **Each *category* of data is in one of five states:** Copying, Done, Failed, Abandoned, or Paused, which only an optional category can be.
 - **A category goes Failed when something went wrong**, for example a row it could not copy. It stays Failed. `--migration-status` shows its skip count and any error that stopped it, and the copy lists the rows it skipped as faults, by id and reason, when it ends.
 - **For a required category, `--start-data-migration` asks you what to do**, with ServiceControl stopped:
   - Retry, after fixing the cause: the run copies the category again.
   - Abandon: give up on what it has not copied, and keep what it has.
   - Stop: the next run asks again.
-- **An optional category is paused, resumed, retried or abandoned in ServicePulse**, with ServiceControl running. The event log and the archived and resolved messages are also started there. A paused category stays Copying, and `--migration-status` and ServicePulse show it as paused.
+- **An optional category is started, paused, resumed, retried or abandoned in ServicePulse**, with ServiceControl running. Pausing stops the copy for now, and resuming carries on from where it stopped. Abandoning gives up the rest of the category for good. Either stops the copy within one batch, and the other categories carry on.
 - **A restart never decides anything for you.** A Failed category stays Failed until you retry or abandon it, so a restart policy cannot loop or lose data.
 - **ServiceControl opens once every required category is Done or Abandoned**, and the migration is finished once every category is.
 
@@ -53,6 +53,9 @@ stateDiagram-v2
     Failed --> Copying: retry
     Failed --> Abandoned: abandon
     Copying --> Abandoned: abandon before the copy
+    Copying --> Paused: pause
+    Paused --> Copying: resume
+    Paused --> Abandoned: abandon
     Done --> [*]
     Abandoned --> [*]
 ```
@@ -316,7 +319,7 @@ flowchart LR
 
 - **Batch size comes from the database.** SQL Server divides its parameter budget by the column count, PostgreSQL uses a flat 50 rows.
 - **Background batches have a pause between them**, 100 ms by default, set by `ServiceControl/Migration/ThrottlePauseMilliseconds`. The first batch of each category is not paused.
-- **Raise the pause if the copy competes with production.** There is no enable switch. To stop an optional category for a while, pause it in ServicePulse. To stop it for good, abandon it there.
+- **Raise the pause if the copy competes with production.** There is no enable switch. To stop an optional category for a while, pause it in ServicePulse. To give up its data, abandon it there.
 - **The required copy is never paused**, because ServiceControl is closed and nothing competes with it.
 
 ### Progress and checkpoints
@@ -343,7 +346,7 @@ sequenceDiagram
 - **Every skip has a reason, or the save is refused.**
 - **A second writer is caught, not merged.** Each save carries the version it read, so two hosts pointed at one database cannot interleave.
 - **A copy stopped between two categories still shows the ones it never reached.** Each start first saves a *not started* row for every category it will copy.
-- **Only the copier and `--start-data-migration` write the checkpoint.** `--migration-status` only reads it.
+- **Only the copier, `--start-data-migration` and ServicePulse write the checkpoint.** ServicePulse writes an optional category's row to start, pause, resume, retry or abandon it. `--migration-status` only reads it.
 
 ### Failed categories
 
@@ -368,7 +371,7 @@ A category is *Failed* when something went wrong. What it copied stays committed
 - **A Failed required category** keeps ServiceControl closed until it is retried to Done or abandoned. That is deliberate: opening the host is the point of no return.
 - **A Failed optional category** leaves the instance running with that slice missing, and stops the migration being finished. For the unresolved failed messages that slice is the unresolved backlog, which then exists only in RavenDB.
 
-Some losses leave a category Done without any check noticing. They are listed under [What the checks do not catch](#what-the-checks-do-not-catch).
+Some losses still leave a category Done. Nothing counts RavenDB during the copy, so a read that ends early still ends Done, and only verify finds it afterwards.
 
 ### Retry and abandon
 
@@ -415,7 +418,7 @@ An optional category that an error left copying resumes by itself on the next st
 - **A worker or import that passes the check marks the target as opened**, which ends the free abort, because going back would lose what it wrote.
 
 > [!IMPORTANT]
-> **Stop workers before running `--start-data-migration`, and restart them only after the main host has opened.** A worker cannot detect a migration before its first checkpoint exists, see [Gaps nothing enforces](#gaps-nothing-enforces).
+> **Stop workers before running `--start-data-migration`, and restart them only after the main host has opened.** A worker cannot detect a migration before its first checkpoint exists, so nothing stops a worker that starts before then.
 
 ### Going back to RavenDB
 
@@ -425,7 +428,7 @@ An optional category that an error left copying resumes by itself on the next st
 - **To try again later:** start from a new, empty SQL database (`--setup`).
 
 > [!IMPORTANT]
-> Never reuse the old copy. It would skip every category already finished and miss anything RavenDB received since. Nothing detects the reuse, see [Gaps nothing enforces](#gaps-nothing-enforces).
+> Never reuse the old copy. It would skip every category already finished and miss anything RavenDB received since. Nothing detects the reuse, because it looks exactly like a normal resume.
 >
 > **Once ServiceControl opens**, new failed messages go to SQL and there is no way back. You can only finish the migration.
 
@@ -470,7 +473,7 @@ An optional category that an error left copying resumes by itself on the next st
 - **RavenDB against the rows the copy read, never against SQL now**, because normal use changes SQL rows within minutes of opening.
 - **Verify judges only the required categories.** It counts RavenDB again after the copy rather than reusing the rows step counts, so a row that a writer left running adds behind the cursor shows as not read. ServicePulse shows the optional categories.
 - **RavenDB holding more rows than the copy read means rows were never read.** Keep RavenDB. The same flag shows if something else wrote to RavenDB, such as an old instance still running on it.
-- **RavenDB holding fewer is shown, not judged**, because expiry keeps deleting rows after the copy reads them. Expiry can also hide rows that were never read, see [What the checks do not catch](#what-the-checks-do-not-catch).
+- **RavenDB holding fewer is shown, not judged**, because expiry keeps deleting rows after the copy reads them. Expiry can also hide rows that were never read, because a deleted row and a missed row cancel out in the count.
 - **Verify lists skipped rows by reason, and the rows each abandoned category never read.** Neither changes the exit code. Only rows not read make it exit 2 once nothing is outstanding, so a script stops for a person to read the report.
 
 ### Monitoring and settings
@@ -485,7 +488,7 @@ An optional category that an error left copying resumes by itself on the next st
 - **Settings are read fresh at every start.**
 - **Progress of the required copy shows on the console of `--start-data-migration` and in `--migration-status`.** Outside a container, that command logs to its own file for each run, not to `logfile.txt`.
 - **Progress of the background copy shows in the ServiceControl log and `--migration-status`.** The ServicePulse activity feed shows when a category fails and when RavenDB cannot be reached. There is no migration custom check. ServicePulse shows migration status in a view of its own instead.
-- **ServicePulse controls the background copy through the ServiceControl API.** It starts the windowed categories, and pauses, resumes, retries and abandons an optional category. The required copy has no API, because ServiceControl is closed while it runs, and nothing aborts the whole migration.
+- **ServicePulse controls the background copy through the ServiceControl API.** It starts, pauses, resumes, retries and abandons an optional category. The required copy has no API, because ServiceControl is closed while it runs, and nothing aborts the whole migration.
 
 ## Where the copy changes data
 

@@ -62,6 +62,26 @@ class OptionalCategoryCopierTests
         await copier.StopAsync(CancellationToken.None);
     }
 
+    [Test]
+    public async Task A_failed_pass_is_logged_and_the_next_wake_still_runs_one()
+    {
+        var store = new InMemoryMigrationCheckpointStore();
+        await store.Upsert(new MigrationCheckpoint(MigrationCategoryIds.EventLog, MigrationCategoryState.NotStarted, null, 0, 0, null, null, null, null, null, null));
+        using var services = new ServiceCollection().AddSingleton<IMigrationCheckpointStore>(store).BuildServiceProvider();
+        var passes = new PassCountingServices(services);
+        var logger = new ErrorLogger();
+        using var copier = new OptionalCategoryCopier(passes, null, new StartedLifetime(), logger);
+        await copier.StartAsync(CancellationToken.None);
+        await passes.NextPass();
+
+        copier.Wake();
+
+        Assert.That(async () => await passes.NextPass(), Throws.Nothing, "a pass that failed must not stop the copier answering the next wake");
+        await copier.StopAsync(CancellationToken.None);
+        // Nothing here registers AllowUnreleasedMigration or a target, so each pass with a pending row fails.
+        Assert.That(logger.Errors, Has.Count.EqualTo(2), "each failed pass is logged");
+    }
+
     static async Task RunOnePass(ServiceProvider services)
     {
         var logger = new ErrorLogger();

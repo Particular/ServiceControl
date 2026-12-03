@@ -14,7 +14,7 @@ using ServiceControl.Persistence;
 using ServiceControl.Persistence.DataMigration;
 
 /// <summary>
-/// Copies the optional categories that have a progress row, once when ServiceControl has started and again after each <see cref="Wake" />.
+/// Copies the optional categories that have an unfinished, unpaused progress row, once when ServiceControl has started and again after each <see cref="Wake" />.
 /// </summary>
 sealed class OptionalCategoryCopier(IServiceProvider services, Settings settings, IHostApplicationLifetime lifetime, ILogger<OptionalCategoryCopier> logger) : BackgroundService
 {
@@ -64,7 +64,7 @@ sealed class OptionalCategoryCopier(IServiceProvider services, Settings settings
         var checkpoints = await store.ReadAll(cancellationToken);
         var pending = checkpoints
             .Where(checkpoint => MigrationCategoryRegistry.Find(checkpoint.CategoryId)?.Kind == MigrationCategoryKind.Optional)
-            .Where(checkpoint => !checkpoint.State.IsFinished() && !checkpoint.State.IsFailed())
+            .Where(checkpoint => !checkpoint.State.IsFinished() && !checkpoint.State.IsFailed() && checkpoint.State != MigrationCategoryState.Paused)
             .Select(checkpoint => checkpoint.CategoryId)
             .ToHashSet(StringComparer.Ordinal);
         if (pending.Count == 0)
@@ -104,6 +104,31 @@ sealed class OptionalCategoryCopier(IServiceProvider services, Settings settings
         }
 
         await MigrationStartupCheckRunner.Run(source.ContributedChecks(MigrationCategoryKind.Optional), cancellationToken);
-        await engine.RunCategories(categories, cancellationToken);
+
+        foreach (var category in categories)
+        {
+            try
+            {
+                await engine.RunCategoryAsync(category, cancellationToken);
+            }
+            // ServicePulse pausing or abandoning a category saves its row while the copy runs, so the copy's next save conflicts.
+            catch (MigrationCheckpointConflictException exception)
+            {
+                var current = await store.Read(category.Id, cancellationToken);
+
+                if (current is not null && (current.State == MigrationCategoryState.Paused || current.State.IsFinished()))
+                {
+                    logger.LogInformation("Optional category {CategoryId} stopped, because it is now {State}", category.Id, current.State.CustomerState());
+                }
+                else
+                {
+                    logger.LogWarning(exception, "Optional category {CategoryId} stopped, because something else saved its migration row. A second ServiceControl on the same database, or a save retried after it had already committed, can cause this. The next start or wake carries on from the saved row", category.Id);
+                }
+            }
+            catch (Exception exception) when (exception is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+            {
+                logger.LogError(exception, "Optional category {CategoryId} stopped in this pass, and the other optional categories carry on. The next start or wake tries it again", category.Id);
+            }
+        }
     }
 }

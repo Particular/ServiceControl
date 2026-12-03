@@ -96,13 +96,13 @@ public sealed class MigrationEngine(
 
     /// <summary>
     /// Copies one category, carrying on from its saved cursor, and returns the checkpoint it ended on. A category
-    /// already finished or Failed is returned untouched without reading the source.
+    /// already finished, Failed or Paused is returned untouched without reading the source.
     /// </summary>
     public async Task<MigrationCheckpoint> RunCategoryAsync(MigrationCategory category, CancellationToken cancellationToken = default)
     {
         var checkpoint = await checkpointStore.Read(category.Id, cancellationToken) ?? NotStarted(category);
 
-        if (checkpoint.State.IsFinished() || checkpoint.State.IsFailed())
+        if (checkpoint.State.IsFinished() || checkpoint.State.IsFailed() || checkpoint.State == MigrationCategoryState.Paused)
         {
             return checkpoint;
         }
@@ -127,7 +127,8 @@ public sealed class MigrationEngine(
         }
 
         // A LastError on a row still copying is cleared here, because this start is trying it again.
-        if (checkpoint.State is MigrationCategoryState.NotStarted or MigrationCategoryState.Blocked || checkpoint.LastError is not null)
+        // A row ServicePulse resumed before any run stamped StartedAt is stamped here, because its window counts back from it.
+        if (checkpoint.State is MigrationCategoryState.NotStarted or MigrationCategoryState.Blocked || checkpoint.LastError is not null || checkpoint.StartedAt is null)
         {
             checkpoint = await checkpointStore.Upsert(checkpoint with
             {

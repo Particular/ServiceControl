@@ -5,6 +5,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using Microsoft.AspNetCore.Builder;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Particular.ServiceControl.Hosting;
@@ -35,9 +36,10 @@ class MigrationStatusCommand : AbstractCommand
         }
     }
 
-    internal static async Task Report(Settings settings, CancellationToken cancellationToken = default)
+    internal static async Task Report(Settings settings, Action<WebApplicationBuilder> customize = null, CancellationToken cancellationToken = default)
     {
         var builder = MigrationCommandHost.CreateBuilder(settings);
+        customize?.Invoke(builder);
 
 #if DEBUG
         RunCommand.AllowUnreleasedMigrationWhenAsked(builder.Services, Environment.GetEnvironmentVariable(RunCommand.AllowUnreleasedMigrationVariable));

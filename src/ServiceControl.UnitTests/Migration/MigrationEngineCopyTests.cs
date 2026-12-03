@@ -253,6 +253,28 @@ class MigrationEngineCopyTests
     }
 
     [Test]
+    public async Task A_paused_category_is_left_alone()
+    {
+        var category = MigrationCategoryRegistry.Find(MigrationCategoryIds.EventLog)!;
+        var source = new InMemoryMigrationSource();
+        source.Seed(category.Id, Row("a"), Row("b"));
+        var checkpointStore = new InMemoryMigrationCheckpointStore();
+        var paused = new MigrationCheckpoint(category.Id, MigrationCategoryState.Paused, "a", 1, 0, null, null, DateTime.UtcNow, DateTime.UtcNow, null, null);
+        await checkpointStore.Upsert(paused);
+        var target = new InMemoryMigrationTarget(checkpointStore);
+        var options = new MigrationEngineOptions(TimeSpan.Zero, 5, 100);
+        var engine = new MigrationEngine(source, target, checkpointStore, new FakeTimeProvider(), options, NullLogger<MigrationEngine>.Instance);
+
+        var checkpoint = await engine.RunCategoryAsync(category);
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(checkpoint, Is.EqualTo(paused with { Version = 1 }), "the row is read back untouched, at the version the seeding save left it");
+            Assert.That(target.WrittenRows(category.Id), Is.Empty);
+        }
+    }
+
+    [Test]
     public async Task The_merged_and_changed_rows_the_target_reports_add_up_for_each_category_in_this_run()
     {
         var category = MigrationCategoryRegistry.Find("KnownEndpoints")!;

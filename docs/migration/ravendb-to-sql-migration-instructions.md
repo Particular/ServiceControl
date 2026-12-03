@@ -9,12 +9,12 @@ The migration does not move the audit instance or the monitoring instance. The a
 
 ## How the migration runs
 
-Run `--start-data-migration` with ServiceControl stopped to copy the data it needs to open, including every failed message RavenDB last modified at or after one hour before its newest unresolved message's last-modified time. There is no upper bound. **This part is your outage**. After the command succeeds, start ServiceControl to copy the unresolved failed messages, the group comments, the event log and the archived and resolved failed messages in the background. **The migration never writes to RavenDB**.
+Run `--start-data-migration` with ServiceControl stopped to copy the data it needs to open, including every failed message RavenDB last modified at or after one hour before its newest unresolved message's last-modified time. There is no upper bound. **This part is your outage**. After the command succeeds, start ServiceControl. Then start each optional category in ServicePulse, and it copies in the background. **The migration never writes to RavenDB**.
 
 > [!IMPORTANT]
 > Until ServiceControl opens, you can go back to RavenDB and lose nothing. After it opens, you cannot go back.
 
-The migration copies the data in categories, and each category is Copying, Done, Failed or Abandoned. [The overview](ravendb-to-sql-migration-overview.md#when-something-goes-wrong-you-decide-what-happens-next) explains the categories and the states.
+The migration copies the data in categories, and each category is Copying, Done, Failed or Abandoned. An optional category can also be Paused. [The overview](ravendb-to-sql-migration-overview.md#when-something-goes-wrong-you-decide-what-happens-next) explains the categories and the states.
 
 The steps below follow this path:
 
@@ -71,8 +71,8 @@ Get the data ready:
   A retry, archive or resolve after the newest failure lands in that set too, so it makes the outage longer. Other older messages copy after ServiceControl opens, once you start their copy in ServicePulse. The overview explains [how the cutoff is found](ravendb-to-sql-migration-overview.md#recent-errors), and the one case where a large archive makes the outage longer.
 - Run `--import-failed-errors` while the instance is still on RavenDB. These are messages that ServiceControl took off the error queue but could not store. The migration copies them either way, but imported ones arrive as ordinary failed messages.
 - Let retry, archive and unarchive operations finish on RavenDB before you stop ServiceControl. The offline command refuses to copy while any of this work is unfinished, and stopping ServiceControl does not finish it.
-- Back up both RavenDB databases before step 4. RavenDB is your only way back if the migration fails. If you cannot back them up.
-- Turn off document expiration on the primary RavenDB database, if you want a steadier copy (this is not mandatory, but is recommended). The migration never changes RavenDB, so expiration keeps deleting old messages and event log items during the copy. That can skip a message, or stop a category until you retry it. A normal start on RavenDB turns expiration back on, so do this after ServiceControl last runs on RavenDB, which is after step 3 if you run it:
+- Back up both RavenDB databases before step 4. RavenDB is your only way back if the migration fails. If you cannot back them up, turn off document expiration as the next item describes, so RavenDB deletes nothing while you might still need it.
+- Turn off document expiration on the primary RavenDB database. This is not mandatory, but is recommended, because it gives a steadier copy. The migration never changes RavenDB, so expiration keeps deleting old messages and event log items during the copy. That can skip a message, or stop a category until you retry it. A normal start on RavenDB turns expiration back on, so do this after ServiceControl last runs on RavenDB, which is after step 3 if you run it:
   1. Stop ServiceControl.
   2. For an embedded database, start ServiceControl with `--maint`, with `ServiceControl/StorageType` still set to RavenDB. Maintenance mode runs RavenDB so that Studio can reach it, and it does not turn expiration back on.
   3. In RavenDB Studio, [turn off document expiration](https://docs.ravendb.net/6.2/studio/database/settings/document-expiration) for the primary database.
@@ -171,7 +171,7 @@ ServiceControl is open and works as usual while the optional categories copy. Yo
 - The ServicePulse activity feed. It shows when a category fails and when RavenDB cannot be reached.
 - The output of `--migration-status`. This command does not open RavenDB, so you can run it at any time.
 
-If the copy slows down your production work, pause the category in ServicePulse and resume it later. Or raise `ServiceControl/Migration/ThrottlePauseMilliseconds` and restart. This is the pause between two background batches. The default is 100 milliseconds.
+If the copy slows down your production work, raise `ServiceControl/Migration/ThrottlePauseMilliseconds` and restart. This is the pause between two background batches. The default is 100 milliseconds. To stop a category for a while, pause it in ServicePulse and resume it later. Abandon it only if you no longer want its data.
 
 > [!IMPORTANT]
 > Retry or abandon a Failed optional category in ServicePulse. No command does it. Until you do, it stays Failed, and `--migration-status` shows it.

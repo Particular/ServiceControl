@@ -42,6 +42,7 @@ class EventLogMigrationTargetTests : ErrorIngestionTestBase
             ("EventLogItem/MessageFailures/MessageFailed/2", Item("on the cutoff", Now.AddDays(-14))),
             ("EventLogItem/MessageFailures/MessageFailed/3", Item("fresh", Now.AddDays(-1))));
 
+        await EventLogDataStore.Add(Item("swept by the sweeper", Now.AddDays(-14).AddMinutes(-1)));
         await RunRetentionSweep();
 
         using (Assert.EnterMultipleScope())
@@ -50,6 +51,7 @@ class EventLogMigrationTargetTests : ErrorIngestionTestBase
             Assert.That(result.SkippedRows.Select(row => row.SourceId), Is.EqualTo(new[] { "EventLogItem/MessageFailures/MessageFailed/1" }));
             Assert.That(result.SkipReasons[MigrationSkipReason.PastRetention], Is.EqualTo(1));
             Assert.That(MigrationSkipReason.PastRetention.IsBenign(), Is.True, "an expired item is a row the sweeper would delete anyway, so it is counted but never a fault");
+            Assert.That(await Descriptions(), Does.Not.Contain("swept by the sweeper"), "the sweep deleted nothing, so the copied items surviving proves nothing");
             Assert.That(await Descriptions(), Is.EquivalentTo(new[] { "on the cutoff", "fresh" }), "the sweeper deleted a row the copy wrote, so the copy and the sweeper disagree on the cutoff");
             Assert.That(await Target.Count(Category), Is.EqualTo(2), "the target's count has to see what was copied");
         }

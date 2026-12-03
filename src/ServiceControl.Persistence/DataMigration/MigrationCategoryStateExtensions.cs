@@ -20,13 +20,14 @@ public static class MigrationCategoryStateExtensions
               or MigrationCategoryState.CompleteWithErrors;
 
     /// <summary>
-    /// The word the operator reads for a stored state: Done, Abandoned, Failed or Copying.
+    /// The word the operator reads for a stored state: Done, Abandoned, Failed, Paused or Copying.
     /// </summary>
     public static string CustomerState(this MigrationCategoryState state) => state switch
     {
         MigrationCategoryState.Complete => "Done",
         MigrationCategoryState.Abandoned => "Abandoned",
         MigrationCategoryState.Halted or MigrationCategoryState.CompleteWithErrors => "Failed",
+        MigrationCategoryState.Paused => "Paused",
         MigrationCategoryState.NotStarted or MigrationCategoryState.InProgress or MigrationCategoryState.Blocked => "Copying",
         _ => state.ToString()
     };
