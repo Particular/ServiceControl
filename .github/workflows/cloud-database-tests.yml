@@ -12,7 +12,7 @@ on:
   workflow_dispatch:
     inputs:
       image-tag:
-        description: Tag of the ServiceControl container images to smoke test against the database. Leave empty to run the persistence and acceptance suites instead.
+        description: Container image tag (optional)
         required: false
         type: string
         default: ''
@@ -166,7 +166,6 @@ jobs:
           # previous attempt's server may still be there or still be deleting.
           name: sc-ct-${{ github.run_id }}-${{ github.run_attempt }}
       - name: Wait for build
-        if: inputs.image-tag == ''
         wait: build
       - name: Log in to GitHub container registry
         if: inputs.image-tag != ''
