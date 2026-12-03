@@ -24,6 +24,8 @@ using NUnit.Framework;
 using Particular.LicensingComponent.BrokerThroughput;
 using Particular.LicensingComponent.Contracts;
 using Particular.LicensingComponent.Persistence;
+using Raven.Client.Documents.Commands.Batches;
+using Raven.Client.Documents.Operations;
 using ServiceControl.Persistence.EFCore;
 using Particular.ServiceControl.Hosting;
 using ServiceBus.Management.Infrastructure.Settings;
@@ -273,14 +275,17 @@ abstract class MigrationAcceptanceTest
     protected Task SeedSourceRetryHistory(RetryHistory history) =>
         SeedSource(("RetryOperations/History", history));
 
-    // The id is the one the RavenDB persister gives a claim, retyped because this project cannot reference that persister.
+    // The patch the RavenDB persister writes a claim with, retyped because this project cannot reference it, so the claim has no collection.
     protected async Task SeedSourceRetryClaim(string uniqueMessageId)
     {
-        var document = new { FailedMessageId = $"FailedMessages/{uniqueMessageId}", RetryBatchId = "RetryBatches/forwarded" };
+        var createIfMissing = new PatchRequest
+        {
+            Script = "this.FailedMessageId = args.MessageId; this.RetryBatchId = args.BatchDocumentId",
+            Values = { ["MessageId"] = $"FailedMessages/{uniqueMessageId}", ["BatchDocumentId"] = "RetryBatches/forwarded" }
+        };
 
         using var session = SourceStore.OpenAsyncSession(Source.PrimaryDatabase);
-        await session.StoreAsync(document, $"FailedMessageRetries/{uniqueMessageId}");
-        session.Advanced.GetMetadataFor(document)["@collection"] = "FailedMessageRetries";
+        session.Advanced.Defer(new PatchCommandData($"FailedMessageRetries/{uniqueMessageId}", null, new PatchRequest { Script = "" }, createIfMissing));
         await session.SaveChangesAsync();
     }
 

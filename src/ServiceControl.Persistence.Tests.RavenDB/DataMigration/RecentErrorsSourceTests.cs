@@ -209,12 +209,8 @@ class RecentErrorsSourceTests : RavenMigrationSourceTestBase
         return DateTime.SpecifyKind(session.Advanced.GetLastModifiedFor(loaded).Value, DateTimeKind.Utc);
     }
 
-    async Task SeedClaim(FailedMessage message)
-    {
-        using var session = DocumentStore.OpenAsyncSession();
-        await session.StoreAsync(new FailedMessageRetry { FailedMessageId = message.Id, RetryBatchId = "RetryBatches/forwarded" }, RetryDocumentDataStore.MakeFailedMessageRetriesDocumentId(message.UniqueMessageId));
-        await session.SaveChangesAsync();
-    }
+    // Through the retry batch store, because ServiceControl writes claims with no collection, and a lookup scoped to one must not pass here.
+    Task SeedClaim(FailedMessage message) => RetryBatchStore.AssignMessagesToBatch("RetryBatches/forwarded", [message.UniqueMessageId]);
 
     async Task<List<MigrationRow>> ReadAll()
     {

@@ -43,6 +43,33 @@ class RetryIssuedFailedMessageSourceTests : RavenMigrationSourceTestBase
     }
 
     [Test]
+    public async Task Resolves_the_claims_of_a_batch_too_large_to_load_by_id_in_one_request()
+    {
+        var messages = new List<FailedMessage>();
+        for (var i = 0; i < 25; i++)
+        {
+            messages.Add(await SeedOld(FailedMessageStatus.RetryIssued));
+        }
+
+        var claimed = messages.Where((_, i) => i % 2 == 0).ToArray();
+        foreach (var message in claimed)
+        {
+            await SeedClaim(message);
+        }
+
+        await CompleteDatabaseOperation();
+
+        await using var source = await OpenMigrationSource();
+        var rows = (await CollectBatches(source, Category, batchSize: 100))[0].Rows.Where(row => row.SourceId != newestUnresolved.Id).ToList();
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(rows.Select(row => row.SourceId), Is.EquivalentTo(messages.Select(message => message.Id)), "all 25 claim ids must reach one lookup, or the batch is not too large to load by id");
+            Assert.That(rows.Where(row => (bool)row.Metadata[MigrationMetadataKeys.RetryClaimHeld]!).Select(row => row.SourceId), Is.EquivalentTo(claimed.Select(message => message.Id)), "only the messages seeded with a claim are marked as holding one");
+        }
+    }
+
+    [Test]
     public async Task Reads_a_message_that_holds_a_claim_whatever_its_status_and_no_message_without_one()
     {
         var unresolved = await SeedOld(FailedMessageStatus.Unresolved);
@@ -91,7 +118,7 @@ class RetryIssuedFailedMessageSourceTests : RavenMigrationSourceTestBase
         var gone = new IngestedFailure().ToFailedMessage(FailedMessageStatus.Archived);
         var present = await SeedOld(FailedMessageStatus.Archived);
         await SeedClaim(present);
-        await SeedClaim(FailedMessageIdGenerator.MakeDocumentId(gone.UniqueMessageId), gone.UniqueMessageId);
+        await SeedClaim(gone.UniqueMessageId);
         await CompleteDatabaseOperation();
 
         Assert.That((await ReadAll()).Select(row => row.SourceId), Is.EqualTo(new[] { present.Id }));
@@ -182,14 +209,10 @@ class RetryIssuedFailedMessageSourceTests : RavenMigrationSourceTestBase
         Assert.That(row.Metadata[MigrationMetadataKeys.LastModified], Is.Not.Null, "the target needs the time the status changed, and a loaded document carries it in its metadata like a streamed one");
     }
 
-    async Task SeedClaim(FailedMessage message) => await SeedClaim(message.Id, message.UniqueMessageId);
+    Task SeedClaim(FailedMessage message) => SeedClaim(message.UniqueMessageId);
 
-    async Task SeedClaim(string failedMessageId, string uniqueMessageId)
-    {
-        using var session = DocumentStore.OpenAsyncSession();
-        await session.StoreAsync(new FailedMessageRetry { FailedMessageId = failedMessageId, RetryBatchId = "RetryBatches/forwarded" }, RetryDocumentDataStore.MakeFailedMessageRetriesDocumentId(uniqueMessageId));
-        await session.SaveChangesAsync();
-    }
+    // Through the retry batch store, because ServiceControl writes claims with no collection, and a lookup scoped to one must not pass here.
+    Task SeedClaim(string uniqueMessageId) => RetryBatchStore.AssignMessagesToBatch("RetryBatches/forwarded", [uniqueMessageId]);
 
     async Task<List<MigrationRow>> ReadAll()
     {
