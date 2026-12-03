@@ -289,22 +289,26 @@ jobs:
           if ($LASTEXITCODE -ne 0 -or -not $gateway) { throw 'Could not find the gateway of the Docker bridge network.' }
 
           # The public URL is what RavenDB reports in its topology, so clients must be able to reach it.
-          docker run --detach --name sc-smoke-ravendb --publish 8080:8080 --env RAVEN_ServerUrl=http://0.0.0.0:8080 --env "RAVEN_PublicServerUrl=http://${gateway}:8080" "$Env:IMAGE_REGISTRY/servicecontrol-ravendb:$Env:IMAGE_TAG"
+          # Requests through the published port arrive from the bridge gateway, not loopback, and RavenDB
+          # allows unsecured access only from loopback by default.
+          docker run --detach --name sc-smoke-ravendb --publish 8080:8080 --env RAVEN_ServerUrl=http://0.0.0.0:8080 --env "RAVEN_PublicServerUrl=http://${gateway}:8080" --env RAVEN_Security_UnsecuredAccessAllowed=PrivateNetwork "$Env:IMAGE_REGISTRY/servicecontrol-ravendb:$Env:IMAGE_TAG"
           if ($LASTEXITCODE -ne 0) { throw 'Could not start the RavenDB container.' }
 
           $ready = $false
+          $lastError = 'no request completed'
           $deadline = (Get-Date).AddMinutes(2)
           while (-not $ready -and (Get-Date) -lt $deadline) {
             try {
               Invoke-WebRequest "http://${gateway}:8080/build/version" -TimeoutSec 5 | Out-Null
               $ready = $true
             } catch {
+              $lastError = $_.Exception.Message
               Start-Sleep -Seconds 2
             }
           }
           if (-not $ready) {
             docker logs sc-smoke-ravendb
-            throw 'RavenDB did not answer within two minutes.'
+            throw "RavenDB did not answer within two minutes. Last error: $lastError"
           }
       - name: Run container smoke tests
         env:
