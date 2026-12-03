@@ -340,6 +340,20 @@ class MessagesViewDataStoreTests : ErrorIngestionTestBase
         await AssertSearchFinds("zarquon", matching);
     }
 
+    [TestCase("""{"Email":"bob.smith@example.org"}""", "bob.smith@example.org")]
+    [TestCase("""{"Url":"https://shop.example.com/orders/42"}""", "https://shop.example.com/orders/42")]
+    [TestCase("""{"OrderId":"order-1234","Email":"bob@example.org"}""", "order-1234")]
+    [TestCase("""{"City":"Zürich","Email":"x@example.org"}""", "Zürich")]
+    [TestCase("""{"Customer":{"Emails":["ann@example.org","ann.b@example.co.uk"]}}""", "ann.b@example.co.uk")]
+    public async Task Searches_a_compact_json_body_that_contains_a_domain_name(string body, string searchTerms)
+    {
+        var matching = new IngestedFailure { ContentType = "application/json", Body = Encoding.UTF8.GetBytes(body) };
+
+        await Ingest(matching, new IngestedFailure());
+
+        await AssertSearchFinds(searchTerms, matching);
+    }
+
     /// <summary>
     /// The full name is a single token to the PostgreSQL parser, which is why the index carries a
     /// separator stripped copy of the message type.

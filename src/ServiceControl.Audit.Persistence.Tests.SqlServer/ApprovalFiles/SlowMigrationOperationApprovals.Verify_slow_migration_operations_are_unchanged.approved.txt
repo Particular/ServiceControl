@@ -24,3 +24,22 @@
         END
 20261126035956_AddEndpointTimeSentIndex
     CreateIndex IX_AuditMessages_ReceivingEndpointName_TimeSent on AuditMessages (ReceivingEndpointName, TimeSent)
+20261202030011_AddBodySearchText
+    Sql
+        IF EXISTS (SELECT 1 FROM sys.fulltext_indexes WHERE object_id = OBJECT_ID('AuditMessages'))
+        BEGIN
+            DROP FULLTEXT INDEX ON AuditMessages;
+        END
+    Sql
+        IF COL_LENGTH('AuditMessages', 'BodySearchText') IS NULL
+        BEGIN
+            ALTER TABLE AuditMessages ADD BodySearchText AS REPLACE(REPLACE(BodyText, N'":', N'": '), N',"', N', "');
+        END
+    Sql
+        IF NOT EXISTS (SELECT 1 FROM sys.fulltext_indexes WHERE object_id = OBJECT_ID('AuditMessages'))
+        BEGIN
+            EXEC('CREATE FULLTEXT INDEX ON AuditMessages(HeadersJson LANGUAGE 0, BodySearchText LANGUAGE 0)
+                      KEY INDEX IX_AuditMessages_Id
+                      ON ServiceControlFullTextCatalog
+                      WITH (CHANGE_TRACKING AUTO, STOPLIST = OFF)');
+        END

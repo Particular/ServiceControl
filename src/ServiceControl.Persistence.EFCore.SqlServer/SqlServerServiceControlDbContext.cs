@@ -14,6 +14,7 @@ public class SqlServerServiceControlDbContext(DbContextOptions<SqlServerServiceC
         base.OnModelCreating(modelBuilder);
         modelBuilder.ApplyConfiguration(new FailedMessageConfiguration());
         modelBuilder.ApplyConfiguration(new FailedMessageGroupConfiguration());
+        BodySearchText.Register(modelBuilder);
     }
 
     public override bool IsDuplicateKeyException(DbUpdateException exception)

@@ -33,3 +33,22 @@
 20260928064709_WidenMessageId
     AlterColumn FailedMessages.MessageId nvarchar(450) null -> nvarchar(max) null
     AlterColumn FailedErrorImports.MessageId nvarchar(450) not null -> nvarchar(max) not null
+20261202025926_AddBodySearchText
+    Sql
+        IF EXISTS (SELECT 1 FROM sys.fulltext_indexes WHERE object_id = OBJECT_ID('FailedMessages'))
+        BEGIN
+            DROP FULLTEXT INDEX ON FailedMessages;
+        END
+    Sql
+        IF COL_LENGTH('FailedMessages', 'BodySearchText') IS NULL
+        BEGIN
+            ALTER TABLE FailedMessages ADD BodySearchText AS REPLACE(REPLACE(BodyText, N'":', N'": '), N',"', N', "');
+        END
+    Sql
+        IF NOT EXISTS (SELECT 1 FROM sys.fulltext_indexes WHERE object_id = OBJECT_ID('FailedMessages'))
+        BEGIN
+            EXEC('CREATE FULLTEXT INDEX ON FailedMessages(HeadersJson LANGUAGE 0, BodySearchText LANGUAGE 0)
+                      KEY INDEX PK_FailedMessages
+                      ON ServiceControlFullTextCatalog
+                      WITH (CHANGE_TRACKING AUTO, STOPLIST = OFF)');
+        END
