@@ -11,6 +11,11 @@ on:
         default: ''
   workflow_dispatch:
     inputs:
+      image-tag:
+        description: Tag of the ServiceControl container images to smoke test against the database. Leave empty to run the persistence and acceptance suites instead.
+        required: false
+        type: string
+        default: ''
       target:
         description: Which managed database to test against
         required: true

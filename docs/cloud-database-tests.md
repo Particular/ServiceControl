@@ -11,7 +11,7 @@ The `Cloud database tests` workflow (`.github/workflows/cloud-database-tests.yml
 
 ## Container smoke tests
 
-When the release workflow calls the workflow, it passes `image-tag`, the release tag. Each target then runs the [container smoke tests](../tools/testing-tool/TestingTool.ContainerSmokeTests/README.md) instead of the persistence and acceptance suites. The tests start the released primary, audit and monitoring images against the provisioned database, which also serves as the transport. Message bodies go to the file system. Nightly and manual runs have no image tag and run the persistence and acceptance suites, so the token authentication fixtures below run only there.
+When the release workflow calls the workflow, it passes `image-tag`, the release tag. Each target then runs the [container smoke tests](../tools/testing-tool/TestingTool.ContainerSmokeTests/README.md) instead of the persistence and acceptance suites. The tests start the released primary, audit and monitoring images against the provisioned database, which also serves as the transport. Message bodies go to the file system. A manual run can set `image-tag` to the tag of any published image set, for example `7.0.3`. Nightly runs and manual runs without it run the persistence and acceptance suites, so the token authentication fixtures below run only there.
 
 ## Schema cleanup
 
