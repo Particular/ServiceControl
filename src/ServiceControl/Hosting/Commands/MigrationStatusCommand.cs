@@ -44,7 +44,7 @@ class MigrationStatusCommand : AbstractCommand
         var checkpointStore = app.Services.GetService<IMigrationCheckpointStore>()
             ?? throw new InvalidOperationException($"There is no migration to report: the {settings.StorageType} persistence keeps no migration checkpoints.");
         var checkpoints = await checkpointStore.ReadAll(cancellationToken);
-        var view = MigrationStatusView.Build(checkpoints, CopyStep.AlwaysCopiedOptionalCategoryIds);
+        var view = MigrationStatusView.Build(checkpoints);
         var byId = checkpoints.ToDictionary(checkpoint => checkpoint.CategoryId, StringComparer.Ordinal);
 
         Console.Out.WriteLine("ServiceControl migration status");

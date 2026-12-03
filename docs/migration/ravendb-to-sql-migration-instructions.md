@@ -65,7 +65,7 @@ Get the data ready:
   - every message that holds a retry claim, whatever its age
   - every message, in any status, that changed less than an hour before the newest unresolved message changed, or after it
 
-  A retry, archive or resolve after the newest failure lands in that set too, so it makes the outage longer. Other older messages copy after ServiceControl opens: the unresolved ones at once, and the archived and resolved ones when you start that copy in ServicePulse. The overview explains [how the cutoff is found](ravendb-to-sql-migration-overview.md#recent-errors), and the one case where a large archive makes the outage longer.
+  A retry, archive or resolve after the newest failure lands in that set too, so it makes the outage longer. Other older messages copy after ServiceControl opens, once you start their copy in ServicePulse. The overview explains [how the cutoff is found](ravendb-to-sql-migration-overview.md#recent-errors), and the one case where a large archive makes the outage longer.
 - Run `--import-failed-errors` while the instance is still on RavenDB. These are messages that ServiceControl took off the error queue but could not store. The migration copies them either way, but imported ones arrive as ordinary failed messages.
 - Let retry, archive and unarchive operations finish on RavenDB before you stop ServiceControl. The offline command refuses to copy while any of this work is unfinished, and stopping ServiceControl does not finish it.
 - Back up both RavenDB databases before step 4. RavenDB is your only way back if the migration fails. If you cannot back them up.
@@ -145,7 +145,7 @@ Outside a container, the command logs to its own file for each run, named `migra
 
 ## Step 5: Start ServiceControl
 
-After the offline command exits with 0, start the ServiceControl service or container. ServiceControl detects the migration from SQL checkpoints. It starts copying the unresolved failed messages and the group comments at once. It copies no other optional data until you start it in ServicePulse.
+After the offline command exits with 0, start the ServiceControl service or container. ServiceControl detects the migration from SQL checkpoints. It copies no optional data until you start it in ServicePulse.
 
 Normal startup refuses an unfinished required copy and tells you to run `--start-data-migration`; it never resumes that copy itself.
 
@@ -156,9 +156,11 @@ If something goes wrong, read [If something goes wrong](#if-something-goes-wrong
 
 ## Step 6: Copy the optional data in ServicePulse
 
-The unresolved failed messages and the group comments copy in the background as soon as ServiceControl opens. They have no window and no setting turns them off, so every unresolved message is copied however old it is. Group comments appear in ServicePulse as their batches commit, after the unresolved failed messages category is Done or Abandoned.
+ServiceControl copies an optional category only after you start it in ServicePulse. A started category copies in the background, and carries on after a restart.
 
-The other two optional categories, the event log and the archived and resolved failed messages, also copy in the background. Start each one in ServicePulse, and choose its window there: how many days back it copies. By default the window is the retention period of the instance, so everything RavenDB still holds is copied. A window longer than the retention period copies nothing extra. If you do not want a category, abandon it in ServicePulse.
+The unresolved failed messages and the group comments have no window, so every unresolved message is copied however old it is. Group comments copy only after the unresolved failed messages category is Done or Abandoned, and appear in ServicePulse as they copy.
+
+The other two optional categories, the event log and the archived and resolved failed messages, have a window: how many days back the category copies. Choose it when you start the category in ServicePulse. By default the window is the retention period of the instance, so everything RavenDB still holds is copied. A window longer than the retention period copies nothing extra. If you do not want a category, abandon it in ServicePulse.
 
 ServiceControl is open and works as usual while the optional categories copy. You can see the progress in three places:
 

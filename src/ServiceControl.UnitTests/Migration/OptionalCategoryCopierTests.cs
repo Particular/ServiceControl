@@ -3,6 +3,7 @@ namespace ServiceControl.UnitTests.Migration;
 using System;
 using System.Collections.Generic;
 using System.Threading;
+using System.Threading.Channels;
 using System.Threading.Tasks;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -19,7 +20,7 @@ class OptionalCategoryCopierTests
     public async Task A_persister_without_checkpoints_needs_no_source_or_target()
     {
         using var services = new ServiceCollection().BuildServiceProvider();
-        await Run(services);
+        await RunOnePass(services);
     }
 
     [Test]
@@ -28,7 +29,7 @@ class OptionalCategoryCopierTests
         using var services = new ServiceCollection()
             .AddSingleton<IMigrationCheckpointStore>(new InMemoryMigrationCheckpointStore())
             .BuildServiceProvider();
-        await Run(services);
+        await RunOnePass(services);
     }
 
     [TestCase(MigrationCategoryState.Complete)]
@@ -40,18 +41,55 @@ class OptionalCategoryCopierTests
         var store = new InMemoryMigrationCheckpointStore();
         var checkpoint = await store.Upsert(new MigrationCheckpoint(MigrationCategoryIds.EventLog, state, null, 0, 0, null, null, null, null, null, null));
         using var services = new ServiceCollection().AddSingleton<IMigrationCheckpointStore>(store).BuildServiceProvider();
-        await Run(services);
+        await RunOnePass(services);
         Assert.That(await store.Read(checkpoint.CategoryId), Is.EqualTo(checkpoint));
     }
 
-    static async Task Run(ServiceProvider services)
+    [Test]
+    public async Task A_wake_runs_another_pass()
+    {
+        using var services = new ServiceCollection()
+            .AddSingleton<IMigrationCheckpointStore>(new InMemoryMigrationCheckpointStore())
+            .BuildServiceProvider();
+        var passes = new PassCountingServices(services);
+        using var copier = new OptionalCategoryCopier(passes, null, new StartedLifetime(), new ErrorLogger());
+        await copier.StartAsync(CancellationToken.None);
+        await passes.NextPass();
+
+        copier.Wake();
+
+        Assert.That(async () => await passes.NextPass(), Throws.Nothing, "a wake after the first pass runs a second one");
+        await copier.StopAsync(CancellationToken.None);
+    }
+
+    static async Task RunOnePass(ServiceProvider services)
     {
         var logger = new ErrorLogger();
-        using var copier = new OptionalCategoryCopier(services, null, new StartedLifetime(), logger);
+        var passes = new PassCountingServices(services);
+        using var copier = new OptionalCategoryCopier(passes, null, new StartedLifetime(), logger);
         await copier.StartAsync(CancellationToken.None);
-        await copier.ExecuteTask.WaitAsync(TimeSpan.FromSeconds(10));
+        await passes.NextPass();
+        // Stopping waits for the pass to end, because the pass does not stop for the token until it waits for a wake.
         await copier.StopAsync(CancellationToken.None);
         Assert.That(logger.Errors, Is.Empty, "an idle copier must not attempt to resolve or open a source or target");
+    }
+
+    // Each pass starts by asking for the checkpoint store, so each request marks a pass.
+    sealed class PassCountingServices(IServiceProvider inner) : IServiceProvider
+    {
+        readonly Channel<bool> passes = Channel.CreateUnbounded<bool>();
+
+        public object GetService(Type serviceType)
+        {
+            if (serviceType == typeof(IMigrationCheckpointStore))
+            {
+                passes.Writer.TryWrite(true);
+            }
+
+            return inner.GetService(serviceType);
+        }
+
+        public async Task NextPass() => await passes.Reader.ReadAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(10));
     }
 
     sealed class ErrorLogger : ILogger<OptionalCategoryCopier>

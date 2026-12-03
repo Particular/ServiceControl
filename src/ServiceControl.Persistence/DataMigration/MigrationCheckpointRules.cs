@@ -7,7 +7,7 @@ public static class MigrationCheckpointRules
     /// <summary>
     /// Whether the category is still work left before the migration is finished: it is not Complete or Abandoned,
     /// unless it is an optional category that never started and is not selected. <paramref name="selected" /> is
-    /// true when the category's window is above zero, and is ignored for a required category.
+    /// true when ServicePulse has written the category's row, and is ignored for a required category.
     /// </summary>
     public static bool IsOutstanding(this MigrationCheckpoint checkpoint, MigrationCategoryKind kind, bool selected) =>
         !checkpoint.State.IsFinished()

@@ -59,6 +59,7 @@ abstract class MigrationAcceptanceTest
     readonly List<string> setVariables = [];
     CancellationTokenSource hostCancellation;
     Task runningHost;
+    IServiceProvider hostServices;
 
     ServiceProvider targetServices;
     IMigrationCheckpointStore targetCheckpointStore;
@@ -374,6 +375,9 @@ abstract class MigrationAcceptanceTest
         await RunHostUntilTheApiAnswers(customize);
     }
 
+    // Stands in for ServicePulse starting an optional category with no window, which the host copies once it opens.
+    protected Task StartOptionalCategory(string categoryId) => SeedCheckpoint(categoryId, MigrationCategoryState.NotStarted);
+
     protected static async Task ExpectExitCode(Task<int> migration) =>
         Assert.That(await migration, Is.Zero, "the exit code of --start-data-migration, which its verify step sets");
 
@@ -392,12 +396,19 @@ abstract class MigrationAcceptanceTest
     }
 
     // ApplicationStarted fires only after every hosted service's StartedAsync, which is where the marker is written.
-    protected static Action<WebApplicationBuilder> SignallingOnceStarted(TaskCompletionSource started, Action<WebApplicationBuilder> customize) =>
+    protected Action<WebApplicationBuilder> SignallingOnceStarted(TaskCompletionSource started, Action<WebApplicationBuilder> customize) =>
         builder =>
         {
-            builder.Services.AddHostedService(provider => new SignalWhenStarted(provider.GetRequiredService<IHostApplicationLifetime>(), started));
+            builder.Services.AddHostedService(provider =>
+            {
+                hostServices = provider;
+                return new SignalWhenStarted(provider.GetRequiredService<IHostApplicationLifetime>(), started);
+            });
             customize?.Invoke(builder);
         };
+
+    // Stands in for the API that starts an optional category, which wakes the copier after writing the row.
+    protected void WakeOptionalCategoryCopier() => hostServices.GetRequiredService<OptionalCategoryCopier>().Wake();
 
     sealed class SignalWhenStarted(IHostApplicationLifetime lifetime, TaskCompletionSource started) : IHostedService
     {

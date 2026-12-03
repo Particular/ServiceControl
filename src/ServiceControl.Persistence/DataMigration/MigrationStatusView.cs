@@ -29,16 +29,16 @@ public sealed record MigrationCategoryStatus(
 
 public static class MigrationStatusView
 {
-    public static IReadOnlyList<MigrationCategoryStatus> Build(IReadOnlyList<MigrationCheckpoint> checkpoints, IReadOnlyCollection<string> selectedOptionalCategoryIds)
+    public static IReadOnlyList<MigrationCategoryStatus> Build(IReadOnlyList<MigrationCheckpoint> checkpoints)
     {
         var byId = checkpoints.ToDictionary(checkpoint => checkpoint.CategoryId);
 
         return [.. MigrationCategoryRegistry.WithUnknownRows(checkpoints).Select(category =>
         {
-            // Selection comes from the settings, because a selected category nothing has started has no row, and an old row may come from a wider selection.
-            var selected = category.Kind == MigrationCategoryKind.Required || selectedOptionalCategoryIds.Contains(category.Id);
-
             var checkpoint = byId.GetValueOrDefault(category.Id);
+
+            // ServicePulse selects an optional category by writing its row.
+            var selected = category.Kind == MigrationCategoryKind.Required || checkpoint is not null;
 
             // A category nothing will copy is not outstanding, so it is offered nothing.
             var outstanding = checkpoint?.IsOutstanding(category.Kind, selected) ?? selected;

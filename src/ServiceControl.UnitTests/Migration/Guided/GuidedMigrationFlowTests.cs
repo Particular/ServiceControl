@@ -97,7 +97,7 @@ class GuidedMigrationFlowTests
     }
 
     [Test]
-    public async Task The_offline_command_seeds_only_the_optional_rows_without_a_window_and_a_settled_run_still_exits_0()
+    public async Task The_offline_command_seeds_no_optional_row_and_a_settled_run_still_exits_0()
     {
         var harness = new GuidedMigrationHarness();
         // This build's source cannot read the optional categories, so this stands in for a later source that can.
@@ -106,9 +106,8 @@ class GuidedMigrationFlowTests
         using (Assert.EnterMultipleScope())
         {
             Assert.That(await harness.Run(GuidedMigrationArguments.Unattended), Is.Zero, "the optional categories have not started, and that is not a fault");
-            Assert.That((await harness.Store.Read(MigrationCategoryIds.UnresolvedFailedMessages))?.State, Is.EqualTo(MigrationCategoryState.NotStarted), "the online copier runs only categories that have a row");
-            Assert.That((await harness.Store.Read(MigrationCategoryIds.GroupComments))?.State, Is.EqualTo(MigrationCategoryState.NotStarted));
-            Assert.That(await harness.Store.Read(MigrationCategoryIds.EventLog), Is.Null, "ServicePulse starts the windowed optional categories, so the offline command saves no row for one");
+            Assert.That(await harness.Store.ReadAll(), Has.None.Matches<MigrationCheckpoint>(checkpoint => MigrationCategoryRegistry.KindOf(checkpoint.CategoryId) == MigrationCategoryKind.Optional),
+                "ServicePulse starts every optional category, so the offline command saves no row for one");
         }
 
         var startedAt = harness.Clock.GetUtcNow().UtcDateTime;

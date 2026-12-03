@@ -40,6 +40,7 @@ class When_the_source_holds_unfinished_operations : MigrationAcceptanceTest
         var failure = new IngestedFailure();
         await SeedSourceWithBody(failure.ToFailedMessage(), failure.Body, failure.ContentType);
         await MigrateCommand.Run(Settings, null);
+        await StartOptionalCategory(MigrationCategoryIds.UnresolvedFailedMessages);
         await SeedSource(($"RetryBatches/{Guid.NewGuid()}", new { Status = 2 }));
 
         await RunHostUntilTheApiAnswers();

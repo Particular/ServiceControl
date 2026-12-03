@@ -66,24 +66,26 @@ class When_an_optional_category_is_started : MigrationAcceptanceTest
     }
 
     [Test]
-    public async Task Without_a_row_neither_category_is_copied()
+    public async Task Without_a_row_no_optional_category_is_copied()
     {
         var archived = new IngestedFailure();
         await SeedEventLogItems(3);
         await SeedArchived(archived);
 
         await ExpectExitCode(MigrateCommand.Run(MigrationSettings()));
+        // Started only so its finish shows that the host's first pass has run.
+        await StartOptionalCategory(MigrationCategoryIds.UnresolvedFailedMessages);
         await RunHostUntilTheApiAnswers();
 
         await WaitUntil(
-            async () => (await ReadCheckpoint(MigrationCategoryIds.UnresolvedFailedMessages))?.State.IsFinished() == true
-                && (await ReadCheckpoint(MigrationCategoryIds.GroupComments))?.State.IsFinished() == true,
-            "the background copy finished the categories that have rows");
+            async () => (await ReadCheckpoint(MigrationCategoryIds.UnresolvedFailedMessages)).State.IsFinished(),
+            "the background copy finished the category that has a row");
 
         using (Assert.EnterMultipleScope())
         {
             Assert.That(await QueryTarget(db => db.EventLogItems.CountAsync(item => item.Description.StartsWith(SeededPrefix))), Is.Zero);
             Assert.That(await FindFailedMessage(archived.UniqueMessageId), Is.Null);
+            Assert.That(await ReadCheckpoint(MigrationCategoryIds.GroupComments), Is.Null);
             Assert.That(await ReadCheckpoint(MigrationCategoryIds.EventLog), Is.Null);
             Assert.That(await ReadCheckpoint(MigrationCategoryIds.ArchivedAndResolvedFailedMessages), Is.Null);
         }
@@ -95,6 +97,31 @@ class When_an_optional_category_is_started : MigrationAcceptanceTest
             Assert.That(StatusLine(status, MigrationCategoryIds.EventLog), Does.Contain("Not started"));
             Assert.That(StatusLine(status, MigrationCategoryIds.ArchivedAndResolvedFailedMessages), Does.Contain("Not started"));
         }
+    }
+
+    [Test]
+    public async Task A_category_started_while_the_host_runs_is_copied_without_a_restart()
+    {
+        await SeedEventLogItems(3);
+
+        await ExpectExitCode(MigrateCommand.Run(MigrationSettings()));
+        // Started only so its finish shows that the host's first pass has run before the event log row exists.
+        await StartOptionalCategory(MigrationCategoryIds.UnresolvedFailedMessages);
+        await RunHostUntilTheApiAnswers();
+
+        await WaitUntil(
+            async () => (await ReadCheckpoint(MigrationCategoryIds.UnresolvedFailedMessages)).State.IsFinished(),
+            "the background copy finished the category that had a row when the host started");
+
+        await StartCategory(MigrationCategoryIds.EventLog);
+        WakeOptionalCategoryCopier();
+
+        await WaitUntil(
+            async () => (await ReadCheckpoint(MigrationCategoryIds.EventLog)).State == MigrationCategoryState.Complete,
+            "the running host copied the event log started after it opened",
+            TimeSpan.FromMinutes(2));
+
+        Assert.That(await QueryTarget(db => db.EventLogItems.CountAsync(item => item.Description.StartsWith(SeededPrefix))), Is.EqualTo(3));
     }
 
     [Test]
