@@ -151,6 +151,10 @@ jobs:
             Write-Output '::warning title=Smoke scenario disabled::SQLServer-local-sqlserver-S3 is commented out because no installer creates an S3 bucket. Message body storage S3 is not smoke tested.'
           }
 
+          if ($mode -eq 'smoke' -and (@($smoke | Where-Object { $_.transport -eq 'AmazonSQS' -and (-not $requested -or $requested -eq 'all' -or $_.storage -eq $requested) }))) {
+            Write-Output '::warning title=SNS topics not cleaned up::The Amazon SQS scenario leaves GHA- SNS topics behind. The shared cleanup workflow removes only SQS queues.'
+          }
+
           $all = if ($mode -eq 'smoke') { $smoke } else { $suites }
           $targets = if (-not $requested -or $requested -eq 'all') { $all } else { $all | Where-Object { $_.storage -eq $requested } }
 
@@ -227,7 +231,7 @@ jobs:
         if: matrix.azure
         with:
           creds: ${{ secrets.AZURE_ACI_CREDENTIALS }}
-      # Keep AWS clients and provisioner teardown in the database's region.
+      # Keep managed-database clients and provisioner teardown in the database's region.
       - name: Setup AWS environment variables
         if: matrix.aws
         run: |
@@ -251,26 +255,7 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      # The smoke scenario sets up only what its transport, storage and message body storage need,
-      # each step adding its part to the settings file for the containers. See
-      # tools/testing-tool/TestingTool.ContainerSmokeTests/README.md. The runner and the containers
-      # reach the local services through the address of Docker's bridge network on the runner.
-      - name: Create smoke test settings
-        if: needs.plan.outputs.mode == 'smoke'
-        env:
-          PARTICULARSOFTWARE_LICENSE: ${{ secrets.LICENSETEXT }}
-        run: |
-          $gateway = docker network inspect bridge --format '{{(index .IPAM.Config 0).Gateway}}'
-          if ($LASTEXITCODE -ne 0 -or -not $gateway) { throw 'Could not find the gateway of the Docker bridge network.' }
-
-          $config = Join-Path $Env:RUNNER_TEMP 'containers.json'
-          @{ PARTICULARSOFTWARE_LICENSE = $Env:PARTICULARSOFTWARE_LICENSE } | ConvertTo-Json | Set-Content $config
-
-          "DOCKER_GATEWAY=$gateway" | Out-File -FilePath $Env:GITHUB_ENV -Encoding utf8 -Append
-          "SC_CONTAINER_TESTS_CONFIG=$config" | Out-File -FilePath $Env:GITHUB_ENV -Encoding utf8 -Append
-          "SC_CONTAINER_TESTS_TAG=$Env:IMAGE_TAG" | Out-File -FilePath $Env:GITHUB_ENV -Encoding utf8 -Append
-      # Provisions the WSL2 Docker host that the containers run in on Windows. A no-op on Linux, but
-      # the SQL Server, PostgreSQL and RabbitMQ actions expect it to have run.
+      # The container installers require setup-wsl-action even on Linux.
       - name: Setup WSL
         if: needs.plan.outputs.mode == 'smoke' && (matrix.localSql || matrix.localPostgres || startsWith(matrix.transport, 'RabbitMQ'))
         uses: Particular/setup-wsl-action@v1.3.0
@@ -317,15 +302,18 @@ jobs:
       - name: Start RavenDB
         if: needs.plan.outputs.mode == 'smoke' && matrix.persistence == 'RavenDB'
         run: |
+          $gateway = docker network inspect bridge --format '{{(index .IPAM.Config 0).Gateway}}'
+          if ($LASTEXITCODE -ne 0 -or -not $gateway) { throw 'Could not find the gateway of the Docker bridge network.' }
+
           # The public URL is what RavenDB reports in its topology, so clients must be able to reach it.
-          docker run --detach --name sc-smoke-ravendb --publish 8080:8080 --env RAVEN_ServerUrl=http://0.0.0.0:8080 --env "RAVEN_PublicServerUrl=http://$($Env:DOCKER_GATEWAY):8080" "ghcr.io/particular/servicecontrol-ravendb:$Env:IMAGE_TAG"
+          docker run --detach --name sc-smoke-ravendb --publish 8080:8080 --env RAVEN_ServerUrl=http://0.0.0.0:8080 --env "RAVEN_PublicServerUrl=http://${gateway}:8080" "ghcr.io/particular/servicecontrol-ravendb:$Env:IMAGE_TAG"
           if ($LASTEXITCODE -ne 0) { throw 'Could not start the RavenDB container.' }
 
           $ready = $false
           $deadline = (Get-Date).AddMinutes(2)
           while (-not $ready -and (Get-Date) -lt $deadline) {
             try {
-              Invoke-WebRequest "http://$($Env:DOCKER_GATEWAY):8080/build/version" -TimeoutSec 5 | Out-Null
+              Invoke-WebRequest "http://${gateway}:8080/build/version" -TimeoutSec 5 | Out-Null
               $ready = $true
             } catch {
               Start-Sleep -Seconds 2
@@ -335,131 +323,108 @@ jobs:
             docker logs sc-smoke-ravendb
             throw 'RavenDB did not answer within two minutes.'
           }
-      # The installers export a localhost address, which is not the runner's from inside a container.
-      - name: Point local SQL Server at the Docker host
-        if: needs.plan.outputs.mode == 'smoke' && matrix.localSql
-        run: |
-          $builder = [System.Data.Common.DbConnectionStringBuilder]::new()
-          $builder.ConnectionString = $Env:ServiceControl_Persistence_SqlServer_ConnectionString
-          if ($builder['Server'] -notin 'localhost', '127.0.0.1') { throw 'The SQL Server connection string does not address the local host.' }
-          $builder['Server'] = $Env:DOCKER_GATEWAY
-          Write-Output "::add-mask::$($builder.ConnectionString)"
-          "ServiceControl_Persistence_SqlServer_ConnectionString=$($builder.ConnectionString)" | Out-File -FilePath $Env:GITHUB_ENV -Encoding utf8 -Append
-      - name: Point local PostgreSQL at the Docker host
-        if: needs.plan.outputs.mode == 'smoke' && matrix.localPostgres
-        run: |
-          $builder = [System.Data.Common.DbConnectionStringBuilder]::new()
-          $builder.ConnectionString = $Env:ServiceControl_Persistence_PostgreSql_ConnectionString
-          if ($builder['Host'] -notin 'localhost', '127.0.0.1') { throw 'The PostgreSQL connection string does not address the local host.' }
-          $builder['Host'] = $Env:DOCKER_GATEWAY
-          Write-Output "::add-mask::$($builder.ConnectionString)"
-          "ServiceControl_Persistence_PostgreSql_ConnectionString=$($builder.ConnectionString)" | Out-File -FilePath $Env:GITHUB_ENV -Encoding utf8 -Append
-      - name: Configure RabbitMQ transport
-        if: needs.plan.outputs.mode == 'smoke' && startsWith(matrix.transport, 'RabbitMQ')
-        env:
-          TRANSPORT: ${{ matrix.transport }}
-        run: |
-          $config = Get-Content $Env:SC_CONTAINER_TESTS_CONFIG -Raw | ConvertFrom-Json -AsHashtable
-          $config['TRANSPORTTYPE'] = $Env:TRANSPORT
-          # The tool accepts only the URI form, and the setup action exports host=127.0.0.1.
-          $config['CONNECTIONSTRING'] = "amqp://guest:guest@$($Env:DOCKER_GATEWAY):5672"
-          $config | ConvertTo-Json | Set-Content $Env:SC_CONTAINER_TESTS_CONFIG
-      - name: Configure Azure Service Bus transport
-        if: needs.plan.outputs.mode == 'smoke' && matrix.transport == 'NetStandardAzureServiceBus'
-        env:
-          TRANSPORT: ${{ matrix.transport }}
-        run: |
-          $config = Get-Content $Env:SC_CONTAINER_TESTS_CONFIG -Raw | ConvertFrom-Json -AsHashtable
-          $config['TRANSPORTTYPE'] = $Env:TRANSPORT
-          $config['CONNECTIONSTRING'] = $Env:ServiceControl_TransportTests_ASBS_ConnectionString
-          $config | ConvertTo-Json | Set-Content $Env:SC_CONTAINER_TESTS_CONFIG
-      - name: Configure SQL Server transport
-        if: needs.plan.outputs.mode == 'smoke' && matrix.transport == 'SQLServer'
-        env:
-          TRANSPORT: ${{ matrix.transport }}
-        run: |
-          $config = Get-Content $Env:SC_CONTAINER_TESTS_CONFIG -Raw | ConvertFrom-Json -AsHashtable
-          $config['TRANSPORTTYPE'] = $Env:TRANSPORT
-          $config['CONNECTIONSTRING'] = $Env:ServiceControl_Persistence_SqlServer_ConnectionString
-          $config | ConvertTo-Json | Set-Content $Env:SC_CONTAINER_TESTS_CONFIG
-      - name: Configure PostgreSQL transport
-        if: needs.plan.outputs.mode == 'smoke' && matrix.transport == 'PostgreSQL'
-        env:
-          TRANSPORT: ${{ matrix.transport }}
-        run: |
-          $config = Get-Content $Env:SC_CONTAINER_TESTS_CONFIG -Raw | ConvertFrom-Json -AsHashtable
-          $config['TRANSPORTTYPE'] = $Env:TRANSPORT
-          $config['CONNECTIONSTRING'] = $Env:ServiceControl_Persistence_PostgreSql_ConnectionString
-          $config | ConvertTo-Json | Set-Content $Env:SC_CONTAINER_TESTS_CONFIG
-
-          # Transport tables are addressed by quoted name, so a dotted queue name is one table.
-          'TestingTool__ServiceControlInputQueue="Particular.ServiceControl"' | Out-File -FilePath $Env:GITHUB_ENV -Encoding utf8 -Append
-          'TestingTool__MonitoringQueueName="Particular.Monitoring"' | Out-File -FilePath $Env:GITHUB_ENV -Encoding utf8 -Append
-      - name: Configure Amazon SQS transport
-        if: needs.plan.outputs.mode == 'smoke' && matrix.transport == 'AmazonSQS'
-        env:
-          TRANSPORT: ${{ matrix.transport }}
-          SQS_PREFIX: GHA-${{ github.run_id }}-${{ github.run_attempt }}-
-        run: |
-          $config = Get-Content $Env:SC_CONTAINER_TESTS_CONFIG -Raw | ConvertFrom-Json -AsHashtable
-          $config['TRANSPORTTYPE'] = $Env:TRANSPORT
-          # Credentials never go in the connection string. The tool reads them from this process
-          # and the containers from the settings file.
-          $config['CONNECTIONSTRING'] = "Region=$Env:AWS_REGION;QueueNamePrefix=$Env:SQS_PREFIX;TopicNamePrefix=$Env:SQS_PREFIX"
-          $config['AWS_REGION'] = $Env:AWS_REGION
-          $config['AWS_ACCESS_KEY_ID'] = $Env:AWS_ACCESS_KEY_ID
-          $config['AWS_SECRET_ACCESS_KEY'] = $Env:AWS_SECRET_ACCESS_KEY
-          $config | ConvertTo-Json | Set-Content $Env:SC_CONTAINER_TESTS_CONFIG
-      - name: Configure relational storage
-        if: needs.plan.outputs.mode == 'smoke' && matrix.persistence != 'RavenDB'
-        env:
-          PERSISTENCE: ${{ matrix.persistence }}
-          PROVIDER: ${{ matrix.provider }}
-        run: |
-          $config = Get-Content $Env:SC_CONTAINER_TESTS_CONFIG -Raw | ConvertFrom-Json -AsHashtable
-          $config['STORAGETYPE'] = $Env:PERSISTENCE
-          $config['DATABASE_CONNECTIONSTRING'] = (Get-Item "Env:ServiceControl_Persistence_$($Env:PROVIDER)_ConnectionString").Value
-          $config | ConvertTo-Json | Set-Content $Env:SC_CONTAINER_TESTS_CONFIG
-      - name: Configure RavenDB storage
-        if: needs.plan.outputs.mode == 'smoke' && matrix.persistence == 'RavenDB'
-        env:
-          PERSISTENCE: ${{ matrix.persistence }}
-        run: |
-          $config = Get-Content $Env:SC_CONTAINER_TESTS_CONFIG -Raw | ConvertFrom-Json -AsHashtable
-          $config['STORAGETYPE'] = $Env:PERSISTENCE
-          $config['RAVENDB_CONNECTIONSTRING'] = "http://$($Env:DOCKER_GATEWAY):8080"
-          $config | ConvertTo-Json | Set-Content $Env:SC_CONTAINER_TESTS_CONFIG
-      - name: Configure file system message bodies
-        if: needs.plan.outputs.mode == 'smoke' && matrix.bodystorage == 'FileSystem'
-        run: |
-          # The primary and audit instances each need their own body location.
-          $bodies = Join-Path $Env:RUNNER_TEMP 'bodies'
-          New-Item -ItemType Directory -Force "$bodies/primary", "$bodies/audit" | Out-Null
-          chmod -R 777 $bodies
-          if ($LASTEXITCODE -ne 0) { throw "Could not make $bodies writable for the containers." }
-
-          $config = Get-Content $Env:SC_CONTAINER_TESTS_CONFIG -Raw | ConvertFrom-Json -AsHashtable
-          $config['MESSAGEBODY_STORAGETYPE'] = 'FileSystem'
-          $config | ConvertTo-Json | Set-Content $Env:SC_CONTAINER_TESTS_CONFIG
-
-          "SC_CONTAINER_TESTS_MOUNTS=${bodies}:/bodies" | Out-File -FilePath $Env:GITHUB_ENV -Encoding utf8 -Append
-          'SC_CONTAINER_TESTS_PRIMARY_MESSAGEBODY_FILESYSTEM_STORAGEPATH=/bodies/primary' | Out-File -FilePath $Env:GITHUB_ENV -Encoding utf8 -Append
-          'SC_CONTAINER_TESTS_AUDIT_MESSAGEBODY_FILESYSTEM_STORAGEPATH=/bodies/audit' | Out-File -FilePath $Env:GITHUB_ENV -Encoding utf8 -Append
-      - name: Configure Azure Blob message bodies
-        if: needs.plan.outputs.mode == 'smoke' && matrix.bodystorage == 'AzureBlob'
-        run: |
-          $config = Get-Content $Env:SC_CONTAINER_TESTS_CONFIG -Raw | ConvertFrom-Json -AsHashtable
-          $config['MESSAGEBODY_STORAGETYPE'] = 'AzureBlob'
-          $config['MESSAGEBODY_AZURE_CONNECTIONSTRING'] = $Env:ServiceControl_MessageBody_Azure_ConnectionString
-          $config | ConvertTo-Json | Set-Content $Env:SC_CONTAINER_TESTS_CONFIG
-
-          'SC_CONTAINER_TESTS_PRIMARY_MESSAGEBODY_AZURE_CONTAINERNAME=error-bodies' | Out-File -FilePath $Env:GITHUB_ENV -Encoding utf8 -Append
-          'SC_CONTAINER_TESTS_AUDIT_MESSAGEBODY_AZURE_CONTAINERNAME=audit-bodies' | Out-File -FilePath $Env:GITHUB_ENV -Encoding utf8 -Append
       - name: Run container smoke tests
         if: needs.plan.outputs.mode == 'smoke'
         env:
           PARTICULARSOFTWARE_LICENSE: ${{ secrets.LICENSETEXT }}
-        run: dotnet test tools/testing-tool/TestingTool.ContainerSmokeTests --configuration Release
+          TRANSPORT: ${{ matrix.transport }}
+          PERSISTENCE: ${{ matrix.persistence }}
+          PROVIDER: ${{ matrix.provider }}
+          BODYSTORAGE: ${{ matrix.bodystorage }}
+          LOCAL_SQL: ${{ matrix.localSql }}
+          LOCAL_POSTGRES: ${{ matrix.localPostgres }}
+          # The SQS region, not the database region the job environment keeps for provisioning.
+          AWS_REGION: ${{ secrets.AWS_REGION }}
+          # Match CI's queue cleanup prefix: https://github.com/Particular/NServiceBus.AmazonSQS/blob/master/.github/workflows/tests-cleanup.yml
+          SQS_PREFIX: GHA-${{ github.run_id }}
+        run: |
+          $gateway = docker network inspect bridge --format '{{(index .IPAM.Config 0).Gateway}}'
+          if ($LASTEXITCODE -ne 0 -or -not $gateway) { throw 'Could not find the gateway of the Docker bridge network.' }
+
+          # The installers export a localhost address, which is not the runner's from inside a container.
+          if ($Env:LOCAL_SQL -eq 'true') {
+            $builder = [System.Data.Common.DbConnectionStringBuilder]::new()
+            $builder.ConnectionString = $Env:ServiceControl_Persistence_SqlServer_ConnectionString
+            if ($builder['Server'] -notin 'localhost', '127.0.0.1') { throw 'The SQL Server connection string does not address the local host.' }
+            $builder['Server'] = $gateway
+            Write-Output "::add-mask::$($builder.ConnectionString)"
+            $Env:ServiceControl_Persistence_SqlServer_ConnectionString = $builder.ConnectionString
+          }
+          if ($Env:LOCAL_POSTGRES -eq 'true') {
+            $builder = [System.Data.Common.DbConnectionStringBuilder]::new()
+            $builder.ConnectionString = $Env:ServiceControl_Persistence_PostgreSql_ConnectionString
+            if ($builder['Host'] -notin 'localhost', '127.0.0.1') { throw 'The PostgreSQL connection string does not address the local host.' }
+            $builder['Host'] = $gateway
+            Write-Output "::add-mask::$($builder.ConnectionString)"
+            $Env:ServiceControl_Persistence_PostgreSql_ConnectionString = $builder.ConnectionString
+          }
+
+          $config = @{
+            PARTICULARSOFTWARE_LICENSE = $Env:PARTICULARSOFTWARE_LICENSE
+            TRANSPORTTYPE              = $Env:TRANSPORT
+            STORAGETYPE                = $Env:PERSISTENCE
+          }
+
+          switch -Wildcard ($Env:TRANSPORT) {
+            'RabbitMQ*' {
+              # The tool accepts only the URI form, and the setup action exports host=127.0.0.1.
+              $config['CONNECTIONSTRING'] = "amqp://guest:guest@${gateway}:5672"
+            }
+            'NetStandardAzureServiceBus' { $config['CONNECTIONSTRING'] = $Env:ServiceControl_TransportTests_ASBS_ConnectionString }
+            'SQLServer' { $config['CONNECTIONSTRING'] = $Env:ServiceControl_Persistence_SqlServer_ConnectionString }
+            'PostgreSQL' {
+              $config['CONNECTIONSTRING'] = $Env:ServiceControl_Persistence_PostgreSql_ConnectionString
+              # Transport tables are addressed by quoted name, so a dotted queue name is one table.
+              $Env:TestingTool__ServiceControlInputQueue = '"Particular.ServiceControl"'
+              $Env:TestingTool__MonitoringQueueName = '"Particular.Monitoring"'
+            }
+            'AmazonSQS' {
+              if ([string]::IsNullOrWhiteSpace($Env:AWS_REGION)) { throw 'The AWS_REGION secret is required for the Amazon SQS scenario.' }
+              # Credentials never go in the connection string. The tool reads them from this process
+              # and the containers from the settings file.
+              $config['CONNECTIONSTRING'] = "Region=$Env:AWS_REGION;QueueNamePrefix=$Env:SQS_PREFIX;TopicNamePrefix=$Env:SQS_PREFIX"
+              $config['AWS_REGION'] = $Env:AWS_REGION
+              $config['AWS_ACCESS_KEY_ID'] = $Env:AWS_ACCESS_KEY_ID
+              $config['AWS_SECRET_ACCESS_KEY'] = $Env:AWS_SECRET_ACCESS_KEY
+            }
+            default { throw "Unsupported transport '$Env:TRANSPORT'." }
+          }
+
+          if ($Env:PERSISTENCE -eq 'RavenDB') {
+            $config['RAVENDB_CONNECTIONSTRING'] = "http://${gateway}:8080"
+          } else {
+            $config['DATABASE_CONNECTIONSTRING'] = (Get-Item "Env:ServiceControl_Persistence_$($Env:PROVIDER)_ConnectionString").Value
+          }
+
+          switch ($Env:BODYSTORAGE) {
+            'FileSystem' {
+              # The primary and audit instances each need their own body location.
+              $bodies = Join-Path $Env:RUNNER_TEMP 'bodies'
+              New-Item -ItemType Directory -Force "$bodies/primary", "$bodies/audit" | Out-Null
+              chmod -R 777 $bodies
+              if ($LASTEXITCODE -ne 0) { throw "Could not make $bodies writable for the containers." }
+
+              $config['MESSAGEBODY_STORAGETYPE'] = 'FileSystem'
+              $Env:SC_CONTAINER_TESTS_MOUNTS = "${bodies}:/bodies"
+              $Env:SC_CONTAINER_TESTS_PRIMARY_MESSAGEBODY_FILESYSTEM_STORAGEPATH = '/bodies/primary'
+              $Env:SC_CONTAINER_TESTS_AUDIT_MESSAGEBODY_FILESYSTEM_STORAGEPATH = '/bodies/audit'
+            }
+            'AzureBlob' {
+              $config['MESSAGEBODY_STORAGETYPE'] = 'AzureBlob'
+              $config['MESSAGEBODY_AZURE_CONNECTIONSTRING'] = $Env:ServiceControl_MessageBody_Azure_ConnectionString
+              $Env:SC_CONTAINER_TESTS_PRIMARY_MESSAGEBODY_AZURE_CONTAINERNAME = 'error-bodies'
+              $Env:SC_CONTAINER_TESTS_AUDIT_MESSAGEBODY_AZURE_CONTAINERNAME = 'audit-bodies'
+            }
+            'RavenDB' { } # RavenDB keeps bodies itself, so the containers get no message body settings.
+            default { throw "Unsupported message body storage '$Env:BODYSTORAGE'." }
+          }
+
+          $configPath = Join-Path $Env:RUNNER_TEMP 'containers.json'
+          $config | ConvertTo-Json | Set-Content $configPath
+          $Env:SC_CONTAINER_TESTS_CONFIG = $configPath
+          $Env:SC_CONTAINER_TESTS_TAG = $Env:IMAGE_TAG
+
+          dotnet test tools/testing-tool/TestingTool.ContainerSmokeTests --configuration Release
       - name: Remove RavenDB
         if: always() && needs.plan.outputs.mode == 'smoke' && matrix.persistence == 'RavenDB'
         run: |
@@ -475,41 +440,6 @@ jobs:
 
           docker rm --force sc-smoke-ravendb
           if ($LASTEXITCODE -ne 0) { throw 'Could not remove the RavenDB container.' }
-      # The shared janitor does not remove SNS topics; limit cleanup to this run attempt.
-      - name: Remove Amazon SQS queues and SNS topics
-        if: always() && needs.plan.outputs.mode == 'smoke' && matrix.transport == 'AmazonSQS'
-        env:
-          SQS_PREFIX: GHA-${{ github.run_id }}-${{ github.run_attempt }}-
-        run: |
-          if (-not $Env:AWS_ACCESS_KEY_ID) {
-            Write-Output 'The AWS credentials were never set up, so nothing was created.'
-            exit 0
-          }
-
-          $region = $Env:AWS_DATABASE_REGION
-          $failures = @()
-
-          $topics = aws sns list-topics --region $region --query 'Topics[].TopicArn' --output json
-          if ($LASTEXITCODE -ne 0) {
-            $failures += 'list SNS topics'
-          } else {
-            foreach ($arn in @($topics | ConvertFrom-Json | Where-Object { $_.Split(':')[-1].StartsWith($Env:SQS_PREFIX) })) {
-              aws sns delete-topic --region $region --topic-arn $arn
-              if ($LASTEXITCODE -ne 0) { $failures += "delete $arn" }
-            }
-          }
-
-          $queues = aws sqs list-queues --region $region --queue-name-prefix $Env:SQS_PREFIX --query 'QueueUrls' --output json
-          if ($LASTEXITCODE -ne 0) {
-            $failures += 'list SQS queues'
-          } else {
-            foreach ($url in @($queues | ConvertFrom-Json | Where-Object { $_ })) {
-              aws sqs delete-queue --region $region --queue-url $url
-              if ($LASTEXITCODE -ne 0) { $failures += "delete $url" }
-            }
-          }
-
-          if ($failures) { throw "AWS cleanup failed: $($failures -join ', ')" }
       - name: Run tests
         if: needs.plan.outputs.mode == 'suites'
         uses: Particular/run-tests-action@v1.9.0

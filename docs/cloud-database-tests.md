@@ -25,11 +25,15 @@ Each smoke scenario has separate `transport`, `storage`, and `bodystorage` value
 | PostgreSQL container | PostgreSQL container | File system |
 | RabbitMQ | RavenDB container | RavenDB attachments |
 
-Conditional steps provision each dependency and add its settings to the test environment before the `dotnet test` step. The SQL Server, PostgreSQL, RabbitMQ, Azure Service Bus, and Azure storage-account installers are also used by CI. Local services expose a Docker bridge address that both the runner and the ServiceControl containers can reach. The RavenDB container uses `ghcr.io/particular/servicecontrol-ravendb` with the same tag as the application images.
+Conditional installer steps provision each dependency. The SQL Server, PostgreSQL, RabbitMQ, Azure Service Bus, and Azure storage-account installers are also used by CI. The single `Run container smoke tests` step then builds the settings file and per-instance body settings from the scenario's transport, storage, and body storage, and ends with `dotnet test`. Local services expose a Docker bridge address that both the runner and the ServiceControl containers can reach. The RavenDB container uses `ghcr.io/particular/servicecontrol-ravendb` with the same tag as the application images.
 
 File system bodies use separate primary and audit directories. Azure Blob bodies use separate containers in the account created by the Azure storage installer. RavenDB stores bodies internally and receives no external body-storage settings.
 
-The S3 scenario is commented out because the repository has no S3 bucket installer with cleanup. It does not provide active S3 coverage. Enabling it requires bucket provisioning and cleanup, S3 settings for each instance, and inclusion in the plan's body-storage allowlist. The Amazon SQS scenario uses run-specific `GHA-` resource prefixes and an unconditional cleanup step for its queues and SNS topics. Its AWS identity needs permission to list and delete those resources.
+The S3 scenario is commented out because the repository has no S3 bucket installer with cleanup. It does not provide active S3 coverage. Enabling it requires bucket provisioning and cleanup, S3 settings for each instance, and inclusion in the plan's body-storage allowlist.
+
+The Amazon SQS scenario uses the `AWS_REGION` secret and the `GHA-<run id>` queue prefix from `ci.yml`. It applies the same prefix to SNS topics for run isolation. The smoke-test step overrides its process's region; database provisioning and post-step teardown retain `AWS_DATABASE_REGION`.
+
+The workflow delegates queue deletion to the [Amazon SQS cleanup workflow](https://github.com/Particular/NServiceBus.AmazonSQS/blob/master/.github/workflows/tests-cleanup.yml). That job must target the same AWS account and region; this repository does not verify its secrets. It does not delete SNS topics. The plan warns that the scenario leaves its prefixed topics behind.
 
 ## Schema cleanup
 

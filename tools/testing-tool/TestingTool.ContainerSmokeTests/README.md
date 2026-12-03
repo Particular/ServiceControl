@@ -4,7 +4,7 @@ Starts the packaged ServiceControl primary, audit and monitoring containers from
 
 The suite starts only the three ServiceControl containers. The services they depend on must exist already: the message broker or database that hosts the transport, the persistence database, and any cloud account and bucket. ServiceControl and the tests' endpoints create the queues, topics and tables themselves when they start. The settings that point the containers at these services are passed through untouched.
 
-The [cloud database workflow](../../../docs/cloud-database-tests.md#container-smoke-tests) provisions these dependencies for its explicit scenario list. It selects transport, storage, and body storage independently, prepares settings in conditional steps, and runs this project once per scenario. The RavenDB scenario starts the published database container with the same image tag. S3 coverage is disabled there until a bucket installer with cleanup is available; the manual S3 example below requires an existing bucket.
+The [cloud database workflow](../../../docs/cloud-database-tests.md#container-smoke-tests) provisions these dependencies for its explicit scenario list. It selects transport, storage, and body storage independently, prepares settings in one script, and runs this project once per scenario. The RavenDB scenario starts the published database container with the same image tag. S3 coverage is disabled there until a bucket installer with cleanup is available; the manual S3 example below requires an existing bucket.
 
 ## Prerequisites
 
