@@ -289,9 +289,9 @@ jobs:
           if ($LASTEXITCODE -ne 0 -or -not $gateway) { throw 'Could not find the gateway of the Docker bridge network.' }
 
           # The public URL is what RavenDB reports in its topology, so clients must be able to reach it.
-          # Requests through the published port arrive from the bridge gateway, not loopback, and RavenDB
-          # allows unsecured access only from loopback by default.
-          docker run --detach --name sc-smoke-ravendb --publish 8080:8080 --env RAVEN_ServerUrl=http://0.0.0.0:8080 --env "RAVEN_PublicServerUrl=http://${gateway}:8080" --env RAVEN_Security_UnsecuredAccessAllowed=PrivateNetwork "$Env:IMAGE_REGISTRY/servicecontrol-ravendb:$Env:IMAGE_TAG"
+          # Keep the image's default server URL, the container's private address: an unsecured server whose
+          # URL is outside UnsecuredAccessAllowed, such as 0.0.0.0, answers every request with 503.
+          docker run --detach --name sc-smoke-ravendb --publish 8080:8080 --env "RAVEN_PublicServerUrl=http://${gateway}:8080" --env RAVEN_Security_UnsecuredAccessAllowed=PrivateNetwork "$Env:IMAGE_REGISTRY/servicecontrol-ravendb:$Env:IMAGE_TAG"
           if ($LASTEXITCODE -ne 0) { throw 'Could not start the RavenDB container.' }
 
           $ready = $false
