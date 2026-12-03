@@ -144,7 +144,9 @@ partial class RetentionSweeper(
     {
         var checkpoints = await checkpointStore.ReadAll(cancellationToken);
         var ids = checkpoints.Where(c => !c.State.IsFinished()).Select(c => c.CategoryId).Order(StringComparer.Ordinal).ToList();
-        return ids.Count == 0 ? null : string.Join(", ", ids);
+        var unfinished = ids.Count == 0 ? null : string.Join(", ", ids);
+        retentionState.PausedForMigration = ids.Count > 0;
+        return unfinished;
     }
 
     [LoggerMessage(LogLevel.Warning, "Retention is paused because there are unfinished database migration categories: {Categories}. Complete or Abandon these to resume the cleanup process.")]

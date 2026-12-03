@@ -10,6 +10,7 @@ using System.Threading.Tasks;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
+using NServiceBus.CustomChecks;
 using NUnit.Framework;
 using ServiceControl.EventLog;
 using ServiceControl.MessageFailures;
@@ -843,6 +844,7 @@ class RetentionSweepTests : ErrorIngestionTestBase
             Assert.That(status.LastOutcome, Is.Null);
         }
 
+        await AssertCheckFailsAsPaused();
         await AssertNothingWasDeleted(seeded);
     }
 
@@ -864,7 +866,22 @@ class RetentionSweepTests : ErrorIngestionTestBase
             Assert.That(status.IsRunning, Is.False);
         }
 
+        await AssertCheckFailsAsPaused();
         await AssertNothingWasDeleted(seeded);
+    }
+
+    RetentionSweepCustomCheck GetRetentionCheck() =>
+        ServiceProvider.GetServices<ICustomCheck>().OfType<RetentionSweepCustomCheck>().Single();
+
+    async Task AssertCheckFailsAsPaused()
+    {
+        var result = await GetRetentionCheck().PerformCheck();
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(result.HasFailed, Is.True);
+            Assert.That(result.FailureReason, Does.Contain("The database may grow while retention is paused."));
+            Assert.That(result.FailureReason, Does.Contain("Complete or Abandon these categories to resume retention."));
+        }
     }
 
     [Test]
@@ -890,9 +907,11 @@ class RetentionSweepTests : ErrorIngestionTestBase
 
         await RunRetentionSweep();
         await AssertNothingWasDeleted(seeded);
+        await AssertCheckFailsAsPaused();
 
         await SetCheckpoint(MigrationCategoryIds.EventLog, finished);
         await RunRetentionSweep();
+        Assert.That((await GetRetentionCheck().PerformCheck()).HasFailed, Is.False);
 
         await AssertEverythingWasDeleted(seeded);
         Assert.That(GetSweeper().GetStatus().LastOutcome, Is.EqualTo(RetentionSweepOutcome.Succeeded));

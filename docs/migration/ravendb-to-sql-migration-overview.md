@@ -111,7 +111,9 @@ While any category is unfinished, SQL retention deletes nothing. `RetentionSweep
 
 The check happens before the sweeper takes its single-flight lock. An unfinished category causes the check to log and return without recording a run, so `GetStatus` reports not running. `TryStartManualSweep` returns `Error` with a reason, and the controller maps it to 400.
 
-A failed read deletes nothing. The hourly path logs the error and tries again on the next tick, and the manual path throws.
+Each read records whether any category is unfinished in the state of `RetentionSweepCustomCheck`. While it is set the check fails immediately, before it considers sweep failures, and warns that the database may grow while retention is paused. The message says to Complete or Abandon the unfinished categories.
+
+A failed read deletes nothing and leaves the recorded pause unchanged. The hourly path logs the error and tries again on the next tick, and the manual path throws.
 
 ## Design
 
