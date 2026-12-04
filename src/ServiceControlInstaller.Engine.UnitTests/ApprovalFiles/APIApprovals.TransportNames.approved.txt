@@ -37,7 +37,7 @@
   },
   {
     "Name": "GooglePubSub",
-    "DisplayName": "Google Cloud Pub/Sub",
+    "DisplayName": "Google Pub/Sub",
     "Aliases": []
   },
   {
