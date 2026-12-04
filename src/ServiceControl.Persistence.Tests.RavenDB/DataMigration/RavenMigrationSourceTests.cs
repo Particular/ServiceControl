@@ -82,7 +82,7 @@ class RavenMigrationSourceTests : RavenMigrationSourceTestBase
             Assert.That(refusal.Message, Does.Contain("EndpointSettings/zzz-from-another-database"));
             Assert.That(refusal.Message, Does.Contain(DatabaseName), "the operator has to be told which database the cursor was looked for in");
             Assert.That(refusal.Message, Does.Contain("expired"), "an archived or resolved document can expire during an interrupted copy, on any source");
-            Assert.That(refusal.Message, Does.Contain($"--migration-retry {EndpointSettingsCategory.Id}"), "a retry re-reads the category from the start, so it is the way out");
+            Assert.That(refusal.Message, Does.Contain($"--start-data-migration --retry={EndpointSettingsCategory.Id}"), "a retry re-reads the category from the start, so it is the way out");
         });
     }
 

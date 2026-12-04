@@ -79,7 +79,7 @@ class MigrationTargetReadinessTests : PersistenceTestBase
         Assert.DoesNotThrowAsync(() => TargetCheck.Run());
     }
 
-    // --migration-abandon writes this row before any copy has run, so on a database that already served on SQL it must not switch the check off.
+    // An abandon writes this row before any copy has run, so on a database that already served on SQL it must not switch the check off.
     [Test]
     public async Task An_abandoned_optional_row_alone_does_not_skip_the_check()
     {

@@ -78,7 +78,7 @@ sealed class OptionalCategoryCopier(IServiceProvider services, Settings settings
         catch (Exception exception)
         {
             await MigrationStartup.RecordSourceOutage(store, categories, exception, cancellationToken);
-            logger.LogError(exception, "The online migration cannot open its source. ServiceControl remains available. Restart ServiceControl to try again, or abandon the outstanding optional categories.");
+            logger.LogError(exception, "The online migration cannot open its source. ServiceControl remains available. Restart ServiceControl to try again.");
             return;
         }
 

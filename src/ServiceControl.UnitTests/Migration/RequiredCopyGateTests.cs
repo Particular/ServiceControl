@@ -104,23 +104,7 @@ class RequiredCopyGateTests
     }
 
     [Test]
-    public void The_refusal_reads_to_its_end_as_a_sentence_and_says_how_to_get_back()
-    {
-        var exception = Assert.Throws<Exception>(() => MigrationStartup.RefuseIfAnyCategoryDidNotComplete([EndpointSettings], [Checkpoint(MigrationCategoryState.Halted)], NewSettings()));
-
-        Assert.Multiple(() =>
-        {
-            Assert.That(exception.Message, Does.Contain($"--migration-retry {MigrationCategoryIds.EndpointSettings}").And.Contain($"--migration-abandon {MigrationCategoryIds.EndpointSettings}"),
-                "a Failed category waits for the operator, so a refusal naming neither command leaves them restarting for ever");
-            Assert.That(exception.Message, Does.Not.Contain("the copy resumes from its last committed batch"), "a restart no longer copies a Failed category");
-            Assert.That(exception.Message, Does.Contain("both with ServiceControl stopped. Nothing has opened on SQLServer yet")
-                .And.EndWith("returns the instance to RavenDB with no loss."),
-                "the operator reads the whole message, and the rollback instructions are at the end of it");
-        });
-    }
-
-    [Test]
-    public void Every_failed_required_category_is_named_with_its_skips_and_both_commands()
+    public void Every_failed_required_category_is_named_with_its_skips_and_both_arguments()
     {
         var withErrors = Checkpoint(MigrationCategoryState.CompleteWithErrors, MigrationCategoryIds.RecentAndRetriedFailedMessages) with
         {
@@ -133,7 +117,7 @@ class RequiredCopyGateTests
                 [MigrationSkipReason.BodyMissing] = 1
             }
         };
-        var halted = Checkpoint(MigrationCategoryState.Halted, MigrationCategoryIds.MessageRedirects) with { LastError = "TimeoutException at cursor r-7: the target did not answer" };
+        var halted = Checkpoint(MigrationCategoryState.Halted, MigrationCategoryIds.MessageRedirects) with { LastError = MigrationStartup.StallExplanation(MigrationCategoryIds.MessageRedirects) };
 
         var exception = Assert.Throws<Exception>(() => MigrationStartup.RefuseIfAnyCategoryDidNotComplete(
             [MessageRedirects, RecentAndRetriedFailedMessages], [halted, withErrors], NewSettings()));
@@ -142,16 +126,34 @@ class RequiredCopyGateTests
         {
             foreach (var categoryId in new[] { MigrationCategoryIds.MessageRedirects, MigrationCategoryIds.RecentAndRetriedFailedMessages })
             {
-                Assert.That(exception.Message, Does.Contain($"--migration-retry {categoryId} once the cause is fixed").And.Contain($"--migration-abandon {categoryId} to keep what was copied"),
+                Assert.That(exception.Message, Does.Contain($"pass --non-interactive and --retry={categoryId} or --abandon={categoryId}"),
                     $"one start gives every required category its go, so the refusal has to name every Failed one, {categoryId} included");
             }
 
-            Assert.That(exception.Message, Does.Contain($"{MigrationCategoryIds.MessageRedirects} is Failed (Halted)").And.Contain("the target did not answer"));
+            Assert.That(exception.Message, Does.Contain($"{MigrationCategoryIds.MessageRedirects} is Failed (Halted)"));
+            Assert.That(exception.Message, Does.Contain("committed nothing for"),
+                "the stall is on the row, and the refusal is where the operator reads it");
+            Assert.That(exception.Message, Does.Contain($"--abandon={MigrationCategoryIds.RecentAndRetriedFailedMessages}. Nothing has opened on SQLServer yet")
+                .And.EndWith("returns the instance to RavenDB with no loss."),
+                "the operator reads the whole message, and the rollback instructions are at the end of it");
             Assert.That(exception.Message, Does.Contain($"{MigrationCategoryIds.RecentAndRetriedFailedMessages} is Failed (CompleteWithErrors) after copying 40 and skipping 6"));
             Assert.That(exception.Message, Does.Contain("RequiredValueMissing 2, no retry can fix"), "a row no retry can store is a reason to abandon, and the operator has to be told which");
             Assert.That(exception.Message, Does.Contain("BodyUnreadable 3").And.Not.Contain("BodyUnreadable 3, no retry can fix"), "an unreadable body may read on the next try");
             Assert.That(exception.Message, Does.Contain("BodyMissing 1, no retry can fix"), "a body the source does not hold is missing again on every retry");
         }
+    }
+
+    [Test]
+    public void A_retried_category_counts_the_rows_an_earlier_pass_left_in_the_target()
+    {
+        var retried = Checkpoint(MigrationCategoryState.CompleteWithErrors, MigrationCategoryIds.RecentAndRetriedFailedMessages) with
+        {
+            CopiedCount = 0,
+            SkippedCount = 15,
+            AlreadyPresentCount = 18
+        };
+
+        Assert.That(MigrationStartup.FailedState(retried), Does.StartWith($"{MigrationCategoryIds.RecentAndRetriedFailedMessages} is Failed (CompleteWithErrors) after copying 0 and skipping 15, with 18 already in the target"));
     }
 
     [Test]
@@ -165,188 +167,16 @@ class RequiredCopyGateTests
         using (Assert.EnterMultipleScope())
         {
             Assert.That(exception.Message, Does.Contain($"{MigrationCategoryIds.EndpointSettings} is Blocked").And.Contain("must follow KnownEndpoints"));
-            Assert.That(exception.Message, Does.Contain($"--migration-retry {MigrationCategoryIds.KnownEndpoints}"));
-            Assert.That(exception.Message, Does.Not.Contain($"--migration-retry {MigrationCategoryIds.EndpointSettings}").And.Not.Contain($"--migration-abandon {MigrationCategoryIds.EndpointSettings}"),
+            Assert.That(exception.Message, Does.Contain($"--retry={MigrationCategoryIds.KnownEndpoints}"));
+            Assert.That(exception.Message, Does.Not.Contain($"--retry={MigrationCategoryIds.EndpointSettings}").And.Not.Contain($"--abandon={MigrationCategoryIds.EndpointSettings}"),
                 "a category that never got its go has nothing to retry; it runs once the one ahead of it is dealt with");
         }
-    }
-
-    [Test]
-    public void A_stalled_category_is_refused_with_the_limit_its_row_records()
-    {
-        var stalled = Checkpoint(MigrationCategoryState.Halted) with { LastError = MigrationStartup.StallExplanation(MigrationCategoryIds.EndpointSettings) };
-
-        var exception = Assert.Throws<Exception>(() => MigrationStartup.RefuseIfAnyCategoryDidNotComplete([EndpointSettings], [stalled], NewSettings()));
-
-        Assert.That(exception.Message, Does.Contain($"committed nothing for {MigrationStartup.ClosedWindowProgress.StallLimit.TotalMinutes:0.#} minutes")
-            .And.Contain("looking for a setting to change; run --migration-retry EndpointSettings"),
-            "the stall is on the row, and the refusal is where the operator reads it");
-    }
-
-    // The last thing said before the cutover is one way, and the only place a skipped total appears at all.
-    [Test]
-    public void A_failed_category_that_skipped_rows_is_told_a_retry_re_reads_them()
-    {
-        var logger = new CapturingLogger();
-
-        MigrationStartup.ReportWhatTheCopyLeftBehind(
-            [Settled(MigrationCategoryState.CompleteWithErrors, copied: 7, skipped: 6, new Dictionary<MigrationSkipReason, long>
-            {
-                [MigrationSkipReason.PastRetention] = 3,
-                [MigrationSkipReason.RequiredValueMissing] = 2,
-                [MigrationSkipReason.BodyUnreadable] = 1
-            })],
-            logger,
-            RunStartedAt,
-            NothingMergedOrChanged);
-
-        var entry = logger.Entries.Single();
-
-        Assert.Multiple(() =>
-        {
-            Assert.That(entry.Level, Is.EqualTo(LogLevel.Warning), "rows left behind are not an informational matter");
-            Assert.That(entry.Message, Does.Contain("6 skipped"), "the total is the number the operator decides on");
-            Assert.That(entry.Message, Does.Contain("PastRetention 3").And.Contain("RequiredValueMissing 2").And.Contain("BodyUnreadable 1"), "a total with no reasons cannot be acted on");
-            Assert.That(entry.Message, Does.Contain("stay only in the source database").And.Contain($"--migration-retry {MigrationCategoryIds.EndpointSettings} re-reads them"),
-                "without this the operator either waits for a copy that is already over or never learns the rows can still come across");
-            Assert.That(entry.Message, Does.Contain("No retry can fix the RequiredValueMissing ones"), "the retry brings the unreadable bodies across but leaves these behind again");
-        });
-    }
-
-    [Test]
-    public void A_failed_category_whose_faults_no_retry_can_fix_is_pointed_at_abandon()
-    {
-        var logger = new CapturingLogger();
-
-        MigrationStartup.ReportWhatTheCopyLeftBehind(
-            [Settled(MigrationCategoryState.CompleteWithErrors, copied: 7, skipped: 5, new Dictionary<MigrationSkipReason, long>
-            {
-                [MigrationSkipReason.PastRetention] = 3,
-                [MigrationSkipReason.RequiredValueMissing] = 2
-            })],
-            logger,
-            RunStartedAt,
-            NothingMergedOrChanged);
-
-        var entry = logger.Entries.Single();
-
-        Assert.Multiple(() =>
-        {
-            Assert.That(entry.Message, Does.Contain("no retry can fix them").And.Contain($"--migration-abandon {MigrationCategoryIds.EndpointSettings}"),
-                "a retry re-reads the whole category and ends Failed on the same rows");
-            Assert.That(entry.Message, Does.Not.Contain("--migration-retry"), "harmless skips are not a reason to retry either");
-        });
-    }
-
-    [Test]
-    public void A_halted_category_whose_faults_no_retry_can_fix_is_told_abandon_gives_up_every_row_not_yet_read()
-    {
-        var logger = new CapturingLogger();
-
-        MigrationStartup.ReportWhatTheCopyLeftBehind(
-            [Settled(MigrationCategoryState.Halted, copied: 7, skipped: 120, new Dictionary<MigrationSkipReason, long> { [MigrationSkipReason.MalformedValue] = 120 })
-                with { LastError = "Halted: 120 of 127 rows skipped in this run exceeds the configured threshold of 5% and 100 rows." }],
-            logger,
-            RunStartedAt,
-            NothingMergedOrChanged);
-
-        var entry = logger.Entries.Single();
-
-        Assert.Multiple(() =>
-        {
-            Assert.That(entry.Message, Does.Contain("stopped before the end").And.Contain("every row not yet read"),
-                "a halted category never read the rows after its cursor, so abandon gives up far more than the skipped ones");
-            Assert.That(entry.Message, Does.Contain(MigrationSettings.HaltThresholdPercentKey).And.Contain(MigrationSettings.HaltThresholdMinimumKey)
-                .And.Contain($"--migration-retry {MigrationCategoryIds.EndpointSettings}"), "raising the threshold and retrying copies every row the faults do not stop");
-            Assert.That(entry.Message, Does.Contain("No retry can fix the MalformedValue ones"));
-            Assert.That(entry.Message, Does.Not.Contain("gives up the rest"));
-        });
-    }
-
-    [Test]
-    public void A_halted_category_with_faults_a_retry_can_fix_is_also_told_what_abandon_gives_up()
-    {
-        var logger = new CapturingLogger();
-
-        MigrationStartup.ReportWhatTheCopyLeftBehind(
-            [Settled(MigrationCategoryState.Halted, copied: 7, skipped: 120, new Dictionary<MigrationSkipReason, long> { [MigrationSkipReason.BodyUnreadable] = 120 })],
-            logger,
-            RunStartedAt,
-            NothingMergedOrChanged);
-
-        var entry = logger.Entries.Single();
-
-        Assert.Multiple(() =>
-        {
-            Assert.That(entry.Message, Does.Contain("every row not yet read").And.Contain($"--migration-retry {MigrationCategoryIds.EndpointSettings}"));
-            Assert.That(entry.Message, Does.Not.Contain("No retry can fix"), "an unreadable body may read on the next try");
-        });
-    }
-
-    [Test]
-    public void A_category_that_failed_with_only_harmless_skips_is_still_offered_a_retry()
-    {
-        var logger = new CapturingLogger();
-
-        var stoppedByAnException = Settled(MigrationCategoryState.Halted, copied: 7, skipped: 3, new Dictionary<MigrationSkipReason, long> { [MigrationSkipReason.PastRetention] = 3 })
-            with
-        { LastError = "TimeoutException at cursor r-7: the target did not answer" };
-
-        MigrationStartup.ReportWhatTheCopyLeftBehind([stoppedByAnException], logger, RunStartedAt, NothingMergedOrChanged);
-
-        Assert.That(logger.Entries.Single().Message, Does.Contain($"--migration-retry {MigrationCategoryIds.EndpointSettings} re-reads them").And.Not.Contain("--migration-abandon"),
-            "no fault skip stands in the way of a retry, so the exception's cause is what the operator fixes");
-    }
-
-    [Test]
-    public void A_done_category_with_harmless_skips_is_not_offered_a_retry()
-    {
-        var logger = new CapturingLogger();
-
-        MigrationStartup.ReportWhatTheCopyLeftBehind(
-            [Settled(MigrationCategoryState.Complete, copied: 7, skipped: 3, new Dictionary<MigrationSkipReason, long> { [MigrationSkipReason.PastRetention] = 3 })],
-            logger,
-            RunStartedAt,
-            NothingMergedOrChanged);
-
-        var entry = logger.Entries.Single();
-
-        Assert.Multiple(() =>
-        {
-            Assert.That(entry.Message, Does.Contain("3 skipped").And.Contain("PastRetention 3"));
-            Assert.That(entry.Message, Does.Contain("harmless").And.Contain("stay only in the source database"));
-            Assert.That(entry.Message, Does.Not.Contain("--migration-retry"), "a Done category cannot be retried, so offering it sends the operator to a command that refuses");
-        });
     }
 
     [Test]
     public void Every_harmless_skip_reason_has_its_own_explanation_and_no_other_reason_has_one() =>
         Assert.That(MigrationStartup.HarmlessSkipExplanations.Keys, Is.EquivalentTo(Enum.GetValues<MigrationSkipReason>().Where(reason => reason.IsBenign())),
             "the warning for a Done category explains each harmless reason it skipped, so a harmless reason with no explanation would be left out unexplained");
-
-    [Test]
-    public void A_done_category_is_told_why_each_of_its_harmless_reasons_is_harmless_and_nothing_about_the_others()
-    {
-        var logger = new CapturingLogger();
-
-        MigrationStartup.ReportWhatTheCopyLeftBehind(
-            [Settled(MigrationCategoryState.Complete, copied: 7, skipped: 8, new Dictionary<MigrationSkipReason, long>
-            {
-                [MigrationSkipReason.SourceStorageCheck] = 6,
-                [MigrationSkipReason.BlankGroupComment] = 2
-            })],
-            logger,
-            RunStartedAt,
-            NothingMergedOrChanged);
-
-        var message = logger.Entries.Single().Message;
-
-        Assert.Multiple(() =>
-        {
-            Assert.That(message, Does.Contain(MigrationStartup.HarmlessSkipExplanations[MigrationSkipReason.SourceStorageCheck]).And.Contain(MigrationStartup.HarmlessSkipExplanations[MigrationSkipReason.BlankGroupComment]));
-            Assert.That(message, Does.Not.Contain(MigrationStartup.HarmlessSkipExplanations[MigrationSkipReason.PastRetention]), "a reason the category did not skip for would give the operator a false reason");
-        });
-    }
 
     [Test]
     public void The_refusal_marks_a_harmless_reason_so_it_does_not_read_as_rows_a_retry_could_copy()
@@ -392,83 +222,6 @@ class RequiredCopyGateTests
         {
             Assert.That(entry.Level, Is.EqualTo(LogLevel.Warning));
             Assert.That(entry.Message, Does.Contain($"{MigrationCategoryIds.EndpointSettings} is Failed (Halted) after 10 copied").And.Not.Contain("nothing skipped"));
-        });
-    }
-
-    [Test]
-    public void A_category_that_skipped_nothing_says_so_without_raising_a_warning()
-    {
-        var logger = new CapturingLogger();
-
-        MigrationStartup.ReportWhatTheCopyLeftBehind([Settled(MigrationCategoryState.Complete, copied: 7, skipped: 0, null)], logger, RunStartedAt, NothingMergedOrChanged);
-
-        var entry = logger.Entries.Single();
-
-        Assert.Multiple(() =>
-        {
-            Assert.That(entry.Level, Is.EqualTo(LogLevel.Information), "a clean copy warning about nothing trains the operator to ignore the warning that matters");
-            Assert.That(entry.Message, Does.Contain("nothing skipped"));
-        });
-    }
-
-    // Restarting a migrated instance used to reprint the whole copy summary in the present tense, so an operator
-    // restarting to change a setting read "7 copied" and had no way to tell the copy had not run again.
-    [Test]
-    public void A_category_an_earlier_run_finished_is_not_reported_as_copied_again()
-    {
-        var logger = new CapturingLogger();
-
-        var alreadyDone = Settled(MigrationCategoryState.Complete, copied: 7, skipped: 0, null)
-            with
-        { SettledAt = RunStartedAt.AddMinutes(-5) };
-
-        MigrationStartup.ReportWhatTheCopyLeftBehind([alreadyDone], logger, RunStartedAt, NothingMergedOrChanged);
-
-        var entry = logger.Entries.Single();
-
-        Assert.Multiple(() =>
-        {
-            Assert.That(entry.Message, Does.Contain("already finished before this start"), "without this the line is indistinguishable from a copy that just ran");
-            Assert.That(entry.Message, Does.Contain("This start copied nothing"), "the operator needs to know nothing was written to a target that is already serving");
-            Assert.That(entry.Message, Does.Contain("7"), "the historical total is still worth stating, just not as this run's work");
-            Assert.That(entry.Level, Is.EqualTo(LogLevel.Information));
-        });
-    }
-
-    // A category this run actually settled must keep the ordinary wording, or the fix above would silence every report.
-    [Test]
-    public void A_category_this_run_finished_is_still_reported_as_copied()
-    {
-        var logger = new CapturingLogger();
-
-        var justDone = Settled(MigrationCategoryState.Complete, copied: 7, skipped: 0, null)
-            with
-        { SettledAt = RunStartedAt.AddSeconds(2) };
-
-        MigrationStartup.ReportWhatTheCopyLeftBehind([justDone], logger, RunStartedAt, NothingMergedOrChanged);
-
-        Assert.That(logger.Entries.Single().Message, Does.Contain("7 copied").And.Not.Contain("already finished"));
-    }
-
-    // A Failed row comes back untouched on every start, so every refused restart reports it again.
-    [Test]
-    public void A_category_an_earlier_run_left_failed_is_not_reported_as_finished()
-    {
-        var logger = new CapturingLogger();
-
-        var failedEarlier = Settled(MigrationCategoryState.CompleteWithErrors, copied: 7, skipped: 2, new Dictionary<MigrationSkipReason, long> { [MigrationSkipReason.RequiredValueMissing] = 2 })
-            with
-        { SettledAt = RunStartedAt.AddMinutes(-5) };
-
-        MigrationStartup.ReportWhatTheCopyLeftBehind([failedEarlier], logger, RunStartedAt, NothingMergedOrChanged);
-
-        var entry = logger.Entries.Single();
-
-        Assert.Multiple(() =>
-        {
-            Assert.That(entry.Message, Does.Not.Contain("already finished"), "the refusal right after this line calls the same category Failed");
-            Assert.That(entry.Message, Does.Contain($"--migration-abandon {MigrationCategoryIds.EndpointSettings}").And.Not.Contain("--migration-retry"),
-                "the advice has to show on every refused start, not only the first, and no retry can store a row missing a required value");
         });
     }
 

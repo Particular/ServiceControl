@@ -100,7 +100,7 @@ class When_unresolved_failed_messages_are_migrated : MigrationAcceptanceTest
             Assert.That(second.Copied, Is.Zero);
             Assert.That(second.AlreadyPresent, Is.EqualTo(1), "a row the target already holds is a third outcome");
             Assert.That(second.Skipped, Is.Zero, "counting it as a skip would push a healthy category toward the halt threshold");
-            Assert.That(second.SkippedIds, Is.Empty);
+            Assert.That(second.SkippedRows, Is.Empty);
         }
     }
 
@@ -291,7 +291,7 @@ class When_unresolved_failed_messages_are_migrated : MigrationAcceptanceTest
             Assert.That(checkpoint.State, Is.EqualTo(MigrationCategoryState.Complete));
             Assert.That(checkpoint.CopiedCount, Is.EqualTo(4), "the three retry-issued messages and the unresolved message, which is the newest and so recent");
             Assert.That(checkpoint.SkippedCount, Is.Zero);
-            Assert.That(checkpoint.SourceTotal, Is.Null, "the engine no longer counts the source before copying");
+            Assert.That(checkpoint.SourceTotal, Is.EqualTo(4), "the guided run saves the source count it took before copying");
         }
 
         await WaitUntil(async () => (await ReadCheckpoint(MigrationCategoryIds.UnresolvedFailedMessages))?.State.IsFinished() == true, "the unresolved copy finished");
@@ -325,7 +325,7 @@ class When_unresolved_failed_messages_are_migrated : MigrationAcceptanceTest
 
         using (Assert.EnterMultipleScope())
         {
-            Assert.That(refused.Message, Does.Contain("RecentAndRetriedFailedMessages").And.Contain("--migration-retry").And.Contain("--migration-abandon"), "a fault skip leaves a required category Failed, so the host stays closed and names both commands");
+            Assert.That(refused.Message, Does.Contain("RecentAndRetriedFailedMessages").And.Contain("--retry=RecentAndRetriedFailedMessages").And.Contain("--abandon=RecentAndRetriedFailedMessages"), "a fault skip leaves a required category Failed, so the run stops and names both arguments");
             Assert.That(checkpoint.State, Is.EqualTo(MigrationCategoryState.CompleteWithErrors));
             Assert.That(checkpoint.CopiedCount, Is.EqualTo(1));
             Assert.That(checkpoint.SkippedCount, Is.EqualTo(2));
@@ -364,7 +364,7 @@ class When_unresolved_failed_messages_are_migrated : MigrationAcceptanceTest
         {
             Assert.That(result.Saved.State, Is.EqualTo(MigrationCategoryState.CompleteWithErrors), "the copy reaches the end of the source instead of halting at the first bad document");
             Assert.That(result.Copied, Is.EqualTo(2));
-            Assert.That(result.SkippedIds, Is.EqualTo(new[] { $"FailedMessages/{badTimeSent.UniqueMessageIdString}" }));
+            Assert.That(result.SkippedRows.Select(row => row.SourceId), Is.EqualTo(new[] { $"FailedMessages/{badTimeSent.UniqueMessageIdString}" }));
             Assert.That(result.Saved.SkipReasons, Is.EqualTo(new Dictionary<MigrationSkipReason, long> { [MigrationSkipReason.MalformedValue] = 1 }));
             Assert.That(await QueryTarget(db => db.FailedMessages.Select(row => row.UniqueMessageId).ToListAsync()), Is.EquivalentTo(new[] { good.UniqueMessageId, badHostId.UniqueMessageId }));
             var copied = await QueryTarget(db => db.FailedMessages.Where(row => row.UniqueMessageId == badHostId.UniqueMessageId).SingleAsync());
@@ -391,7 +391,7 @@ class When_unresolved_failed_messages_are_migrated : MigrationAcceptanceTest
         using (Assert.EnterMultipleScope())
         {
             Assert.That(result.Copied, Is.EqualTo(1));
-            Assert.That(result.SkippedIds, Is.EqualTo(new[] { $"FailedMessages/{newestHasNoTime.UniqueMessageIdString}" }), "a missing time read back as the copy's own clock, so the message copied with a made-up failure time");
+            Assert.That(result.SkippedRows.Select(row => row.SourceId), Is.EqualTo(new[] { $"FailedMessages/{newestHasNoTime.UniqueMessageIdString}" }), "a missing time read back as the copy's own clock, so the message copied with a made-up failure time");
             Assert.That(result.Saved.SkipReasons, Is.EqualTo(new Dictionary<MigrationSkipReason, long> { [MigrationSkipReason.RequiredValueMissing] = 1 }));
             Assert.That(copied.FirstTimeOfFailure, Is.EqualTo(olderHasNoTime.TimeOfFailure), "the older attempt has no time, so only the newest one counts");
             Assert.That(copied.LastTimeOfFailure, Is.EqualTo(olderHasNoTime.TimeOfFailure), "the copy's own clock would become the last failure time");
