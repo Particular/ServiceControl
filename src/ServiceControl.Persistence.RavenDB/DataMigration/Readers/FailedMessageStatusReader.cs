@@ -31,15 +31,13 @@ abstract class FailedMessageStatusReader(RavenReadOnlySourceLifecycle lifecycle,
 
     /// <summary>
     /// Streams the messages with the category's statuses in id order after <paramref name="resumeAfter" />, only those last modified at or after
-    /// <paramref name="copiesFrom" /> when it is not null. Each resolved message says whether RavenDB holds an edit lock for it.
+    /// <paramref name="copiesFrom" /> when it is not null.
     /// </summary>
     protected async IAsyncEnumerable<MigrationBatch> ReadStatuses(string? resumeAfter, int batchSize, DateTime? copiesFrom, [EnumeratorCancellation] CancellationToken cancellationToken = default)
     {
-        var stream = new FailedMessageStream(Lifecycle);
-
         await foreach (var batch in ReadStatuses(await CanQueryIndex(cancellationToken), resumeAfter, batchSize, null, copiesFrom, cancellationToken))
         {
-            yield return await stream.MarkEditLocks(batch, cancellationToken);
+            yield return batch;
         }
     }
 

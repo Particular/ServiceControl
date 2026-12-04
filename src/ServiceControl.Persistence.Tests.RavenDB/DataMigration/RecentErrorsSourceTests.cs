@@ -10,7 +10,6 @@ using ServiceControl.MessageFailures;
 using ServiceControl.MessageFailures.Api;
 using ServiceControl.Persistence.DataMigration;
 using ServiceControl.Persistence.RavenDB;
-using ServiceControl.Persistence.Recoverability.Editing;
 
 /// <summary>
 /// The required failed message category reads the retry-issued messages, the claim holders and the recent errors, which are the
@@ -205,39 +204,6 @@ class RecentErrorsSourceTests : RavenMigrationSourceTestBase
             Assert.That(rows.Select(row => row.SourceId), Is.SupersetOf(new[] { oldClaimHolder.Id, recentArchived.Id }));
             Assert.That(rows.Where(row => row.Metadata.ContainsKey(MigrationMetadataKeys.ExpiresAt)).Select(row => row.SourceId), Is.Empty,
                 "an expiry lets the engine skip the row, and a skipped claim holder loses the retry claim it holds");
-        }
-    }
-
-    [Test]
-    public async Task A_resolved_message_the_required_copy_reads_says_when_RavenDB_holds_an_edit_lock_for_it([Values] bool throughIndex)
-    {
-        await UseReadPath(throughIndex);
-        var oldClaimHolder = await Seed(FailedMessageStatus.Resolved, TwoHoursAgo);
-        await SeedClaim(oldClaimHolder);
-        var recentResolved = await Seed(FailedMessageStatus.Resolved);
-        var recentUnlocked = await Seed(FailedMessageStatus.Resolved);
-        await Seed(FailedMessageStatus.Unresolved);
-
-        using (var session = DocumentStore.OpenAsyncSession())
-        {
-            foreach (var locked in new[] { oldClaimHolder, recentResolved })
-            {
-                var editId = FailedMessageEdit.MakeDocumentId(locked.UniqueMessageId);
-                await session.StoreAsync(new FailedMessageEdit { Id = editId, FailedMessageId = locked.Id, EditId = "edit-1" }, editId);
-            }
-
-            await session.SaveChangesAsync();
-        }
-
-        await CompleteDatabaseOperation();
-
-        var rows = await ReadAll();
-
-        using (Assert.EnterMultipleScope())
-        {
-            Assert.That(rows.Select(row => row.SourceId), Is.SupersetOf(new[] { oldClaimHolder.Id, recentResolved.Id, recentUnlocked.Id }));
-            Assert.That(rows.Where(row => row.Metadata.ContainsKey(MigrationMetadataKeys.EditLockNotCopied)).Select(row => row.SourceId), Is.EquivalentTo(new[] { oldClaimHolder.Id, recentResolved.Id }),
-                "the required copy does not bring the lock across either, so the operator is told only if the row says so");
         }
     }
 

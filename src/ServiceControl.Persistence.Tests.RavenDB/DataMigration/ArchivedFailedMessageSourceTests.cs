@@ -14,7 +14,6 @@ using ServiceControl.MessageFailures.Api;
 using ServiceControl.Persistence.DataMigration;
 using ServiceControl.Persistence.RavenDB.DataMigration;
 using ServiceControl.Persistence.RavenDB.DataMigration.Readers;
-using ServiceControl.Persistence.Recoverability.Editing;
 
 [TestFixture]
 class ArchivedFailedMessageSourceTests : RavenMigrationSourceTestBase
@@ -78,30 +77,6 @@ class ArchivedFailedMessageSourceTests : RavenMigrationSourceTestBase
         {
             Assert.That(rows[unstamped.Id].Metadata[MigrationMetadataKeys.StatusChangedAtFromLastAttempt], Is.True, "only the source knows the time came from the last attempt, so the target cannot warn without this");
             Assert.That(rows[stamped.Id].Metadata.ContainsKey(MigrationMetadataKeys.StatusChangedAtFromLastAttempt), Is.False);
-        }
-    }
-
-    [Test]
-    public async Task Says_which_resolved_messages_RavenDB_holds_an_edit_lock_for()
-    {
-        var locked = await SeedFailedMessage(new IngestedFailure().ToFailedMessage(FailedMessageStatus.Resolved));
-        var unlocked = await SeedFailedMessage(new IngestedFailure().ToFailedMessage(FailedMessageStatus.Resolved));
-
-        using (var session = DocumentStore.OpenAsyncSession())
-        {
-            var editId = FailedMessageEdit.MakeDocumentId(locked.UniqueMessageId);
-            await session.StoreAsync(new FailedMessageEdit { Id = editId, FailedMessageId = locked.Id, EditId = "edit-1" }, editId);
-            await session.SaveChangesAsync();
-        }
-
-        await CompleteDatabaseOperation();
-
-        var rows = await ReadRegistered();
-
-        using (Assert.EnterMultipleScope())
-        {
-            Assert.That(rows[locked.Id].Metadata[MigrationMetadataKeys.EditLockNotCopied], Is.True, "the lock is not copied, so without this nobody is told the message can be edited once more");
-            Assert.That(rows[unlocked.Id].Metadata.ContainsKey(MigrationMetadataKeys.EditLockNotCopied), Is.False);
         }
     }
 

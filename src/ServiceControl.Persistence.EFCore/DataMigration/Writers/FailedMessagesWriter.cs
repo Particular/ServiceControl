@@ -90,7 +90,7 @@ abstract class FailedMessagesWriterBase(IMigrationSqlDialect migrationDialect, I
                                 heldClaims.Add(translation.Row.UniqueMessageId);
                             }
 
-                            IReadOnlyList<string> changed = [.. ChangesIn(translation, groupIds), .. StatusTimeAndEditLockChanges(row, translation.Row, now)];
+                            IReadOnlyList<string> changed = [.. ChangesIn(translation, groupIds), .. StatusTimeChanges(row, translation.Row, now)];
 
                             if (changed.Count > 0)
                             {
@@ -141,7 +141,7 @@ abstract class FailedMessagesWriterBase(IMigrationSqlDialect migrationDialect, I
             .Select(sameKey => $"Kept the failure group '{sameKey.First().GroupId}' titled '{sameKey.First().Title}' and dropped {string.Join(", ", sameKey.Skip(1).Select(group => $"'{group.GroupId}' titled '{group.Title}'"))}, because SQL treats their ids as one key.")
     ];
 
-    static IEnumerable<string> StatusTimeAndEditLockChanges(MigrationRow row, FailedMessageEntity message, DateTime now)
+    static IEnumerable<string> StatusTimeChanges(MigrationRow row, FailedMessageEntity message, DateTime now)
     {
         if (row.Metadata.GetValueOrDefault(MigrationMetadataKeys.StatusChangedAtFromLastAttempt) is true)
         {
@@ -150,11 +150,6 @@ abstract class FailedMessagesWriterBase(IMigrationSqlDialect migrationDialect, I
         else if (message.Status is FailedMessageStatus.Archived or FailedMessageStatus.Resolved && (message.StatusChangedAt > now || message.StatusChangedAt < message.LastAttemptedAt))
         {
             yield return $"Its RavenDB expiry minus ServiceControl/ErrorRetentionPeriod gives {message.StatusChangedAt:O}, which is {(message.StatusChangedAt > now ? "after now" : "before its last attempt")}, so the retention period has changed since RavenDB set it. SQL stores that as the time its status changed, and still expires it when RavenDB would have.";
-        }
-
-        if (row.Metadata.GetValueOrDefault(MigrationMetadataKeys.EditLockNotCopied) is true)
-        {
-            yield return "RavenDB holds an edit lock for it, which is not copied. After the move it can be edited once more.";
         }
     }
 

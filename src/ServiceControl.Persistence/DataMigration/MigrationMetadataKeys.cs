@@ -31,12 +31,6 @@ public static class MigrationMetadataKeys
     public const string StatusChangedAtFromLastAttempt = "StatusChangedAtFromLastAttempt";
 
     /// <summary>
-    /// A <see cref="bool" /> that is true on a resolved message the source holds an edit lock for. The copy does not bring the lock across.
-    /// Other rows carry no value.
-    /// </summary>
-    public const string EditLockNotCopied = "EditLockNotCopied";
-
-    /// <summary>
     /// The time the source last stored a failed error import, as a UTC <see cref="System.DateTime" />.
     /// RavenDB keeps no failure time, so the target stores this one as the failure time, and replay runs the oldest first by it.
     /// </summary>
