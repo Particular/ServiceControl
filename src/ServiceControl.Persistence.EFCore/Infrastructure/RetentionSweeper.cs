@@ -6,6 +6,7 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using ServiceControl.MessageFailures;
 using ServiceControl.Persistence;
+using ServiceControl.Persistence.DataMigration;
 using ServiceControl.Persistence.EFCore.Abstractions;
 using ServiceControl.Persistence.EFCore.DbContexts;
 using ServiceControl.Persistence.EFCore.Entities;
@@ -16,12 +17,13 @@ using ServiceControl.Persistence.EFCore.Infrastructure.Metrics;
 // every run so a changed retention setting takes effect without rewriting any row.
 //
 // A manual sweep can be triggered via the API (see IRetentionSweeper / IRetentionApi) with
-// caller-supplied cutoffs. 
-class RetentionSweeper(
+// caller-supplied cutoffs.
+partial class RetentionSweeper(
     ILogger<RetentionSweeper> logger,
     TimeProvider timeProvider,
     IServiceScopeFactory serviceScopeFactory,
     IBodyStoragePersistence bodyStorage,
+    IMigrationCheckpointStore checkpointStore,
     RetentionMetrics metrics,
     RetentionSweepCustomCheck.State retentionState,
     EFPersisterSettings settings,
@@ -76,11 +78,19 @@ class RetentionSweeper(
     public Task SweepNow(CancellationToken cancellationToken = default) =>
         Sweep(errorCutoff: null, eventsCutoff: null, pace: false, cancellationToken);
 
-    public ManualSweepAttempt TryStartManualSweep(DateTime? errorCutoff, DateTime? eventsCutoff, CancellationToken cancellationToken = default)
+    public async Task<ManualSweepAttempt> TryStartManualSweep(DateTime? errorCutoff, DateTime? eventsCutoff, CancellationToken cancellationToken = default)
     {
+        var unfinished = await ReadUnfinishedMigrationCategories(cancellationToken);
+        if (unfinished is not null)
+        {
+            LogPaused(unfinished);
+            return new ManualSweepAttempt(RetentionSweepStatus.Error, null, errorCutoff, eventsCutoff,
+                $"Retention cannot run until these migration categories are Complete or Abandoned: {unfinished}.");
+        }
+
         // Try to acquire the single-flight lock without waiting if a scheduled or manual sweep is
         // already running (holding the lock)
-        if (!sweepLock.Wait(0, cancellationToken))
+        if (!await sweepLock.WaitAsync(0, cancellationToken))
         {
             return new ManualSweepAttempt(RetentionSweepStatus.AlreadyRunning, status.LastStartedAt, errorCutoff, eventsCutoff);
         }
@@ -118,10 +128,29 @@ class RetentionSweeper(
 
     async Task Sweep(DateTime? errorCutoff, DateTime? eventsCutoff, bool pace, CancellationToken cancellationToken)
     {
+        var unfinished = await ReadUnfinishedMigrationCategories(cancellationToken);
+        if (unfinished is not null)
+        {
+            LogPaused(unfinished);
+            return;
+        }
+
         await sweepLock.WaitAsync(cancellationToken);
         var running = RecordStart(errorCutoff, eventsCutoff);
         await SweepBody(running, errorCutoff, eventsCutoff, pace, cancellationToken);
     }
+
+    async Task<string?> ReadUnfinishedMigrationCategories(CancellationToken cancellationToken)
+    {
+        var checkpoints = await checkpointStore.ReadAll(cancellationToken);
+        var ids = checkpoints.Where(c => !c.State.IsFinished()).Select(c => c.CategoryId).Order(StringComparer.Ordinal).ToList();
+        var unfinished = ids.Count == 0 ? null : string.Join(", ", ids);
+        retentionState.PausedForMigration = ids.Count > 0;
+        return unfinished;
+    }
+
+    [LoggerMessage(LogLevel.Warning, "Retention is paused because there are unfinished database migration categories: {Categories}. Complete or Abandon these to resume the cleanup process.")]
+    partial void LogPaused(string categories);
 
     // A new snapshot leaves out the previous run's finish time and outcome so they are never read as this run's.
     RetentionSweepCurrentStatus RecordStart(DateTime? errorCutoff, DateTime? eventsCutoff)

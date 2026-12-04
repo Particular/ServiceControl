@@ -583,12 +583,16 @@ abstract class MigrationAcceptanceTest
     // Resolved from the target services, whose hosted sweeper never starts, so a test decides when a sweep runs.
     protected async Task RunRetentionSweep()
     {
-        var sweeper = targetServices.GetRequiredService<IRetentionSweeper>();
-        var attempt = sweeper.TryStartManualSweep(null, null);
+        var attempt = await TryRetentionSweep();
         Assert.That(attempt.Outcome, Is.EqualTo(RetentionSweepStatus.Started));
+        var sweeper = targetServices.GetRequiredService<IRetentionSweeper>();
         await WaitUntil(() => Task.FromResult(!sweeper.GetStatus().IsRunning), "the retention sweep finished", TimeSpan.FromMinutes(1));
         Assert.That(sweeper.GetStatus().LastOutcome, Is.EqualTo(RetentionSweepOutcome.Succeeded));
     }
+
+    // Retention does not delete while a migration category is unfinished, so a test that sweeps then asks for this.
+    protected Task<ManualSweepAttempt> TryRetentionSweep() =>
+        targetServices.GetRequiredService<IRetentionSweeper>().TryStartManualSweep(null, null);
 
     sealed class UnstartedApplicationLifetime : IHostApplicationLifetime
     {

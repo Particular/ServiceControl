@@ -6,5 +6,7 @@ public enum RetentionSweepStatus
     /// <summary>The sweep was started on a background task.</summary>
     Started,
     /// <summary>A sweep is already running.</summary>
-    AlreadyRunning
+    AlreadyRunning,
+    /// <summary>The sweep could not start; the reason describes the error.</summary>
+    Error
 }

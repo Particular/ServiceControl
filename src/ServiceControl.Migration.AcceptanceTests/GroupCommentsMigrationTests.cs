@@ -4,9 +4,11 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
+using Microsoft.EntityFrameworkCore;
 using NUnit.Framework;
 using ServiceControl.Hosting.Commands;
 using ServiceControl.MessageFailures;
+using ServiceControl.Persistence;
 using ServiceControl.Persistence.DataMigration;
 using ServiceControl.Persistence.Infrastructure;
 using ServiceControl.Persistence.Tests;
@@ -61,12 +63,16 @@ class GroupCommentsMigrationTests : MigrationAcceptanceTest
         await StartOptionalCategory(MigrationCategoryIds.UnresolvedFailedMessages);
         await StartOptionalCategory(MigrationCategoryIds.GroupComments);
 
-        // The sweep that runs once ServiceControl opens, before the background copy has reached the unresolved message.
-        await RunRetentionSweep();
+        // A sweep that runs once ServiceControl opens, before the background copy has reached the unresolved message.
+        Assert.That((await TryRetentionSweep()).Outcome, Is.EqualTo(RetentionSweepStatus.Error), "no category is finished, so nothing is deleted");
         await RunHostUntilTheApiAnswers();
         await WaitUntil(
             async () => (await ReadCheckpoint(MigrationCategoryIds.GroupComments))?.State.IsFinished() == true,
             "the group comments copy finished",
+            TimeSpan.FromMinutes(1));
+        await WaitUntil(
+            async () => (await QueryTarget(dbContext => dbContext.MigrationCheckpoints.AsNoTracking().Select(checkpoint => checkpoint.State).ToListAsync())).All(state => state.IsFinished()),
+            "every migration category finished",
             TimeSpan.FromMinutes(1));
         await RunRetentionSweep();
 
