@@ -113,14 +113,14 @@ In an environment variable, you can leave out the `SERVICECONTROL_` prefix. You 
 1. Create a new database on SQL Server or PostgreSQL.
 2. In the configuration of the instance, set `ServiceControl/StorageType` to `SQLServer` or `PostgreSQL`.
 3. Set `ServiceControl/Database/ConnectionString` to the new database.
-4. Set `ServiceControl/MessageBody/StorageType` to `FileSystem`, `AzureBlob` or `S3`, and set the settings for that storage type. Give the message body storage at least as much free space as the RavenDB primary database uses on disk today. RavenDB keeps the bodies inside that database, so its size is more than the copy will write.
+4. Set `ServiceControl/MessageBody/StorageType` to `FileSystem`, `AzureBlob` or `S3`, and set the settings for that storage type.
 5. Run `ServiceControl.exe --setup`. This creates the SQL schema, which includes the table where the migration saves its progress.
 
 ## Step 3: Check the row counts
 
 Run the offline command once before the outage, and answer no at "Start the copy?". It shows the configuration, runs the checks and counts the rows of each required category, but writes nothing to SQL. The only write is a test body that the body storage check writes and deletes. You can use the same SQL database afterwards.
 
-1. Stop ServiceControl and every ingestion worker. The command reads RavenDB with ServiceControl stopped, and on an embedded source only one process can use the data directory.
+1. Stop ServiceControl.
 2. Run `ServiceControl.exe --start-data-migration`, as in [step 4](#step-4-run-the-offline-command).
 3. Answer `n` at "Start the copy?".
 4. Set `ServiceControl/StorageType` back to RavenDB, and start ServiceControl. Set it to `SQLServer` or `PostgreSQL` again before step 4.
@@ -144,7 +144,7 @@ Use the row counts of the required categories to plan the outage. The recent err
 
 The command exits without starting ServiceControl. It exits with 0 when the required data is copied and verify is clean. Then start ServiceControl. It exits with 1 when you answer no or stop, a check fails, a category is Failed, or the run is cancelled. It exits with 2 when nothing is outstanding but verify found rows that the copy did not read.
 
-Outside a container, the command logs to its own file for each run, named `migration-<yyyy-MM-dd-HHmmss>.txt`, in the log folder of the instance next to `logfile.txt`. A run started in the same second as the one before adds to its file. The console shows only the steps. When the run ends, it names its log file. An argument the command refuses prints the reason and names no log file. In a container, the log goes to the console.
+Outside a container, the command logs to its own file for each run, named `migration-<yyyy-MM-dd-HHmmss>.txt`, in the log folder of the instance next to `logfile.txt`. In a container, the log goes to the console.
 
 ## Step 5: Start ServiceControl
 
