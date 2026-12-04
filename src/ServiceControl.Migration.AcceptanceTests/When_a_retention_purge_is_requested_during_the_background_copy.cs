@@ -16,7 +16,9 @@ class When_a_retention_purge_is_requested_during_the_background_copy : Migration
     public async Task The_purge_answers_400_naming_the_unfinished_category_and_runs_nothing()
     {
         await SeedSourceKnownEndpoints("Sales");
-        await RunRequiredCopy(leaveOptionalIncomplete: true);
+        await RunRequiredCopy();
+        // A Halted optional category stays unfinished, so retention stays paused.
+        await SeedCheckpoint(MigrationCategoryIds.EventLog, MigrationCategoryState.Halted);
 
         using var purge = await HttpClient.PostAsJsonAsync("api/maintenance/retention/purge", new RetentionPurgeRequest(), SerializerOptions.Default);
         var body = await purge.Content.ReadFromJsonAsync<RetentionPurgeResponse>(SerializerOptions.Default);
