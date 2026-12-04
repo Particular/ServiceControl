@@ -15,8 +15,6 @@ sealed class CopyStep : IMigrationStep
 {
     static readonly TimeSpan ProgressInterval = TimeSpan.FromSeconds(1);
 
-    internal static readonly string[] AlwaysCopiedOptionalCategoryIds = [MigrationCategoryIds.UnresolvedFailedMessages, MigrationCategoryIds.GroupComments];
-
     public string Title => "Copying required data";
 
     public bool AppliesTo(MigrationRun run) => run.State != MigrationRunState.RequiredSettled;
@@ -26,8 +24,7 @@ sealed class CopyStep : IMigrationStep
         Logger(run).LogInformation("Offline migration: copying {CopyCount} required categories with ServiceControl stopped", run.ToCopy.Count);
 
         // Seeded before copying so startup can detect a copy interrupted between categories.
-        // The two optional ones are seeded because the online copier runs only categories that have a row.
-        foreach (var categoryId in run.ToCopy.Select(category => category.Id).Concat(AlwaysCopiedOptionalCategoryIds))
+        foreach (var categoryId in run.ToCopy.Select(category => category.Id))
         {
             if (await run.CheckpointStore.Read(categoryId, cancellationToken) is null)
             {

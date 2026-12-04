@@ -250,7 +250,9 @@ class When_unresolved_failed_messages_are_migrated : MigrationAcceptanceTest
         var failure = new IngestedFailure();
         await SeedFailure(failure);
 
-        await MigrateThenRunHost();
+        await ExpectExitCode(MigrateCommand.Run(Settings, AllowingAnUnreleasedMigration()));
+        await StartOptionalCategory(MigrationCategoryIds.UnresolvedFailedMessages);
+        await RunHostUntilTheApiAnswers();
         await WaitUntil(async () => (await ReadCheckpoint(MigrationCategoryIds.UnresolvedFailedMessages))?.State.IsFinished() == true, "the unresolved copy finished");
 
         var response = await HttpClient.GetAsync($"api/errors/last/{failure.UniqueMessageIdString}");
@@ -282,7 +284,9 @@ class When_unresolved_failed_messages_are_migrated : MigrationAcceptanceTest
 
         await SeedFailure(new IngestedFailure());
 
-        await MigrateThenRunHost();
+        await ExpectExitCode(MigrateCommand.Run(Settings, AllowingAnUnreleasedMigration()));
+        await StartOptionalCategory(MigrationCategoryIds.UnresolvedFailedMessages);
+        await RunHostUntilTheApiAnswers();
 
         var checkpoint = await ReadCheckpoint(OfflineCategoryId);
 

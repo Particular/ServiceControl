@@ -23,6 +23,17 @@ class MigrationCategoryStateExtensionsTests
         }
     }
 
+    [Test]
+    public void A_paused_category_reads_as_Paused_and_is_neither_finished_nor_failed()
+    {
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(MigrationCategoryState.Paused.CustomerState(), Is.EqualTo("Paused"));
+            Assert.That(MigrationCategoryState.Paused.IsFinished(), Is.False, "a paused category is still work left before the migration is finished");
+            Assert.That(MigrationCategoryState.Paused.IsFailed(), Is.False, "a paused category waits for ServicePulse to resume it, not for a retry");
+        }
+    }
+
     enum SkipKind
     {
         Harmless,

@@ -30,7 +30,7 @@ class MigrationEngineBodyRetryTests
         var target = new InMemoryMigrationTarget(checkpointStore);
         // Zeroed because FakeTimeProvider is never advanced here: a 200 ms Task.Delay against a clock
         // nobody moves never completes, and the test hangs until the runner kills it.
-        var options = new MigrationEngineOptions(TimeSpan.Zero, 5, 100, []) { BodyRetryBackoff = TimeSpan.Zero };
+        var options = new MigrationEngineOptions(TimeSpan.Zero, 5, 100) { BodyRetryBackoff = TimeSpan.Zero };
         var engine = new MigrationEngine(source, target, checkpointStore, new FakeTimeProvider(), options, NullLogger<MigrationEngine>.Instance);
 
         var checkpoint = await engine.RunCategoryAsync(category);
@@ -65,7 +65,7 @@ class MigrationEngineBodyRetryTests
         source.FailBodyReads("msg-1", MigrationEngine.MaxBodyReadAttempts, defect);
         var checkpointStore = new InMemoryMigrationCheckpointStore();
         var target = new InMemoryMigrationTarget(checkpointStore);
-        var options = new MigrationEngineOptions(TimeSpan.Zero, 5, 100, []) { BodyRetryBackoff = TimeSpan.Zero };
+        var options = new MigrationEngineOptions(TimeSpan.Zero, 5, 100) { BodyRetryBackoff = TimeSpan.Zero };
         var engine = new MigrationEngine(source, target, checkpointStore, new FakeTimeProvider(), options, NullLogger<MigrationEngine>.Instance);
 
         var checkpoint = await engine.RunCategoryAsync(category);
@@ -92,7 +92,7 @@ class MigrationEngineBodyRetryTests
         source.StopOnBodyRead = ("msg-1", stopping);
         var checkpointStore = new InMemoryMigrationCheckpointStore();
         var target = new InMemoryMigrationTarget(checkpointStore);
-        var options = new MigrationEngineOptions(TimeSpan.Zero, 5, 100, []) { BodyRetryBackoff = TimeSpan.Zero };
+        var options = new MigrationEngineOptions(TimeSpan.Zero, 5, 100) { BodyRetryBackoff = TimeSpan.Zero };
         var engine = new MigrationEngine(source, target, checkpointStore, new FakeTimeProvider(), options, NullLogger<MigrationEngine>.Instance);
 
         Assert.ThrowsAsync<OperationCanceledException>(() => engine.RunCategoryAsync(category, stopping.Token));
@@ -123,7 +123,7 @@ class MigrationEngineBodyRetryTests
         var target = new InMemoryMigrationTarget(checkpointStore);
         var clock = new TimerRecordingTimeProvider();
         var backoff = TimeSpan.FromMilliseconds(200);
-        var options = new MigrationEngineOptions(TimeSpan.Zero, 5, 100, []) { BodyRetryBackoff = backoff };
+        var options = new MigrationEngineOptions(TimeSpan.Zero, 5, 100) { BodyRetryBackoff = backoff };
         var engine = new MigrationEngine(source, target, checkpointStore, clock, options, NullLogger<MigrationEngine>.Instance);
 
         var runTask = engine.RunCategoryAsync(category);
@@ -161,7 +161,7 @@ class MigrationEngineBodyRetryTests
         source.FailBodyReadsInTurn("msg-1", failures);
         var checkpointStore = new InMemoryMigrationCheckpointStore();
         var target = new InMemoryMigrationTarget(checkpointStore);
-        var options = new MigrationEngineOptions(TimeSpan.Zero, 5, 100, []) { BodyRetryBackoff = TimeSpan.Zero };
+        var options = new MigrationEngineOptions(TimeSpan.Zero, 5, 100) { BodyRetryBackoff = TimeSpan.Zero };
         var logger = new CapturingLogger();
         var engine = new MigrationEngine(source, target, checkpointStore, new FakeTimeProvider(), options, logger);
 
@@ -186,7 +186,7 @@ class MigrationEngineBodyRetryTests
         source.FailBodyReads("msg-1", MigrationEngine.MaxBodyReadAttempts, new TimeoutException("a body read nobody needed"));
         var checkpointStore = new InMemoryMigrationCheckpointStore();
         var target = new InMemoryMigrationTarget(checkpointStore);
-        var options = new MigrationEngineOptions(TimeSpan.Zero, 5, 100, []) { BodyRetryBackoff = TimeSpan.Zero };
+        var options = new MigrationEngineOptions(TimeSpan.Zero, 5, 100) { BodyRetryBackoff = TimeSpan.Zero };
         var engine = new MigrationEngine(source, target, checkpointStore, new FakeTimeProvider(), options, NullLogger<MigrationEngine>.Instance);
 
         var checkpoint = await engine.RunCategoryAsync(category);
@@ -208,7 +208,7 @@ class MigrationEngineBodyRetryTests
         source.SetBody("msg-2", new MigrationBody(new byte[] { 2 }, "text/plain"));
         var checkpointStore = new InMemoryMigrationCheckpointStore();
         var target = new InMemoryMigrationTarget(checkpointStore);
-        var options = new MigrationEngineOptions(TimeSpan.Zero, 5, 100, []) { BodyRetryBackoff = TimeSpan.Zero };
+        var options = new MigrationEngineOptions(TimeSpan.Zero, 5, 100) { BodyRetryBackoff = TimeSpan.Zero };
         var engine = new MigrationEngine(source, target, checkpointStore, new FakeTimeProvider(), options, NullLogger<MigrationEngine>.Instance);
 
         var checkpoint = await engine.RunCategoryAsync(category);
@@ -236,7 +236,7 @@ class MigrationEngineBodyRetryTests
         }
         var checkpointStore = new InMemoryMigrationCheckpointStore();
         var target = new InMemoryMigrationTarget(checkpointStore) { DefaultBatchSize = 100 };
-        var options = new MigrationEngineOptions(TimeSpan.Zero, HaltThresholdPercent: 5, HaltThresholdMinimum: 100, []) { BodyRetryBackoff = TimeSpan.Zero };
+        var options = new MigrationEngineOptions(TimeSpan.Zero, HaltThresholdPercent: 5, HaltThresholdMinimum: 100) { BodyRetryBackoff = TimeSpan.Zero };
         var engine = new MigrationEngine(source, target, checkpointStore, new FakeTimeProvider(), options, NullLogger<MigrationEngine>.Instance);
 
         var checkpoint = await engine.RunCategoryAsync(category);

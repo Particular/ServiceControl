@@ -58,6 +58,8 @@ class GroupCommentsMigrationTests : MigrationAcceptanceTest
         MigrationSettings();
 
         await MigrateCommand.Run(Settings, AllowingAnUnreleasedMigration());
+        await StartOptionalCategory(MigrationCategoryIds.UnresolvedFailedMessages);
+        await StartOptionalCategory(MigrationCategoryIds.GroupComments);
 
         // The sweep that runs once ServiceControl opens, before the background copy has reached the unresolved message.
         await RunRetentionSweep();

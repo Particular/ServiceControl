@@ -62,6 +62,7 @@ abstract class MigrationAcceptanceTest
     readonly List<string> setVariables = [];
     CancellationTokenSource hostCancellation;
     Task runningHost;
+    IServiceProvider hostServices;
 
     ServiceProvider targetServices;
     IMigrationCheckpointStore targetCheckpointStore;
@@ -392,6 +393,9 @@ abstract class MigrationAcceptanceTest
         await RunHostUntilTheApiAnswers(customize);
     }
 
+    // Stands in for ServicePulse starting an optional category with no window, which the host copies once it opens.
+    protected Task StartOptionalCategory(string categoryId) => SeedCheckpoint(categoryId, MigrationCategoryState.NotStarted);
+
     protected static async Task ExpectExitCode(Task<int> migration) =>
         Assert.That(await migration, Is.Zero, "the exit code of --start-data-migration, which its verify step sets");
 
@@ -410,12 +414,19 @@ abstract class MigrationAcceptanceTest
     }
 
     // ApplicationStarted fires only after every hosted service's StartedAsync, which is where the marker is written.
-    protected static Action<WebApplicationBuilder> SignallingOnceStarted(TaskCompletionSource started, Action<WebApplicationBuilder> customize) =>
+    protected Action<WebApplicationBuilder> SignallingOnceStarted(TaskCompletionSource started, Action<WebApplicationBuilder> customize) =>
         builder =>
         {
-            builder.Services.AddHostedService(provider => new SignalWhenStarted(provider.GetRequiredService<IHostApplicationLifetime>(), started));
+            builder.Services.AddHostedService(provider =>
+            {
+                hostServices = provider;
+                return new SignalWhenStarted(provider.GetRequiredService<IHostApplicationLifetime>(), started);
+            });
             customize?.Invoke(builder);
         };
+
+    // Stands in for the API that starts an optional category, which wakes the copier after writing the row.
+    protected void WakeOptionalCategoryCopier() => hostServices.GetRequiredService<OptionalCategoryCopier>().Wake();
 
     sealed class SignalWhenStarted(IHostApplicationLifetime lifetime, TaskCompletionSource started) : IHostedService
     {
@@ -428,21 +439,16 @@ abstract class MigrationAcceptanceTest
         public Task StopAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
     }
 
-    protected Settings MigrationSettings(bool copyEventLog = false, Action<Settings> customize = null)
+    protected Settings MigrationSettings(Action<Settings> customize = null)
     {
-        SetSourceVariable("SERVICECONTROL_MIGRATION_EVENTLOGWINDOW", copyEventLog ? null : "0");
-        SetSourceVariable("SERVICECONTROL_MIGRATION_ARCHIVEDANDRESOLVEDFAILEDMESSAGESWINDOW", "0");
         customize?.Invoke(Settings);
         return Settings;
     }
 
     protected async Task RunRequiredCopy(
         Action<IServiceCollection> customize = null,
-        bool leaveOptionalIncomplete = false,
         CancellationToken cancellationToken = default)
     {
-        MigrationSettings(copyEventLog: leaveOptionalIncomplete);
-
         await MigrateThenRunHost(builder => customize?.Invoke(builder.Services));
 
         var copyable = MigrationStartup.CopyableCategoryIds(await SourceSupportedCategoryIds(), Target.SupportedCategoryIds);
@@ -456,16 +462,6 @@ abstract class MigrationAcceptanceTest
             async () => (await targetCheckpointStore.ReadAll(cancellationToken))
                 .Count(checkpoint => copied.Contains(checkpoint.CategoryId) && checkpoint.State.IsFinished()) == copied.Length,
             "the required copy finished");
-
-        if (leaveOptionalIncomplete)
-        {
-            var eventLog = await targetCheckpointStore.Read(MigrationCategoryIds.EventLog, cancellationToken);
-            await targetCheckpointStore.Upsert(eventLog with
-            {
-                State = MigrationCategoryState.Halted,
-                LastError = "Halted by the test fixture."
-            }, cancellationToken);
-        }
     }
 
     protected async Task<IReadOnlyList<EndpointSettings>> WaitForEndpointSettingsResponse(TimeSpan timeout)
@@ -614,7 +610,7 @@ abstract class MigrationAcceptanceTest
         var category = MigrationCategoryRegistry.Find(categoryId) ?? throw new ArgumentException($"'{categoryId}' is not a migration category.", nameof(categoryId));
         var before = await targetCheckpointStore.Read(categoryId, cancellationToken);
         var target = new RecordingMigrationTarget(Target);
-        var options = new MigrationEngineOptions(TimeSpan.Zero, Persistence.DataMigration.MigrationSettings.DefaultHaltThresholdPercent, Persistence.DataMigration.MigrationSettings.DefaultHaltThresholdMinimum, []) { BodyRetryBackoff = TimeSpan.Zero };
+        var options = new MigrationEngineOptions(TimeSpan.Zero, Persistence.DataMigration.MigrationSettings.DefaultHaltThresholdPercent, Persistence.DataMigration.MigrationSettings.DefaultHaltThresholdMinimum) { BodyRetryBackoff = TimeSpan.Zero };
 
         await using var source = await OpenSource(cancellationToken);
         var engine = new MigrationEngine(source, target, targetCheckpointStore, TimeProvider.System, options, NullLogger<MigrationEngine>.Instance);

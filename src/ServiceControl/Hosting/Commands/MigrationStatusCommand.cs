@@ -5,6 +5,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using Microsoft.AspNetCore.Builder;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Particular.ServiceControl.Hosting;
@@ -35,9 +36,10 @@ class MigrationStatusCommand : AbstractCommand
         }
     }
 
-    internal static async Task Report(Settings settings, CancellationToken cancellationToken = default)
+    internal static async Task Report(Settings settings, Action<WebApplicationBuilder> customize = null, CancellationToken cancellationToken = default)
     {
         var builder = MigrationCommandHost.CreateBuilder(settings);
+        customize?.Invoke(builder);
 
 #if DEBUG
         RunCommand.AllowUnreleasedMigrationWhenAsked(builder.Services, Environment.GetEnvironmentVariable(RunCommand.AllowUnreleasedMigrationVariable));
@@ -51,7 +53,7 @@ class MigrationStatusCommand : AbstractCommand
         var checkpointStore = app.Services.GetService<IMigrationCheckpointStore>()
             ?? throw new InvalidOperationException($"There is no migration to report: the {settings.StorageType} persistence keeps no migration checkpoints.");
         var checkpoints = await checkpointStore.ReadAll(cancellationToken);
-        var view = MigrationStatusView.Build(checkpoints, CopyStep.AlwaysCopiedOptionalCategoryIds);
+        var view = MigrationStatusView.Build(checkpoints);
         var byId = checkpoints.ToDictionary(checkpoint => checkpoint.CategoryId, StringComparer.Ordinal);
 
         Console.Out.WriteLine("ServiceControl migration status");
@@ -59,7 +61,7 @@ class MigrationStatusCommand : AbstractCommand
         Console.Out.WriteLine("Read from the target's checkpoint store only. The source is never opened, so this command");
         Console.Out.WriteLine("works while ServiceControl is running, even on a source only one process can hold open.");
         Console.Out.WriteLine();
-        Console.Out.WriteLine($"{"Category",-40}{"Kind",-10}{"Selected",-10}{"State",-32}{"Copied",12}{"Skipped",10}{"Present",10}{"Done",6}");
+        Console.Out.WriteLine($"{"Category",-40}{"Kind",-10}{"Selected",-10}{"State",-32}{"Copied",12}{"Skipped",10}{"Present",10}{"Total",10}{"Done",6}");
 
         foreach (var status in view)
         {
@@ -70,7 +72,9 @@ class MigrationStatusCommand : AbstractCommand
             // An abandoned category stops for good, so a share of its rows would read as a copy still to finish.
             var done = checkpoint is not null && checkpoint.State != MigrationCategoryState.Abandoned && CopyProgress.Percent(checkpoint) is { } percent ? $"{percent}%" : "";
 
-            Console.Out.WriteLine($"{status.Category.Id,-40}{status.Category.Kind,-10}{(status.Selected ? "yes" : "no"),-10}{state,-32}{status.CopiedCount,12:N0}{status.SkippedCount,10:N0}{status.AlreadyPresentCount,10:N0}{done,6}");
+            var total = checkpoint?.SourceTotal is { } sourceTotal ? sourceTotal.ToString("N0") : "";
+
+            Console.Out.WriteLine($"{status.Category.Id,-40}{status.Category.Kind,-10}{(status.Selected ? "yes" : "no"),-10}{state,-32}{status.CopiedCount,12:N0}{status.SkippedCount,10:N0}{status.AlreadyPresentCount,10:N0}{total,10}{done,6}");
 
             if (status.StartedAt is not null || status.LastError is not null)
             {
@@ -95,8 +99,10 @@ class MigrationStatusCommand : AbstractCommand
         }
 
         Console.Out.WriteLine();
-        Console.Out.WriteLine("Copied, Skipped and Present are rows the copier is finished with. Done is their share of the rows");
-        Console.Out.WriteLine("--start-data-migration counted in the source, and is blank for a category it did not count or that was abandoned.");
+        Console.Out.WriteLine("Copied, Skipped and Present are rows the copier is finished with. Total is the rows --start-data-migration counted");
+        Console.Out.WriteLine("in the source, and Done is their share of Total. Both are blank for a category it did not count, and Done is blank for an abandoned one.");
+        Console.Out.WriteLine("Done is 100% for a Done category even when it is short of Total. The gap is usually rows the source removed during the copy, such as by retention,");
+        Console.Out.WriteLine("but a reader fault looks the same, so for a large gap compare Total with Copied, Skipped and Present.");
         Console.Out.WriteLine("Present is rows the target already held: rows merged into another, rows an earlier pass copied before");
         Console.Out.WriteLine("a retry, or for an optional category rows ServiceControl wrote first. Settled is the moment a category");
         Console.Out.WriteLine("stopped running, whether it ended Done, Failed or Abandoned; read it beside the state.");

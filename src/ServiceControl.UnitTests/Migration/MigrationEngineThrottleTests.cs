@@ -26,7 +26,7 @@ class MigrationEngineThrottleTests
         var target = new InMemoryMigrationTarget(checkpointStore) { DefaultBatchSize = 1 };
         var clock = new TimerRecordingTimeProvider();
         var pause = TimeSpan.FromSeconds(1);
-        var options = new MigrationEngineOptions(pause, 5, 100, []);
+        var options = new MigrationEngineOptions(pause, 5, 100);
         var engine = new MigrationEngine(source, target, checkpointStore, clock, options, NullLogger<MigrationEngine>.Instance);
 
         var runTask = engine.RunCategoryAsync(category);
@@ -60,7 +60,7 @@ class MigrationEngineThrottleTests
         var target = new InMemoryMigrationTarget(checkpointStore) { DefaultBatchSize = 1 };
         var clock = new TimerRecordingTimeProvider();
         using var stopping = new CancellationTokenSource();
-        var options = new MigrationEngineOptions(TimeSpan.FromSeconds(1), 5, 100, []);
+        var options = new MigrationEngineOptions(TimeSpan.FromSeconds(1), 5, 100);
         var engine = new MigrationEngine(source, target, checkpointStore, clock, options, NullLogger<MigrationEngine>.Instance);
 
         var runTask = engine.RunCategoryAsync(category, stopping.Token);
@@ -87,7 +87,7 @@ class MigrationEngineThrottleTests
         var target = new InMemoryMigrationTarget(checkpointStore) { DefaultBatchSize = 1 };
         // A FakeTimeProvider that is never advanced: if the engine tried to pause, this would hang
         // until the test runner's own timeout, which WaitAsync turns into a clear failure instead.
-        var options = new MigrationEngineOptions(TimeSpan.FromSeconds(1), 5, 100, []);
+        var options = new MigrationEngineOptions(TimeSpan.FromSeconds(1), 5, 100);
         var engine = new MigrationEngine(source, target, checkpointStore, new FakeTimeProvider(), options, NullLogger<MigrationEngine>.Instance);
 
         var checkpoint = await engine.RunCategoryAsync(category).WaitAsync(TimeSpan.FromSeconds(5));

@@ -56,55 +56,23 @@ public sealed class MigrationEngine(
     public IReadOnlyDictionary<(string CategoryId, MigrationSkipReason Reason), long> BenignSkipsThisRun => benignSkips;
 
     /// <summary>
-    /// The categories of one kind to copy, in the order to copy them. Optional categories the operator did not
-    /// ask for are left out.
+    /// The categories of one kind, in the order to copy them.
     /// </summary>
     public IReadOnlyList<MigrationCategory> SelectCategories(MigrationCategoryKind kind) =>
         MigrationCategoryRegistry.All
             .Where(c => c.Kind == kind)
-            .Where(c => kind == MigrationCategoryKind.Required || options.SelectedOptionalCategoryIds.Contains(c.Id))
             .OrderBy(c => c.Order)
             .ToArray();
 
     /// <summary>
-    /// Copies the categories one after another and returns where each one ended, in the same order. A category
-    /// that halts does not stop the ones after it. Before copying anything it saves a not-started checkpoint for
-    /// every category that has none, so a copy stopped between two categories still lists the ones it never reached.
-    /// </summary>
-    // Runs in the order given without re-sorting: required and optional orders both start at 1, so
-    // sorting a mixed list would put an optional category in front of a required one.
-    public async Task<IReadOnlyList<MigrationCheckpoint>> RunCategories(
-        IReadOnlyList<MigrationCategory> categories,
-        CancellationToken cancellationToken = default)
-    {
-        // The gates that keep a host off an unfinished copy read only the rows that exist.
-        foreach (var category in categories)
-        {
-            if (await checkpointStore.Read(category.Id, cancellationToken) is null)
-            {
-                await checkpointStore.Upsert(NotStarted(category), cancellationToken);
-            }
-        }
-
-        var results = new List<MigrationCheckpoint>(categories.Count);
-
-        foreach (var category in categories)
-        {
-            results.Add(await RunCategoryAsync(category, cancellationToken));
-        }
-
-        return results;
-    }
-
-    /// <summary>
     /// Copies one category, carrying on from its saved cursor, and returns the checkpoint it ended on. A category
-    /// already finished or Failed is returned untouched without reading the source.
+    /// already finished, Failed or Paused is returned untouched without reading the source.
     /// </summary>
     public async Task<MigrationCheckpoint> RunCategoryAsync(MigrationCategory category, CancellationToken cancellationToken = default)
     {
         var checkpoint = await checkpointStore.Read(category.Id, cancellationToken) ?? NotStarted(category);
 
-        if (checkpoint.State.IsFinished() || checkpoint.State.IsFailed())
+        if (checkpoint.State.IsFinished() || checkpoint.State.IsFailed() || checkpoint.State == MigrationCategoryState.Paused)
         {
             return checkpoint;
         }
@@ -129,7 +97,8 @@ public sealed class MigrationEngine(
         }
 
         // A LastError on a row still copying is cleared here, because this start is trying it again.
-        if (checkpoint.State is MigrationCategoryState.NotStarted or MigrationCategoryState.Blocked || checkpoint.LastError is not null)
+        // A row ServicePulse resumed before any run stamped StartedAt is stamped here, because its window counts back from it.
+        if (checkpoint.State is MigrationCategoryState.NotStarted or MigrationCategoryState.Blocked || checkpoint.LastError is not null || checkpoint.StartedAt is null)
         {
             checkpoint = await checkpointStore.Upsert(checkpoint with
             {
@@ -271,7 +240,18 @@ public sealed class MigrationEngine(
             return await Settle(checkpoint with { State = MigrationCategoryState.Halted, LastError = reason }, cancellationToken);
         }
 
-        return await Settle(checkpoint with { State = FaultSkips(checkpoint.SkipReasons) > 0 ? MigrationCategoryState.CompleteWithErrors : MigrationCategoryState.Complete }, cancellationToken);
+        var state = FaultSkips(checkpoint.SkipReasons) > 0 ? MigrationCategoryState.CompleteWithErrors : MigrationCategoryState.Complete;
+        if (state == MigrationCategoryState.Complete && checkpoint.SourceTotal is { } sourceTotal)
+        {
+            var accountedFor = checkpoint.CopiedCount + checkpoint.SkippedCount + checkpoint.AlreadyPresentCount;
+            if (accountedFor < sourceTotal)
+            {
+                logger.LogWarning("Category {CategoryId} is Done but accounted for {AccountedFor} of the {SourceTotal} rows counted before the copy. {MissingRows} rows are missing. They are usually rows the source removed during the copy, such as by retention, but a reader fault looks the same. For a large gap, compare the source and target counts for the category.",
+                    category.Id, accountedFor, sourceTotal, sourceTotal - accountedFor);
+            }
+        }
+
+        return await Settle(checkpoint with { State = state }, cancellationToken);
     }
 
     // A harmless skip loses nothing, as IsBenign says, so it neither stops a category nor leaves it Failed.

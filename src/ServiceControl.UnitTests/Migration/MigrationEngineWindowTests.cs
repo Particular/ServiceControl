@@ -25,7 +25,7 @@ class MigrationEngineWindowTests
         source.Seed(Category.Id, Row("a"));
         var store = new InMemoryMigrationCheckpointStore();
         var target = new InMemoryMigrationTarget(store);
-        var options = new MigrationEngineOptions(TimeSpan.Zero, 5, 100, []);
+        var options = new MigrationEngineOptions(TimeSpan.Zero, 5, 100);
         return (new MigrationEngine(source, target, store, new FakeTimeProvider(now), options, NullLogger<MigrationEngine>.Instance), source, store);
     }
 
@@ -64,6 +64,19 @@ class MigrationEngineWindowTests
         await engine.RunCategoryAsync(Category);
 
         Assert.That(source.ReadCopiesFrom.Single(), Is.EqualTo(StartedAt - TimeSpan.FromDays(2)), "StartedAt is saved once, so a restart reads the same range");
+    }
+
+    [Test]
+    public async Task A_row_resumed_before_it_ever_ran_reads_its_window_from_the_moment_it_starts()
+    {
+        var now = new DateTimeOffset(StartedAt);
+        var (engine, source, store) = Build(now);
+        // ServicePulse resumes a paused category by saving it InProgress, which can happen before any run stamped StartedAt.
+        await store.Upsert(CheckpointRow(MigrationCategoryState.InProgress, null, (long)TimeSpan.FromDays(2).TotalSeconds));
+
+        await engine.RunCategoryAsync(Category);
+
+        Assert.That(source.ReadCopiesFrom.Single(), Is.EqualTo(now.UtcDateTime - TimeSpan.FromDays(2)));
     }
 
     [Test]

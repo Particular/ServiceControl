@@ -31,7 +31,8 @@ class MigrationContractShapeTests
             ["CompleteWithErrors"] = 3,
             ["Halted"] = 4,
             ["Abandoned"] = 5,
-            ["Blocked"] = 6
+            ["Blocked"] = 6,
+            ["Paused"] = 7
         }), "checkpoints store State as an integer, so a reordered or inserted member silently changes what every saved checkpoint means");
     }
 

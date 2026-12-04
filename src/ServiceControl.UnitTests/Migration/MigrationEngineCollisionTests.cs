@@ -28,7 +28,7 @@ class MigrationEngineCollisionTests
         // msg-1 and msg-4 already exist in the target: they failed again after cutover, and real ingestion wrote them.
         target.SeedExistingKey("msg-1");
         target.SeedExistingKey("msg-4");
-        var options = new MigrationEngineOptions(TimeSpan.Zero, 5, 100, []);
+        var options = new MigrationEngineOptions(TimeSpan.Zero, 5, 100);
         var engine = new MigrationEngine(source, target, checkpointStore, new FakeTimeProvider(), options, NullLogger<MigrationEngine>.Instance);
 
         var checkpoint = await engine.RunCategoryAsync(category);
