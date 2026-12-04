@@ -7,4 +7,5 @@ public sealed record ManualSweepAttempt(
     RetentionSweepStatus Outcome,
     DateTime? StartedAt,
     DateTime? ErrorCutoff,
-    DateTime? EventsCutoff);
+    DateTime? EventsCutoff,
+    string? Reason = null);

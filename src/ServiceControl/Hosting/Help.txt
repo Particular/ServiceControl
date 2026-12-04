@@ -23,6 +23,30 @@ This mode runs no setup, so combining it with --setup or --setup-and-run is refu
 Message bodies must be stored somewhere every host can read, so this mode should not be combined with
 file system body storage unless the path is a shared mount.
 
+MIGRATION
+
+   ServiceControl.exe --start-data-migration [--non-interactive] [--abandon=<category>]...
+      [--retry=<category>]...
+
+Copies the required data from RavenDB into the configured SQL database, with ServiceControl stopped.
+It shows the configuration, runs the checks, counts the rows, copies, then
+verifies. Run it again to resume. After exit 0, start ServiceControl.
+This build still blocks copying and the status report until the complete migration is released.
+
+   --non-interactive                       Answers yes to every yes or no prompt. A Failed category also needs --retry or --abandon.
+   --abandon=<category>                    Abandons a Failed required category. Repeatable.
+   --retry=<category>                      Retries a Failed required category. Repeatable.
+
+Exits 0 when verified, 1 when stopped or a category is unfinished, 2 when rows were not read.
+Outside a container it logs to migration-<date>-<time>.txt in the log folder.
+
+MIGRATION STATUS
+
+   ServiceControl.exe --migration-status
+
+Shows each category's state, row counts, progress and last error. Read-only, so it runs while
+ServiceControl is running.
+
 SERVICE INSTALL AND UNINSTALL AND CONFIGURATION OPTIONS
 
 As of Service Control 1.7 the command line  uninstall and install switches have been removed.

@@ -31,6 +31,22 @@ public class RetentionApiTests
         Assert.That(response.LastOutcome, Is.Null);
     }
 
+    [Test]
+    public async Task A_refused_purge_is_reported_as_an_error_with_its_reason_and_no_start_time()
+    {
+        var attempt = new ManualSweepAttempt(RetentionSweepStatus.Error, null, null, null, "Migration category EventLog is unfinished");
+        var services = new ServiceCollection().AddSingleton<IRetentionSweeper>(new StubSweeper(null, attempt)).BuildServiceProvider();
+
+        var response = await new RetentionApi(services).Sweep(new ServiceControl.Api.Contracts.RetentionPurgeRequest());
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(response.Status, Is.EqualTo(ServiceControl.Api.Contracts.RetentionPurgeStatus.Error));
+            Assert.That(response.Reason, Is.EqualTo(attempt.Reason));
+            Assert.That(response.StartedAt, Is.Null);
+        }
+    }
+
     static Task<ServiceControl.Api.Contracts.RetentionPurgeStatusResponse> GetStatus(RetentionSweepOutcome? outcome, string error)
     {
         var status = new RetentionSweepCurrentStatus(outcome is null, DateTime.UtcNow, null, null, null, outcome, error);
@@ -39,10 +55,10 @@ public class RetentionApiTests
         return new RetentionApi(services).GetStatus();
     }
 
-    class StubSweeper(RetentionSweepCurrentStatus status) : IRetentionSweeper
+    class StubSweeper(RetentionSweepCurrentStatus status, ManualSweepAttempt attempt = null) : IRetentionSweeper
     {
-        public ManualSweepAttempt TryStartManualSweep(DateTime? errorCutoff, DateTime? eventsCutoff, CancellationToken cancellationToken = default) =>
-            throw new NotSupportedException();
+        public Task<ManualSweepAttempt> TryStartManualSweep(DateTime? errorCutoff, DateTime? eventsCutoff, CancellationToken cancellationToken = default) =>
+            attempt is null ? throw new NotSupportedException() : Task.FromResult(attempt);
 
         public RetentionSweepCurrentStatus GetStatus() => status;
     }

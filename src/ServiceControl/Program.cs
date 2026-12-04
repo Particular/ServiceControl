@@ -13,8 +13,12 @@ try
 {
     ExeConfiguration.PopulateAppSettings(Assembly.GetExecutingAssembly());
 
+    var arguments = new HostArguments(args);
+    var migrating = MigrateCommand.LogsToItsOwnFile(arguments);
+
     var loggingSettings = new LoggingSettings(Settings.SettingsRootNamespace);
-    LoggingConfigurator.ConfigureLogging(loggingSettings);
+    var logFileName = migrating ? LoggingConfigurator.CreateMigrationLogFile(loggingSettings.LogPath, TimeProvider.System.GetLocalNow().DateTime, AppEnvironment.RunningInContainer) : "logfile.txt";
+    LoggingConfigurator.ConfigureLogging(loggingSettings, logFileName, logToConsole: !migrating);
     logger = LoggerUtil.CreateStaticLogger(typeof(Program));
 
     AppDomain.CurrentDomain.UnhandledException += (s, e) => logger.LogError(e.ExceptionObject as Exception, "Unhandled exception was caught");
@@ -27,8 +31,6 @@ try
         return exitCode;
     }
 
-    var arguments = new HostArguments(args);
-
     if (arguments.Help)
     {
         arguments.PrintUsage();
@@ -39,7 +41,7 @@ try
 
     await new CommandRunner(arguments.Command).Execute(arguments, settings);
 
-    return 0;
+    return Environment.ExitCode;
 }
 catch (Exception ex)
 {
@@ -52,7 +54,13 @@ catch (Exception ex)
         LoggingConfigurator.ConfigureNLog("bootstrap.txt", "./", NLog.LogLevel.Fatal);
         NLog.LogManager.GetCurrentClassLogger().Fatal(ex, "Unrecoverable error");
     }
-    throw;
+
+    // The message goes to the console on its own, because the log above already holds the whole exception.
+    // Rethrowing instead would print the stack trace a second time and fire the unhandled-exception handler
+    // for a third, which buries a configuration mistake in what reads like a crash.
+    await Console.Error.WriteLineAsync(ex.Message);
+
+    return 1;
 }
 finally
 {
