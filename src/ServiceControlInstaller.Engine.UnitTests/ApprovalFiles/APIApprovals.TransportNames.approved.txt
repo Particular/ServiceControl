@@ -36,6 +36,11 @@
     ]
   },
   {
+    "Name": "GooglePubSub",
+    "DisplayName": "Google Pub/Sub",
+    "Aliases": []
+  },
+  {
     "Name": "IBMMQ",
     "DisplayName": "IBM MQ",
     "Aliases": []
