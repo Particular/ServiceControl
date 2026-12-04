@@ -17,5 +17,9 @@ jobs:
     uses: ./.github/workflows/build-db-container.yml
     secrets: inherit
   cloud-tests:
+    needs: [containers, db-container]
     uses: ./.github/workflows/cloud-database-tests.yml
+    with:
+      image-tag: ${{ github.ref_name }}
+      registry: ghcr
     secrets: inherit
