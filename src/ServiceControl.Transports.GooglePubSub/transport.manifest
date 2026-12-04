@@ -2,7 +2,7 @@
   "Definitions": [
     {
       "Name": "GooglePubSub",
-      "DisplayName": "Google Cloud Pub/Sub",
+      "DisplayName": "Google Pub/Sub",
       "AssemblyName": "ServiceControl.Transports.GooglePubSub",
       "TypeName": "ServiceControl.Transports.GooglePubSub.GooglePubSubTransportCustomization, ServiceControl.Transports.GooglePubSub",
       "SampleConnectionString": "ProjectId=<PROJECTID>;ResourceNamePrefix=<PREFIX>;ServiceEndpoint=<HOST:PORT>;EmulatorDetection=<ProductionOnly|EmulatorOnly|EmulatorOrProduction>",
