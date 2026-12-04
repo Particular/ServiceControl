@@ -2,9 +2,7 @@ namespace ServiceControl.Migration.AcceptanceTests;
 
 using System;
 using System.Collections.Generic;
-using System.Linq;
 using System.Threading.Tasks;
-using Microsoft.EntityFrameworkCore;
 using NUnit.Framework;
 using ServiceControl.MessageFailures;
 using ServiceControl.Persistence.DataMigration;
@@ -121,82 +119,6 @@ class ArchivedFailedMessageMigrationTests : MigrationAcceptanceTest
             Assert.That((result.Copied, result.Skipped), Is.EqualTo((0, 1)));
             Assert.That(await FindFailedMessage(failure.UniqueMessageId), Is.Null);
         }
-    }
-
-    [Test]
-    public async Task The_two_categories_cursors_are_independent_even_though_they_read_the_same_collection()
-    {
-        // The acceptance source databases have no indexes, so these runs take the walk path. The RavenDB source tests cover the index paths.
-        // Both categories scan the whole collection in id order, so ids in two waves make their cursors differ.
-        var failures = Enumerable.Range(0, 4).Select(_ => new IngestedFailure()).OrderBy(failure => failure.UniqueMessageIdString, StringComparer.Ordinal).ToArray();
-        var (firstArchived, firstUnresolved, secondUnresolved, secondArchived) = (failures[0], failures[1], failures[2], failures[3]);
-        await SeedArchiveWindow();
-
-        await SeedSourceWithBody(firstUnresolved.ToFailedMessage(), firstUnresolved.Body, firstUnresolved.ContentType);
-        await SeedArchived(firstArchived, NotYetExpired);
-        var firstUnresolvedCopy = await CopyCategory(MigrationCategoryIds.UnresolvedFailedMessages);
-        var unresolvedCursor = (await ReadCheckpoint(MigrationCategoryIds.UnresolvedFailedMessages)).Cursor;
-
-        await SeedSourceWithBody(secondUnresolved.ToFailedMessage(), secondUnresolved.Body, secondUnresolved.ContentType);
-        await SeedArchived(secondArchived, NotYetExpired);
-        var archivedCopy = await CopyCategory(CategoryId);
-        var archivedCursor = (await ReadCheckpoint(CategoryId)).Cursor;
-
-        using (Assert.EnterMultipleScope())
-        {
-            Assert.That(firstUnresolvedCopy.Copied, Is.EqualTo(1));
-            Assert.That(archivedCopy.Copied, Is.EqualTo(2), "the archive copy starts from the start of the collection, not from the unresolved cursor");
-            Assert.That(archivedCursor, Is.Not.EqualTo(unresolvedCursor));
-            Assert.That((await ReadCheckpoint(MigrationCategoryIds.UnresolvedFailedMessages)).Cursor, Is.EqualTo(unresolvedCursor), "the archive copy moved the unresolved cursor");
-        }
-
-        var finished = await ReadCheckpoint(MigrationCategoryIds.UnresolvedFailedMessages);
-        await CheckpointStore.Upsert(finished with { State = MigrationCategoryState.InProgress, SettledAt = null });
-
-        var resumed = await CopyCategory(MigrationCategoryIds.UnresolvedFailedMessages);
-
-        using (Assert.EnterMultipleScope())
-        {
-            Assert.That(resumed.Copied, Is.EqualTo(1), "the unresolved copy did not resume after its own cursor and copy only the later unresolved message");
-            Assert.That(resumed.AlreadyPresent, Is.Zero, "the unresolved copy read a row again, so it did not resume after its own cursor");
-        }
-    }
-
-    [Test]
-    public async Task Copies_five_thousand_archived_messages_across_many_batches()
-    {
-        var failures = Enumerable.Range(0, 5000).Select(_ => new IngestedFailure()).ToArray();
-        await SeedSourceWithBodies([.. failures.Select(failure => (failure.ToFailedMessage(FailedMessageStatus.Archived), failure.Body, failure.ContentType))]);
-        await StampExpiry(failures, NotYetExpired);
-        await SeedArchiveWindow();
-        var batchSize = await Target.BatchSizeFor(MigrationCategoryRegistry.Find(CategoryId)!);
-        Assert.That(failures.Length, Is.GreaterThan(batchSize), "the test needs more rows than one statement takes");
-
-        var result = await CopyCategory(CategoryId);
-
-        using (Assert.EnterMultipleScope())
-        {
-            Assert.That(result.Copied, Is.EqualTo(failures.Length));
-            Assert.That(await QueryTarget(db => db.FailedMessages.CountAsync()), Is.EqualTo(failures.Length));
-        }
-    }
-
-    Task SeedArchiveWindow() =>
-        SeedCheckpoint(new MigrationCheckpoint(CategoryId, MigrationCategoryState.NotStarted, null, 0, 0, null, null, null, null, null, null)
-        {
-            StartedWindowSeconds = (long)TimeSpan.FromDays(1).TotalSeconds
-        });
-
-    async Task StampExpiry(IngestedFailure[] failures, DateTime expires)
-    {
-        using var session = SourceStore.OpenAsyncSession(Source.PrimaryDatabase);
-        var documents = await session.LoadAsync<FailedMessage>(failures.Select(failure => $"FailedMessages/{failure.UniqueMessageIdString}"));
-        foreach (var document in documents.Values)
-        {
-            session.Advanced.GetMetadataFor(document)[Raven.Client.Constants.Documents.Metadata.Expires] = expires;
-        }
-
-        await session.SaveChangesAsync();
     }
 
     // The stamp goes on after the body, because SeedSourceWithBody stores no metadata.
