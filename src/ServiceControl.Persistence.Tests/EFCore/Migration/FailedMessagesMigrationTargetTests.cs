@@ -44,6 +44,8 @@ class FailedMessagesMigrationTargetTests : PersistenceTestBase
 
     static readonly MigrationCategory FailedMessagesCategory = MigrationCategoryRegistry.All.Single(category => category.Id == MigrationCategoryIds.RecentAndRetriedFailedMessages);
 
+    static readonly MigrationCategory ArchivedCategory = MigrationCategoryRegistry.All.Single(category => category.Id == MigrationCategoryIds.ArchivedAndResolvedFailedMessages);
+
     [Test]
     public async Task A_copied_message_arrives_with_its_failure_group_rows()
     {
@@ -252,7 +254,7 @@ class FailedMessagesMigrationTargetTests : PersistenceTestBase
         var longMessageType = new IngestedFailure { MessageType = new string('m', 600) };
         var batch = BatchOf(fitsExactly.ToFailedMessage(), longConversation.ToFailedMessage(), longGroupType.ToFailedMessage(), longMessageType.ToFailedMessage());
 
-        var details = await PreparedSkips.DetailsFrom(ServiceProvider, new FailedMessagesWriter(ServiceProvider.GetRequiredService<IMigrationSqlDialect>(), BodyStore, ServiceProvider.GetRequiredService<EFPersisterSettings>()), batch);
+        var details = await PreparedSkips.DetailsFrom(ServiceProvider, Writer(), batch);
         var result = await Target.Write(FailedMessagesCategory, batch, Checkpoint());
 
         var copiedIds = await Query(db => db.FailedMessages.AsNoTracking().Select(message => message.UniqueMessageId).ToListAsync());
@@ -527,6 +529,21 @@ class FailedMessagesMigrationTargetTests : PersistenceTestBase
     }
 
     [Test]
+    public async Task Count_of_the_archive_copy_takes_in_only_archived_and_resolved_messages()
+    {
+        await Target.Write(ArchivedCategory, BatchOf(new IngestedFailure().ToFailedMessage(FailedMessageStatus.Archived), new IngestedFailure().ToFailedMessage(FailedMessageStatus.Resolved)), Checkpoint(MigrationCategoryIds.ArchivedAndResolvedFailedMessages));
+        await Query(db =>
+        {
+            db.FailedMessages.AddRange(
+                new FailedMessageEntity { UniqueMessageId = Guid.NewGuid(), Status = FailedMessageStatus.Unresolved, HeadersJson = "{}", FailingEndpointAddress = "error" },
+                new FailedMessageEntity { UniqueMessageId = Guid.NewGuid(), Status = FailedMessageStatus.RetryIssued, HeadersJson = "{}", FailingEndpointAddress = "error" });
+            return db.SaveChangesAsync();
+        });
+
+        Assert.That(await Target.Count(ArchivedCategory), Is.EqualTo(2));
+    }
+
+    [Test]
     public void A_message_of_any_status_without_its_claim_flag_fails_the_required_write()
     {
         var document = new IngestedFailure().ToFailedMessage(FailedMessageStatus.Archived);
@@ -733,13 +750,15 @@ class FailedMessagesMigrationTargetTests : PersistenceTestBase
         }
     }
 
-    [Test]
-    public async Task A_batch_is_one_statement_of_failed_message_rows()
+    [TestCase(MigrationCategoryIds.RecentAndRetriedFailedMessages)]
+    [TestCase(MigrationCategoryIds.UnresolvedFailedMessages)]
+    [TestCase(MigrationCategoryIds.ArchivedAndResolvedFailedMessages)]
+    public async Task A_batch_is_one_statement_of_failed_message_rows(string categoryId)
     {
         var dialect = ServiceProvider.GetRequiredService<IMigrationSqlDialect>();
         var expected = await Query(db => Task.FromResult(dialect.RowsPerStatement(MigrationInsert<FailedMessageEntity>.For(db).Columns.Count)));
 
-        Assert.That(await Target.BatchSizeFor(FailedMessagesCategory), Is.EqualTo(expected));
+        Assert.That(await Target.BatchSizeFor(MigrationCategoryRegistry.Find(categoryId)!), Is.EqualTo(expected));
     }
 
     [Test]
@@ -828,6 +847,7 @@ class FailedMessagesMigrationTargetTests : PersistenceTestBase
             ServiceProvider.GetRequiredService<IMigrationSqlDialect>(),
             new UnwritableBodyStore(),
             ServiceProvider.GetRequiredService<EFPersisterSettings>(),
+            ServiceProvider.GetRequiredService<TimeProvider>(),
             ServiceProvider.GetRequiredService<ILogger<EFCoreMigrationTarget>>());
         var inline = new IngestedFailure();
         var binary = new IngestedFailure { ContentType = "application/octet-stream" };
@@ -935,7 +955,7 @@ class FailedMessagesMigrationTargetTests : PersistenceTestBase
         public Task DeleteBodyIfExists(string bodyId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
     }
 
-    FailedMessagesWriter Writer() => new(ServiceProvider.GetRequiredService<IMigrationSqlDialect>(), BodyStore, ServiceProvider.GetRequiredService<EFPersisterSettings>());
+    FailedMessagesWriter Writer() => new(ServiceProvider.GetRequiredService<IMigrationSqlDialect>(), BodyStore, ServiceProvider.GetRequiredService<EFPersisterSettings>(), ServiceProvider.GetRequiredService<TimeProvider>());
 
     static MigrationCheckpoint Checkpoint(string categoryId = MigrationCategoryIds.RecentAndRetriedFailedMessages) =>
         new(categoryId, MigrationCategoryState.InProgress, null, 0, 0, null, null, null, null, null, null);

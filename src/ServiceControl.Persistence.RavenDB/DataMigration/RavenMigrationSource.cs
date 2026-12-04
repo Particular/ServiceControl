@@ -11,6 +11,7 @@ using System.Threading.Tasks;
 using Particular.LicensingComponent.Contracts;
 using Raven.Client.ServerWide.Operations;
 using ServiceControl.Configuration;
+using ServiceControl.Infrastructure;
 using ServiceControl.Operations.BodyStorage.RavenAttachments;
 using ServiceControl.Persistence.DataMigration;
 using ServiceControl.Persistence.RavenDB.DataMigration.Readers;
@@ -40,7 +41,9 @@ sealed class RavenMigrationSource(RavenReadOnlySourceLifecycle lifecycle) : IMig
         new PendingIntegrationEventsReader(lifecycle),
         new CustomChecksReader(lifecycle),
         new FailedErrorImportsReader(lifecycle),
-        new GroupCommentsReader(lifecycle)
+        new GroupCommentsReader(lifecycle),
+        new EventLogReader(lifecycle, LoggerUtil.CreateStaticLogger<EventLogReader>()),
+        new ArchivedAndResolvedFailedMessagesReader(lifecycle, LoggerUtil.CreateStaticLogger<ArchivedAndResolvedFailedMessagesReader>())
     }.ToFrozenDictionary(reader => reader.CategoryId, StringComparer.Ordinal);
 
     public Task Open(CancellationToken cancellationToken = default) => lifecycle.Open(cancellationToken);
@@ -54,24 +57,37 @@ sealed class RavenMigrationSource(RavenReadOnlySourceLifecycle lifecycle) : IMig
     public async Task<string> Version(CancellationToken cancellationToken = default) =>
         (await lifecycle.DocumentStore.Maintenance.Server.SendAsync(new GetBuildNumberOperation(), cancellationToken)).ProductVersion;
 
-    public Task<long> Count(MigrationCategory category, CancellationToken cancellationToken = default) =>
-        readers.TryGetValue(category.Id, out var reader)
-            ? reader.Count(cancellationToken)
-            : throw new NotSupportedException($"The migration source cannot yet read the '{category.Id}' category.");
+    public Task<long> Count(MigrationCategory category, DateTime? copiesFrom, CancellationToken cancellationToken = default) =>
+        (readers.GetValueOrDefault(category.Id), copiesFrom) switch
+        {
+            (null, _) => throw new NotSupportedException($"The migration source cannot yet read the '{category.Id}' category."),
+            (IWindowedMigrationCategoryReader reader, { } start) => reader.Count(start, cancellationToken),
+            ({ } reader, null) => reader.Count(cancellationToken),
+            _ => throw CannotApplyWindow(category, copiesFrom)
+        };
 
     public IAsyncEnumerable<MigrationBatch> Read(
         MigrationCategory category,
+        DateTime? copiesFrom,
         string? resumeAfter,
         int batchSize,
         CancellationToken cancellationToken = default) =>
-        readers.TryGetValue(category.Id, out var reader)
-            ? reader.Read(resumeAfter, batchSize, cancellationToken)
-            : throw new NotSupportedException($"The migration source cannot yet read the '{category.Id}' category.");
+        (readers.GetValueOrDefault(category.Id), copiesFrom) switch
+        {
+            (null, _) => throw new NotSupportedException($"The migration source cannot yet read the '{category.Id}' category."),
+            (IWindowedMigrationCategoryReader reader, { } start) => reader.Read(start, resumeAfter, batchSize, cancellationToken),
+            ({ } reader, null) => reader.Read(resumeAfter, batchSize, cancellationToken),
+            _ => throw CannotApplyWindow(category, copiesFrom)
+        };
+
+    // Refused rather than ignored, because a reader that cannot apply the window would copy or count every row.
+    static NotSupportedException CannotApplyWindow(MigrationCategory category, DateTime? copiesFrom) =>
+        new($"The migration source was asked for the '{category.Id}' category from {copiesFrom:O}, and its reader cannot apply a window, so it would read every row instead.");
 
     public async Task<MigrationBody?> ReadBody(MigrationCategory category, string sourceId, CancellationToken cancellationToken = default)
     {
         // Another category may keep its body inside the document, where a body attachment read would find nothing and skip every row as BodyMissing.
-        if (category.Id is not (MigrationCategoryIds.RecentAndRetriedFailedMessages or MigrationCategoryIds.UnresolvedFailedMessages))
+        if (category.Id is not (MigrationCategoryIds.RecentAndRetriedFailedMessages or MigrationCategoryIds.UnresolvedFailedMessages or MigrationCategoryIds.ArchivedAndResolvedFailedMessages))
         {
             throw new NotSupportedException($"The migration source does not read bodies as attachments for the '{category.Id}' category.");
         }

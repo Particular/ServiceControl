@@ -15,7 +15,7 @@ using ServiceControl.Persistence.DataMigration;
 /// value fails the batch, except a row that is not retry-issued in a category whose source omits the value. Each category that copies failed messages derives from this and names its category id and
 /// which target rows it counts.
 /// </summary>
-abstract class FailedMessagesWriterBase(IMigrationSqlDialect migrationDialect, IBodyStoragePersistence storagePersistence, EFPersisterSettings persisterSettings) : MigrationCategoryWriter<FailedMessage>
+abstract class FailedMessagesWriterBase(IMigrationSqlDialect migrationDialect, IBodyStoragePersistence storagePersistence, EFPersisterSettings persisterSettings, TimeProvider timeProvider) : MigrationCategoryWriter<FailedMessage>
 {
     // Like the claim a finished retry batch leaves, this points at no batch, so nothing stages it until it is released by message id.
     public static readonly Guid MigratedRetryClaimBatchId = new("5c1b7a0e-2f4d-4e8a-9b36-7d0c4f1e8a52");
@@ -26,6 +26,11 @@ abstract class FailedMessagesWriterBase(IMigrationSqlDialect migrationDialect, I
     protected abstract IQueryable<FailedMessageEntity> Copied(ServiceControlDbContext dbContext);
 
     protected virtual bool SourceMayOmitRetryClaim => false;
+
+    /// <summary>
+    /// Whether a message the retention sweeper would delete on its next pass is skipped as PastRetention before its body is placed.
+    /// </summary>
+    protected virtual bool SkipsPastRetention => false;
 
     public override int BatchSize(ServiceControlDbContext dbContext) => migrationDialect.RowsPerStatementFor<FailedMessageEntity>(dbContext);
 
@@ -43,11 +48,18 @@ abstract class FailedMessagesWriterBase(IMigrationSqlDialect migrationDialect, I
         List<(string SourceId, Guid UniqueMessageId, string Detail)> changes = [];
         HashSet<Guid> heldClaims = [];
         var groupIds = migrationDialect.KeyComparer(typeof(FailedMessageGroupEntity), nameof(FailedMessageGroupEntity.GroupId));
+        // The sweeper's own cutoff and predicate, so a row skipped here is one its next pass would delete.
+        var now = timeProvider.GetUtcNow().UtcDateTime;
+        var cutoff = now - persisterSettings.ErrorRetentionPeriod;
+        var pastRetention = SkipsPastRetention ? RetentionSweeper.IsExpired(cutoff).Compile() : _ => false;
 
         foreach (var (row, document) in documents)
         {
             switch (NamingTheDocument(row, () => FailedMessageDocumentTranslator.Translate(row)))
             {
+                case FailedMessageDocumentTranslation.Translated translation when pastRetention(translation.Row):
+                    skips.Add((row.SourceId, MigrationSkipReason.PastRetention, $"StatusChangedAt {translation.Row.StatusChangedAt:O} is before the retention cutoff {cutoff:O}"));
+                    break;
                 case FailedMessageDocumentTranslation.Translated translation:
                     var body = row.Body ?? throw new InvalidOperationException($"Row '{row.SourceId}' in category {CategoryId} reached the writer without a body. The engine attaches a body to every row of a category that carries bodies, or skips the row.");
                     // Set before the length check, because the stored content type is a text column with a limit.
@@ -78,7 +90,9 @@ abstract class FailedMessagesWriterBase(IMigrationSqlDialect migrationDialect, I
                                 heldClaims.Add(translation.Row.UniqueMessageId);
                             }
 
-                            if (ChangesIn(translation, groupIds) is { Count: > 0 } changed)
+                            IReadOnlyList<string> changed = [.. ChangesIn(translation, groupIds), .. StatusTimeChanges(row, translation.Row, now)];
+
+                            if (changed.Count > 0)
                             {
                                 changes.Add((row.SourceId, translation.Row.UniqueMessageId, string.Join(" ", changed)));
                             }
@@ -126,6 +140,18 @@ abstract class FailedMessagesWriterBase(IMigrationSqlDialect migrationDialect, I
             .Where(sameKey => sameKey.Count() > 1)
             .Select(sameKey => $"Kept the failure group '{sameKey.First().GroupId}' titled '{sameKey.First().Title}' and dropped {string.Join(", ", sameKey.Skip(1).Select(group => $"'{group.GroupId}' titled '{group.Title}'"))}, because SQL treats their ids as one key.")
     ];
+
+    static IEnumerable<string> StatusTimeChanges(MigrationRow row, FailedMessageEntity message, DateTime now)
+    {
+        if (row.Metadata.GetValueOrDefault(MigrationMetadataKeys.StatusChangedAtFromLastAttempt) is true)
+        {
+            yield return $"It is {message.Status} with no RavenDB expiry, so the copy took {message.StatusChangedAt:O}, its last attempt, as the time its status changed. SQL will expire it counting from then.";
+        }
+        else if (message.Status is FailedMessageStatus.Archived or FailedMessageStatus.Resolved && (message.StatusChangedAt > now || message.StatusChangedAt < message.LastAttemptedAt))
+        {
+            yield return $"Its RavenDB expiry minus ServiceControl/ErrorRetentionPeriod gives {message.StatusChangedAt:O}, which is {(message.StatusChangedAt > now ? "after now" : "before its last attempt")}, so the retention period has changed since RavenDB set it. SQL stores that as the time its status changed, and still expires it when RavenDB would have.";
+        }
+    }
 
     // Throws rather than guess, because a wrong guess either blocks a retry by id or lets one send the message twice.
     bool SourceHeldRetryClaim(MigrationRow row, FailedMessageStatus status) =>
@@ -192,8 +218,8 @@ abstract class FailedMessagesWriterBase(IMigrationSqlDialect migrationDialect, I
 /// Its count is every row of the failed message table, which is the rows this category copied only while ServiceControl is stopped
 /// and nothing else has written to the table. Once ServiceControl has opened, live ingestion and the optional copies add rows to it.
 /// </summary>
-sealed class FailedMessagesWriter(IMigrationSqlDialect migrationDialect, IBodyStoragePersistence storagePersistence, EFPersisterSettings persisterSettings)
-    : FailedMessagesWriterBase(migrationDialect, storagePersistence, persisterSettings)
+sealed class FailedMessagesWriter(IMigrationSqlDialect migrationDialect, IBodyStoragePersistence storagePersistence, EFPersisterSettings persisterSettings, TimeProvider timeProvider)
+    : FailedMessagesWriterBase(migrationDialect, storagePersistence, persisterSettings, timeProvider)
 {
     public override string CategoryId => MigrationCategoryIds.RecentAndRetriedFailedMessages;
 
@@ -203,8 +229,8 @@ sealed class FailedMessagesWriter(IMigrationSqlDialect migrationDialect, IBodySt
 /// <summary>
 /// Writes the unresolved failed messages.
 /// </summary>
-sealed class UnresolvedFailedMessagesWriter(IMigrationSqlDialect migrationDialect, IBodyStoragePersistence storagePersistence, EFPersisterSettings persisterSettings)
-    : FailedMessagesWriterBase(migrationDialect, storagePersistence, persisterSettings)
+sealed class UnresolvedFailedMessagesWriter(IMigrationSqlDialect migrationDialect, IBodyStoragePersistence storagePersistence, EFPersisterSettings persisterSettings, TimeProvider timeProvider)
+    : FailedMessagesWriterBase(migrationDialect, storagePersistence, persisterSettings, timeProvider)
 {
     public override string CategoryId => MigrationCategoryIds.UnresolvedFailedMessages;
 
@@ -212,4 +238,20 @@ sealed class UnresolvedFailedMessagesWriter(IMigrationSqlDialect migrationDialec
 
     protected override IQueryable<FailedMessageEntity> Copied(ServiceControlDbContext dbContext) =>
         dbContext.FailedMessages.Where(message => message.Status == FailedMessageStatus.Unresolved);
+}
+
+/// <summary>
+/// Writes the archived and resolved failed messages. A message the retention sweeper would delete on its next pass is skipped as PastRetention.
+/// </summary>
+sealed class ArchivedAndResolvedFailedMessagesWriter(IMigrationSqlDialect migrationDialect, IBodyStoragePersistence storagePersistence, EFPersisterSettings persisterSettings, TimeProvider timeProvider)
+    : FailedMessagesWriterBase(migrationDialect, storagePersistence, persisterSettings, timeProvider)
+{
+    public override string CategoryId => MigrationCategoryIds.ArchivedAndResolvedFailedMessages;
+
+    protected override bool SourceMayOmitRetryClaim => true;
+
+    protected override bool SkipsPastRetention => true;
+
+    protected override IQueryable<FailedMessageEntity> Copied(ServiceControlDbContext dbContext) =>
+        dbContext.FailedMessages.Where(message => message.Status == FailedMessageStatus.Archived || message.Status == FailedMessageStatus.Resolved);
 }

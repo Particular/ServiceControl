@@ -105,19 +105,26 @@ public sealed class InMemoryMigrationSource : IMigrationSource
     /// </summary>
     public List<string> CountedCategories { get; } = [];
 
-    public Task<long> Count(MigrationCategory category, CancellationToken cancellationToken = default)
+    public Task<long> Count(MigrationCategory category, DateTime? copiesFrom, CancellationToken cancellationToken = default)
     {
         CountedCategories.Add(category.Id);
 
         return Task.FromResult<long>(rowsByCategory.TryGetValue(category.Id, out var rows) ? rows.Count : 0);
     }
 
+    /// <summary>
+    /// The window start Read was handed on each call, in call order. Null means no window.
+    /// </summary>
+    public List<DateTime?> ReadCopiesFrom { get; } = [];
+
     public async IAsyncEnumerable<MigrationBatch> Read(
         MigrationCategory category,
+        DateTime? copiesFrom,
         string? resumeAfter,
         int batchSize,
         [EnumeratorCancellation] CancellationToken cancellationToken = default)
     {
+        ReadCopiesFrom.Add(copiesFrom);
         var rows = rowsByCategory.GetValueOrDefault(category.Id) ?? [];
         var startIndex = 0;
 

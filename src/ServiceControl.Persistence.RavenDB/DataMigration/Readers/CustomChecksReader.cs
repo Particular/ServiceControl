@@ -19,7 +19,7 @@ sealed class CustomChecksReader(RavenReadOnlySourceLifecycle lifecycle) : Migrat
 
     public override IAsyncEnumerable<MigrationBatch> Read(string? resumeAfter, int batchSize, CancellationToken cancellationToken = default) =>
         RavenDocumentStream.ByPrefix<CustomCheck>(Lifecycle, CategoryId, Lifecycle.Settings.DatabaseName, $"{RavenCustomCheckDataStore.CollectionName}/", resumeAfter, batchSize, RavenDocumentStream.MaxDocumentsWalkedPerBatch,
-            static result => new MigrationRow(result.Id, ToDetail(result.Document), MetadataFor(result.Document)), cancellationToken);
+            static result => new MigrationRow(result.Id, ToDetail(result.Document), MetadataFor(result.Document)), cancellationToken: cancellationToken);
 
     static IReadOnlyDictionary<string, object?> MetadataFor(CustomCheck document) =>
         document.CustomCheckId is { } id && document.Category is { } category && RavenStorageCheckIds.All.Contains((id, category))

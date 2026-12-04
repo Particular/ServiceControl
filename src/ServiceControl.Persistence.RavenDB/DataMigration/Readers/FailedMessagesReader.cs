@@ -23,7 +23,7 @@ sealed class FailedMessagesReader(RavenReadOnlySourceLifecycle lifecycle) : Fail
     public override string CategoryId => MigrationCategoryIds.RecentAndRetriedFailedMessages;
 
     /// <summary>
-    /// Streams the retry-issued and recent messages through <see cref="FailedMessageStatusReader.ReadStatuses(bool, string, int, DateTime?, CancellationToken)" />, then the claim holders,
+    /// Streams the retry-issued and recent messages through <see cref="FailedMessageStatusReader.ReadStatuses(bool, string, int, DateTime?, DateTime?, CancellationToken)" />, then the claim holders,
     /// whose cursors start with <see cref="FailedMessageStream.ClaimHolderCursorPrefix" />. A resume from such a cursor skips the first part.
     /// </summary>
     public override async IAsyncEnumerable<MigrationBatch> Read(string? resumeAfter, int batchSize, [EnumeratorCancellation] CancellationToken cancellationToken = default)
@@ -35,7 +35,7 @@ sealed class FailedMessagesReader(RavenReadOnlySourceLifecycle lifecycle) : Fail
 
         if (!inClaimHolders)
         {
-            await foreach (var batch in ReadStatuses(throughIndex, resumeAfter, batchSize, recentErrorsFrom, cancellationToken))
+            await foreach (var batch in ReadStatuses(throughIndex, resumeAfter, batchSize, recentErrorsFrom, null, cancellationToken))
             {
                 yield return await stream.ResolveRetryClaims(batch, cancellationToken);
             }

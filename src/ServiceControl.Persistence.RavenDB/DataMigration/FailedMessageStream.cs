@@ -20,11 +20,10 @@ using ServiceControl.Persistence.DataMigration;
 class FailedMessageStream(RavenReadOnlySourceLifecycle lifecycle)
 {
     /// <summary>
-    /// Builds the function that turns each streamed failed message into a row. The function returns null for a message that
-    /// <see cref="IsSelected" /> rejects, and throws <see cref="InvalidOperationException" /> for a status that no
-    /// failed message category copies.
+    /// Builds the function that turns each streamed failed message into a row, or null for a message the category does not copy.
+    /// With <paramref name="statesExpiry" />, each row also carries <see cref="MigrationMetadataKeys.ExpiresAt" />.
     /// </summary>
-    public Func<StreamResult<FailedMessage>, MigrationRow?> Project(IReadOnlyCollection<FailedMessageStatus> statuses, DateTime? recentErrorsFrom = null) =>
+    public Func<StreamResult<FailedMessage>, MigrationRow?> Project(IReadOnlyCollection<FailedMessageStatus> statuses, DateTime? recentErrorsFrom = null, DateTime? copiesFrom = null, bool statesExpiry = false) =>
         result =>
         {
             var status = result.Document.Status;
@@ -34,21 +33,33 @@ class FailedMessageStream(RavenReadOnlySourceLifecycle lifecycle)
                 throw new InvalidOperationException($"The failed message document '{result.Id}' has the status value {(int)status}, which no failed message category copies, so it would be left behind without a skip to show for it.");
             }
 
-            if (!IsSelected(result, statuses, recentErrorsFrom))
+            if (!IsSelected(result, statuses, recentErrorsFrom) || !IsModifiedFrom(result, copiesFrom))
             {
                 return null;
             }
 
             RestoreMetadataTypes(result.Document);
 
-            return new MigrationRow(
-                result.Id,
-                result.Document,
-                new Dictionary<string, object?>
-                {
-                    [MigrationMetadataKeys.StatusChangedAt] = StatusChangedAt(result.Document, ReadMetadataDate(result, Constants.Documents.Metadata.Expires), lifecycle.Settings.ErrorRetentionPeriod),
-                    [MigrationMetadataKeys.LastModified] = ReadMetadataDate(result, Constants.Documents.Metadata.LastModified)
-                });
+            var retentionPeriod = lifecycle.Settings.ErrorRetentionPeriod;
+            var expires = ReadMetadataDate(result, Constants.Documents.Metadata.Expires);
+            var statusChangedAt = StatusChangedAt(result.Document, expires, retentionPeriod);
+            var metadata = new Dictionary<string, object?>
+            {
+                [MigrationMetadataKeys.StatusChangedAt] = statusChangedAt,
+                [MigrationMetadataKeys.LastModified] = ReadMetadataDate(result, Constants.Documents.Metadata.LastModified)
+            };
+
+            if (status is FailedMessageStatus.Archived or FailedMessageStatus.Resolved && expires is null)
+            {
+                metadata[MigrationMetadataKeys.StatusChangedAtFromLastAttempt] = true;
+            }
+
+            if (statesExpiry && statusChangedAt is { } changedAt)
+            {
+                metadata[MigrationMetadataKeys.ExpiresAt] = changedAt + retentionPeriod;
+            }
+
+            return new MigrationRow(result.Id, result.Document, metadata);
         };
 
     /// <summary>
@@ -57,7 +68,11 @@ class FailedMessageStream(RavenReadOnlySourceLifecycle lifecycle)
     /// </summary>
     public static bool IsSelected(StreamResult<FailedMessage> result, IReadOnlyCollection<FailedMessageStatus> statuses, DateTime? recentErrorsFrom) =>
         statuses.Contains(result.Document.Status)
-        || (recentErrorsFrom is { } from && (ReadMetadataDate(result, Constants.Documents.Metadata.LastModified) is not { } modified || modified >= from));
+        || (recentErrorsFrom is { } from && IsModifiedFrom(result, from));
+
+    // A message with no last-modified time counts as modified, for the same reason IsSelected counts it as recent.
+    static bool IsModifiedFrom(StreamResult<FailedMessage> result, DateTime? from) =>
+        from is not { } start || ReadMetadataDate(result, Constants.Documents.Metadata.LastModified) is not { } modified || modified >= start;
 
     /// <summary>
     /// Every status some failed message category copies.
@@ -86,7 +101,7 @@ class FailedMessageStream(RavenReadOnlySourceLifecycle lifecycle)
         // The claim document stands in as the row so the stream can batch it; the message it names replaces it below.
         await foreach (var claims in RavenDocumentStream.ByPrefix<FailedMessageRetry>(
             lifecycle, categoryId, lifecycle.Settings.DatabaseName, claimPrefix, resumeAfter, batchSize, RavenDocumentStream.MaxDocumentsWalkedPerBatch,
-            result => new MigrationRow(result.Id, result.Document, new Dictionary<string, object?>()), cancellationToken))
+            result => new MigrationRow(result.Id, result.Document, new Dictionary<string, object?>()), cancellationToken: cancellationToken))
         {
             string[] messageIds = [.. claims.Rows.Select(claim => FailedMessageIdGenerator.MakeDocumentId(claim.SourceId[claimPrefix.Length..]))];
             var found = new Dictionary<string, MigrationRow>(StringComparer.OrdinalIgnoreCase);

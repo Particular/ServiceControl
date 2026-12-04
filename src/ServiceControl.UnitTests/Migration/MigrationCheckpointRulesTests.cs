@@ -24,6 +24,24 @@ class MigrationCheckpointRulesTests
             SettledAt: null,
             LastError: lastError);
 
+    [Test]
+    public void CopiesFrom_is_the_start_minus_the_window() =>
+        Assert.That((Checkpoint(MigrationCategoryIds.ArchivedAndResolvedFailedMessages, MigrationCategoryState.InProgress, startedAt: StartedTwoDaysAgo) with { StartedWindowSeconds = 3600 }).CopiesFrom, Is.EqualTo(StartedTwoDaysAgo.AddHours(-1)));
+
+    [Test]
+    public void CopiesFrom_is_null_when_there_is_no_window() =>
+        Assert.That(Checkpoint(MigrationCategoryIds.KnownEndpoints, MigrationCategoryState.InProgress, startedAt: StartedTwoDaysAgo).CopiesFrom, Is.Null);
+
+    [Test]
+    public void CopiesFrom_throws_naming_the_category_when_there_is_a_window_but_no_start()
+    {
+        var checkpoint = Checkpoint(MigrationCategoryIds.ArchivedAndResolvedFailedMessages, MigrationCategoryState.NotStarted) with { StartedWindowSeconds = 3600 };
+
+        var failure = Assert.Throws<InvalidOperationException>(() => _ = checkpoint.CopiesFrom);
+
+        Assert.That(failure!.Message, Does.Contain(MigrationCategoryIds.ArchivedAndResolvedFailedMessages));
+    }
+
     [TestCase(MigrationCategoryState.Complete)]
     [TestCase(MigrationCategoryState.Abandoned)]
     public void A_finished_category_is_not_outstanding(MigrationCategoryState state) =>

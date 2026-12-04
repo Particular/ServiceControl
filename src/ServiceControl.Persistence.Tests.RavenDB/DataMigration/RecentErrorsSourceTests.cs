@@ -187,6 +187,26 @@ class RecentErrorsSourceTests : RavenMigrationSourceTestBase
         Assert.That(restarted, Is.EqualTo(first), "a restart or a retry derives the same cutoff, with nothing persisted");
     }
 
+    [Test]
+    public async Task An_archived_or_resolved_message_the_required_copy_reads_carries_no_expiry([Values] bool throughIndex)
+    {
+        await UseReadPath(throughIndex);
+        var oldClaimHolder = await Seed(FailedMessageStatus.Resolved, TwoHoursAgo);
+        await SeedClaim(oldClaimHolder);
+        var recentArchived = await Seed(FailedMessageStatus.Archived);
+        await Seed(FailedMessageStatus.Unresolved);
+        await CompleteDatabaseOperation();
+
+        var rows = await ReadAll();
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(rows.Select(row => row.SourceId), Is.SupersetOf(new[] { oldClaimHolder.Id, recentArchived.Id }));
+            Assert.That(rows.Where(row => row.Metadata.ContainsKey(MigrationMetadataKeys.ExpiresAt)).Select(row => row.SourceId), Is.Empty,
+                "an expiry lets the engine skip the row, and a skipped claim holder loses the retry claim it holds");
+        }
+    }
+
     async Task UseReadPath(bool throughIndex)
     {
         if (!throughIndex)
@@ -223,6 +243,6 @@ class RecentErrorsSourceTests : RavenMigrationSourceTestBase
     {
         await using var source = await OpenMigrationSource();
 
-        return await source.Count(Category);
+        return await source.Count(Category, null);
     }
 }
