@@ -9,6 +9,9 @@ interface IAuditPartitionManager
 
     Task<IReadOnlyList<DateTime>> ListExpired(AuditDbContext dbContext, AuditRetentionEntity entity, DateTime keepFrom, CancellationToken cancellationToken = default);
 
+    async Task<DateTime?> OldestExpired(AuditDbContext dbContext, AuditRetentionEntity entity, DateTime keepFrom, CancellationToken cancellationToken = default) =>
+        await ListExpired(dbContext, entity, keepFrom, cancellationToken) is [var oldest, ..] ? oldest : null;
+
     /// <summary>
     /// Deletes every body stored for the rows that <see cref="DropExpired"/> removes for <paramref name="expired"/>.
     /// </summary>
