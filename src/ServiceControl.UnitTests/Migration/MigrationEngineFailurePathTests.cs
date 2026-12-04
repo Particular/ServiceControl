@@ -175,24 +175,21 @@ class MigrationEngineFailurePathTests
     }
 
     [Test]
-    public async Task A_target_with_no_batch_size_for_a_category_halts_it_and_the_next_category_still_runs()
+    public async Task A_target_with_no_batch_size_for_a_category_halts_it()
     {
         var source = new InMemoryMigrationSource();
         var checkpointStore = new InMemoryMigrationCheckpointStore();
         var unmapped = MigrationCategoryRegistry.Find("KnownEndpoints")!;
-        var next = MigrationCategoryRegistry.Find("MessageRedirects")!;
         source.Seed(unmapped.Id, Row("k-1"));
-        source.Seed(next.Id, Row("r-1"));
         var target = new InMemoryMigrationTarget(checkpointStore) { NoBatchSizeFor = unmapped.Id };
         var engine = BuildEngine(source, checkpointStore, target);
 
-        var results = await engine.RunCategories([unmapped, next]);
+        var checkpoint = await engine.RunCategoryAsync(unmapped);
 
         using (Assert.EnterMultipleScope())
         {
-            Assert.That(results[0].State, Is.EqualTo(MigrationCategoryState.Halted));
-            Assert.That(results[0].LastError, Does.Contain("No batch size"));
-            Assert.That(results[1].State, Is.EqualTo(MigrationCategoryState.Complete));
+            Assert.That(checkpoint.State, Is.EqualTo(MigrationCategoryState.Halted));
+            Assert.That(checkpoint.LastError, Does.Contain("No batch size"));
         }
     }
 

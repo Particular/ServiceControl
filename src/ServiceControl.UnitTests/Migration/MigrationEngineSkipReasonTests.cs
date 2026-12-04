@@ -153,7 +153,8 @@ class MigrationEngineSkipReasonTests
         var options = new MigrationEngineOptions(TimeSpan.Zero, 100, 100) { BodyRetryBackoff = TimeSpan.Zero };
         var engine = new MigrationEngine(source, target, checkpointStore, new FakeTimeProvider(), options, NullLogger<MigrationEngine>.Instance);
 
-        await engine.RunCategories([MigrationCategoryRegistry.Find(MigrationCategoryIds.KnownEndpoints)!, MigrationCategoryRegistry.Find(MigrationCategoryIds.RecentAndRetriedFailedMessages)!]);
+        await engine.RunCategoryAsync(MigrationCategoryRegistry.Find(MigrationCategoryIds.KnownEndpoints)!);
+        await engine.RunCategoryAsync(MigrationCategoryRegistry.Find(MigrationCategoryIds.RecentAndRetriedFailedMessages)!);
 
         using (Assert.EnterMultipleScope())
         {
