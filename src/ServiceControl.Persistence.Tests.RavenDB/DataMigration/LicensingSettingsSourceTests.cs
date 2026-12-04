@@ -110,6 +110,6 @@ class LicensingSettingsSourceTests : RavenMigrationSourceTestBase
     async Task<List<MigrationBatch>> Read(string categoryId, string resumeAfter = null)
     {
         await using var source = await OpenMigrationSource();
-        return await CollectBatches(source, MigrationCategoryRegistry.All.Single(entry => entry.Id == categoryId), resumeAfter);
+        return await CollectBatches(source, MigrationCategoryRegistry.All.Single(entry => entry.Id == categoryId), resumeAfter: resumeAfter);
     }
 }

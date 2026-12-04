@@ -10,6 +10,7 @@ using NUnit.Framework;
 using Particular.LicensingComponent.Contracts;
 using Raven.Client.Documents.Operations.Indexes;
 using ServiceControl.Contracts.CustomChecks;
+using ServiceControl.EventLog;
 using ServiceControl.ExternalIntegrations;
 using ServiceControl.MessageFailures;
 using ServiceControl.Infrastructure.RavenDB.Subscriptions;
@@ -92,7 +93,7 @@ class RavenMigrationSourceTests : RavenMigrationSourceTestBase
         await SeedEndpointSettings(5);
         await using var source = await OpenMigrationSource();
 
-        Assert.That(await source.Count(EndpointSettingsCategory), Is.EqualTo(5));
+        Assert.That(await source.Count(EndpointSettingsCategory, null), Is.EqualTo(5));
     }
 
     [Test]
@@ -100,7 +101,21 @@ class RavenMigrationSourceTests : RavenMigrationSourceTestBase
     {
         await using var source = await OpenMigrationSource();
 
-        Assert.That(await source.Count(EndpointSettingsCategory), Is.Zero, "A category with nothing to copy has to be told apart from one this source declines to count.");
+        Assert.That(await source.Count(EndpointSettingsCategory, null), Is.Zero, "A category with nothing to copy has to be told apart from one this source declines to count.");
+    }
+
+    [Test]
+    public async Task A_window_on_a_category_whose_reader_cannot_apply_one_is_refused_by_read_and_count()
+    {
+        await SeedEndpointSettings(2);
+        await using var source = await OpenMigrationSource();
+        var copiesFrom = DateTime.UtcNow;
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(() => CollectBatches(source, EndpointSettingsCategory, copiesFrom), Throws.TypeOf<NotSupportedException>().With.Message.Contains(EndpointSettingsCategory.Id), "ignoring the window would copy every row");
+            Assert.That(() => source.Count(EndpointSettingsCategory, copiesFrom), Throws.TypeOf<NotSupportedException>().With.Message.Contains(EndpointSettingsCategory.Id), "ignoring the window would count every row, so progress would never reach the total");
+        }
     }
 
     [Test]
@@ -139,6 +154,7 @@ class RavenMigrationSourceTests : RavenMigrationSourceTestBase
         [MigrationCategoryIds.KnownEndpoints] = tests => tests.MonitoringDataStore.CreateIfNotExists(new EndpointDetails { Name = "Sales.Orders", HostId = Guid.NewGuid(), Host = "HOST01" }),
         [MigrationCategoryIds.RecentAndRetriedFailedMessages] = tests => tests.SeedFailedMessage(new IngestedFailure().ToFailedMessage(FailedMessageStatus.RetryIssued)),
         [MigrationCategoryIds.UnresolvedFailedMessages] = tests => tests.SeedFailedMessage(new IngestedFailure().ToFailedMessage()),
+        [MigrationCategoryIds.ArchivedAndResolvedFailedMessages] = tests => tests.SeedFailedMessage(new IngestedFailure().ToFailedMessage(FailedMessageStatus.Archived)),
         [MigrationCategoryIds.LicensingEndpoints] = tests => tests.SeedThroughputDocument("Sales.Orders/Broker", new EndpointDocument(new EndpointIdentifier("Sales.Orders", ThroughputSource.Broker))),
         [MigrationCategoryIds.LicensingThroughput] = tests => tests.SeedThroughputDocument("Sales.Orders/Broker", new EndpointDocument(new EndpointIdentifier("Sales.Orders", ThroughputSource.Broker))),
         [MigrationCategoryIds.LicensingReportMasks] = tests => tests.SeedThroughputDocument(RavenLicensingDataStore.ReportMasksDocumentId, new ReportConfigurationDocument { MaskedStrings = ["contoso"] }),
@@ -151,7 +167,8 @@ class RavenMigrationSourceTests : RavenMigrationSourceTestBase
         [MigrationCategoryIds.PendingIntegrationEvents] = tests => tests.ExternalIntegrationStore.StoreDispatchRequest([new ExternalIntegrationDispatchRequest { DispatchContext = new TestDispatchContext { Value = "seed" } }]),
         [MigrationCategoryIds.CustomChecks] = tests => tests.CustomChecks.UpdateCustomCheckStatus(new CustomCheckDetail { OriginatingEndpoint = new EndpointDetails { Name = "Sales.Orders", HostId = Guid.NewGuid(), Host = "HOST01" }, CustomCheckId = "Sales.HealthCheck", Category = "Ping" }),
         [MigrationCategoryIds.FailedErrorImports] = tests => tests.FailedImportStore.StoreFailedErrorImport(new FailedErrorImport { Id = "native-1", Message = new FailedTransportMessage { Id = "native-1", Headers = new Dictionary<string, string> { ["NServiceBus.MessageId"] = "native-1" }, Body = [1, 2, 3] }, ExceptionInfo = "Deserialization failed" }),
-        [MigrationCategoryIds.GroupComments] = tests => tests.GroupsStore.EditComment("group-1", "Known issue, ignore until Thursday")
+        [MigrationCategoryIds.GroupComments] = tests => tests.GroupsStore.EditComment("group-1", "Known issue, ignore until Thursday"),
+        [MigrationCategoryIds.EventLog] = tests => tests.EventLogDataStore.Add(new EventLogItem { Description = "seed", Severity = Severity.Info, RaisedAt = DateTime.UtcNow, Category = "MessageFailures", EventType = "MessageFailed" })
     };
 
     string DatabaseName => ((RavenPersisterSettings)PersistenceSettings).DatabaseName;

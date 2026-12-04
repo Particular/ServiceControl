@@ -141,6 +141,8 @@ public sealed class MigrationEngine(
             }, cancellationToken);
         }
 
+        var copiesFrom = checkpoint.CopiesFrom;
+
         var isFirstBatch = true;
         // Per run, not the persisted totals: the skips an earlier run made stay on the row, so counting them
         // again would stop a run resumed from its cursor on its first batch.
@@ -154,7 +156,7 @@ public sealed class MigrationEngine(
         {
             var batchSize = await target.BatchSizeFor(category, cancellationToken);
 
-            await foreach (var batch in source.Read(category, checkpoint.Cursor, batchSize, cancellationToken).WithCancellation(cancellationToken))
+            await foreach (var batch in source.Read(category, copiesFrom, checkpoint.Cursor, batchSize, cancellationToken).WithCancellation(cancellationToken))
             {
                 if (!isFirstBatch && category.Kind == MigrationCategoryKind.Optional)
                 {
@@ -218,7 +220,7 @@ public sealed class MigrationEngine(
                 }
 
                 processedThisRun += bodySkips + result.Copied + result.Skipped + result.AlreadyPresent;
-                skippedThisRun += bodySkips + FaultSkips(result.SkipReasons);
+                skippedThisRun += FaultSkips(bodySkipReasons) + FaultSkips(result.SkipReasons);
 
                 if (HaltThreshold.Exceeded(skippedThisRun, processedThisRun, options.HaltThresholdPercent, options.HaltThresholdMinimum))
                 {

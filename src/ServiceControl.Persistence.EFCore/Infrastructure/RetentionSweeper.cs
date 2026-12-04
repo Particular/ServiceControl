@@ -316,7 +316,7 @@ class RetentionSweeper(
         }
     }
 
-    static System.Linq.Expressions.Expression<Func<FailedMessageEntity, bool>> IsExpired(DateTime cutoff) =>
+    internal static System.Linq.Expressions.Expression<Func<FailedMessageEntity, bool>> IsExpired(DateTime cutoff) =>
         failedMessage => (failedMessage.Status == FailedMessageStatus.Resolved || failedMessage.Status == FailedMessageStatus.Archived)
             && failedMessage.StatusChangedAt < cutoff;
 }

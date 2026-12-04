@@ -566,6 +566,7 @@ abstract class MigrationAcceptanceTest
     }
 
     protected IEndpointSettingsStore EndpointSettingsStore => targetServices.GetRequiredService<IEndpointSettingsStore>();
+    protected IEventLogDataStore EventLogDataStore => targetServices.GetRequiredService<IEventLogDataStore>();
     protected IMigrationTargetReadiness TargetReadiness => targetServices.GetRequiredService<IMigrationTargetReadiness>();
     protected IMigrationCheckpointStore CheckpointStore => targetServices.GetRequiredService<IMigrationCheckpointStore>();
     protected IRetryBatchStore RetryBatchStore => targetServices.GetRequiredService<IRetryBatchStore>();

@@ -57,6 +57,30 @@ class CustomCheckSourceTests : RavenMigrationSourceTestBase
         }
     }
 
+    [Test]
+    public async Task Resuming_after_a_cursor_whose_document_was_deleted_refuses()
+    {
+        foreach (var name in new[] { "Sales.A", "Sales.B", "Sales.C" })
+        {
+            await SeedCustomCheck(new EndpointDetails { Name = name, Host = "MACHINE", HostId = Guid.NewGuid() }, name, "Ping", failed: false, reason: null);
+        }
+
+        var category = MigrationCategoryRegistry.All.Single(entry => entry.Id == "CustomChecks");
+
+        await using var source = await OpenMigrationSource();
+        var cursor = (await CollectBatches(source, category, batchSize: 1)).First().Cursor;
+
+        using (var session = DocumentStore.OpenAsyncSession())
+        {
+            session.Delete(cursor);
+            await session.SaveChangesAsync(TestContext.CurrentContext.CancellationToken);
+        }
+
+        var refusal = Assert.ThrowsAsync<InvalidOperationException>(() => CollectBatches(source, category, resumeAfter: cursor));
+
+        Assert.That(refusal.Message, Does.Contain(cursor), "only the event log and the archived and resolved messages carry on past a missing cursor; any other category could skip rows if the source was swapped");
+    }
+
     async Task<Guid> SeedCustomCheck(EndpointDetails endpoint, string customCheckId, string category, bool failed, string reason)
     {
         var detail = new CustomCheckDetail

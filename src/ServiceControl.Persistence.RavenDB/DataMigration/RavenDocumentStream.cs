@@ -8,6 +8,7 @@ using System.Collections.ObjectModel;
 using System.Runtime.CompilerServices;
 using System.Threading;
 using System.Threading.Tasks;
+using Microsoft.Extensions.Logging;
 using Raven.Client.Documents.Commands;
 using Raven.Client.Documents.Session;
 using ServiceControl.Persistence.DataMigration;
@@ -27,7 +28,7 @@ static class RavenDocumentStream
     public const int MaxDocumentsWalkedPerBatch = 10_000;
 
     /// <summary>
-    /// Streams the documents whose id starts with <paramref name="prefix" />, after <paramref name="resumeAfter" />, and yields a batch as soon as it holds <paramref name="batchSize" /> rows, or once it has read <paramref name="maxDocumentsWalkedPerBatch" /> documents, even if it holds few rows or none. A batch never holds more than <paramref name="batchSize" /> rows, but when <paramref name="project" /> returns null for some documents, one batch can cover more documents than that. If any documents were read after the last such batch, it yields one more batch for them, even an empty one, so the cursor past them is saved. When <paramref name="project" /> never returns null and <paramref name="batchSize" /> is no more than <paramref name="maxDocumentsWalkedPerBatch" />, every batch but the last holds exactly <paramref name="batchSize" /> rows. Throws <see cref="InvalidOperationException" /> when the source holds no document with the id in <paramref name="resumeAfter" />.
+    /// Streams the documents whose id starts with <paramref name="prefix" />, after <paramref name="resumeAfter" />, and yields a batch as soon as it holds <paramref name="batchSize" /> rows, or once it has read <paramref name="maxDocumentsWalkedPerBatch" /> documents, even if it holds few rows or none. A batch never holds more than <paramref name="batchSize" /> rows, but when <paramref name="project" /> returns null for some documents, one batch can cover more documents than that. If any documents were read after the last such batch, it yields one more batch for them, even an empty one, so the cursor past them is saved. When <paramref name="project" /> never returns null and <paramref name="batchSize" /> is no more than <paramref name="maxDocumentsWalkedPerBatch" />, every batch but the last holds exactly <paramref name="batchSize" /> rows. Throws <see cref="InvalidOperationException" /> when the source holds no document with the id in <paramref name="resumeAfter" />, unless <paramref name="missingCursorLogger" /> is given, when it logs a warning there and reads on from the next id.
     /// </summary>
     public static async IAsyncEnumerable<MigrationBatch> ByPrefix<TDocument>(
         RavenReadOnlySourceLifecycle lifecycle,
@@ -38,14 +39,14 @@ static class RavenDocumentStream
         int batchSize,
         int maxDocumentsWalkedPerBatch,
         Func<StreamResult<TDocument>, MigrationRow?> project,
+        ILogger? missingCursorLogger = null,
         [EnumeratorCancellation] CancellationToken cancellationToken = default) where TDocument : class
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxDocumentsWalkedPerBatch);
 
         using var session = lifecycle.OpenSession(databaseName);
 
-        // RavenDB starts a stream after whatever id it is given, even one that does not exist, so a stale cursor would skip rows nothing has copied.
-        await RefuseMissingCursor(session, categoryId, databaseName, resumeAfter, cancellationToken);
+        await CheckCursor(session, categoryId, databaseName, resumeAfter, missingCursorLogger, cancellationToken);
 
         await using var enumerator = await session.Advanced.StreamAsync<TDocument>(
             prefix, startAfter: resumeAfter, token: cancellationToken);
@@ -53,6 +54,23 @@ static class RavenDocumentStream
         await foreach (var batch in Batches(enumerator, resumeAfter, batchSize, maxDocumentsWalkedPerBatch, project))
         {
             yield return batch;
+        }
+    }
+
+    /// <summary>
+    /// Handles a cursor whose document the source no longer holds: refuses through <see cref="RefuseMissingCursor" /> when
+    /// <paramref name="missingCursorLogger" /> is null, and otherwise logs a warning and lets the read carry on from the next id.
+    /// </summary>
+    public static async Task CheckCursor(IAsyncDocumentSession session, string categoryId, string databaseName, string? resumeAfter, ILogger? missingCursorLogger, CancellationToken cancellationToken = default)
+    {
+        // RavenDB starts a stream after whatever id it is given, even one that does not exist, so a stale cursor would skip rows nothing has copied.
+        if (missingCursorLogger is null)
+        {
+            await RefuseMissingCursor(session, categoryId, databaseName, resumeAfter, cancellationToken);
+        }
+        else if (resumeAfter is not null && !await session.Advanced.ExistsAsync(resumeAfter, cancellationToken))
+        {
+            missingCursorLogger.LogWarning("Copying {CategoryId} resumes after {Cursor}, which the RavenDB database {DatabaseName} no longer holds. RavenDB most likely deleted it when it expired, and the copy carries on from the next item. If RavenDB was restored from a backup or replaced since the copy started, items may have been skipped or may be copied twice", categoryId, resumeAfter, databaseName);
         }
     }
 

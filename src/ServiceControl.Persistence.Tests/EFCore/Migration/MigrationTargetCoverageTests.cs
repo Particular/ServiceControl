@@ -96,13 +96,15 @@ class MigrationTargetCoverageTests : PersistenceTestBase
         [MigrationCategoryIds.EndpointSettings] = nameof(EndpointSettingsMigrationTargetTests.A_setting_whose_name_is_longer_than_its_column_is_skipped_as_value_too_long_and_the_rest_copy),
         [MigrationCategoryIds.RecentAndRetriedFailedMessages] = nameof(FailedMessagesMigrationTargetTests.A_message_or_group_value_longer_than_its_column_skips_the_message_whole_and_the_rest_copy),
         [MigrationCategoryIds.UnresolvedFailedMessages] = nameof(FailedMessagesMigrationTargetTests.A_message_or_group_value_longer_than_its_column_skips_the_message_whole_and_the_rest_copy),
+        [MigrationCategoryIds.ArchivedAndResolvedFailedMessages] = nameof(FailedMessagesMigrationTargetTests.A_message_or_group_value_longer_than_its_column_skips_the_message_whole_and_the_rest_copy),
         [MigrationCategoryIds.LicensingEndpoints] = nameof(LicensingEndpointsMigrationTargetTests.A_licensing_endpoint_with_a_value_longer_than_its_column_is_skipped_as_value_too_long_and_the_rest_copy),
         [MigrationCategoryIds.LicensingThroughput] = nameof(LicensingThroughputMigrationTargetTests.A_day_whose_endpoint_name_is_longer_than_its_column_is_skipped_as_value_too_long_and_the_rest_copy),
         [MigrationCategoryIds.MessageRedirects] = nameof(MessageRedirectsMigrationTargetTests.A_redirect_with_an_address_longer_than_its_column_is_skipped_as_value_too_long_and_the_rest_copy),
         [MigrationCategoryIds.Subscriptions] = nameof(SubscriptionsMigrationTargetTests.A_subscription_with_a_value_longer_than_its_column_is_skipped_under_its_reason_and_the_rest_copy),
         [MigrationCategoryIds.RetryOperations] = nameof(RetryOperationsMigrationTargetTests.A_retry_operation_with_a_value_longer_than_its_column_is_skipped_as_value_too_long_and_the_rest_copy),
         [MigrationCategoryIds.PendingIntegrationEvents] = nameof(PendingIntegrationEventsMigrationTargetTests.A_request_whose_context_type_name_is_longer_than_its_column_is_skipped_as_value_too_long_and_the_rest_copy),
-        [MigrationCategoryIds.GroupComments] = nameof(GroupCommentsMigrationTargetTests.A_comment_whose_group_id_is_longer_than_its_column_is_skipped_as_value_too_long_and_the_rest_copy)
+        [MigrationCategoryIds.GroupComments] = nameof(GroupCommentsMigrationTargetTests.A_comment_whose_group_id_is_longer_than_its_column_is_skipped_as_value_too_long_and_the_rest_copy),
+        [MigrationCategoryIds.EventLog] = nameof(EventLogMigrationTargetTests.An_item_whose_category_is_longer_than_its_column_is_skipped_as_value_too_long_and_the_rest_copy)
     };
 
     // Their keys come from the source, but a re-read adds its counts to the stored ones, so a re-read cannot find them already present.
@@ -115,6 +117,7 @@ class MigrationTargetCoverageTests : PersistenceTestBase
         [typeof(EndpointSettingsWriter)] = [typeof(EndpointSettingsEntity)],
         [typeof(FailedMessagesWriter)] = [typeof(FailedMessageEntity), typeof(FailedMessageGroupEntity)],
         [typeof(UnresolvedFailedMessagesWriter)] = [typeof(FailedMessageEntity), typeof(FailedMessageGroupEntity)],
+        [typeof(ArchivedAndResolvedFailedMessagesWriter)] = [typeof(FailedMessageEntity), typeof(FailedMessageGroupEntity)],
         [typeof(LicensingEndpointsWriter)] = [typeof(LicensingEndpointEntity)],
         [typeof(LicensingThroughputWriter)] = [typeof(LicensingEndpointThroughputEntity)],
         [typeof(LicensingReportMasksWriter)] = [typeof(SettingEntity)],
@@ -127,6 +130,7 @@ class MigrationTargetCoverageTests : PersistenceTestBase
         [typeof(PendingIntegrationEventsWriter)] = [typeof(ExternalIntegrationDispatchRequestEntity)],
         [typeof(CustomChecksWriter)] = [typeof(CustomCheckEntity)],
         [typeof(FailedErrorImportsWriter)] = [typeof(FailedErrorImportEntity)],
-        [typeof(GroupCommentsWriter)] = [typeof(GroupCommentEntity)]
+        [typeof(GroupCommentsWriter)] = [typeof(GroupCommentEntity)],
+        [typeof(EventLogWriter)] = [typeof(EventLogItemEntity)]
     };
 }

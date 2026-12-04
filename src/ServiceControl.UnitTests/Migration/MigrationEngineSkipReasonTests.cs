@@ -86,6 +86,28 @@ class MigrationEngineSkipReasonTests
     }
 
     [Test]
+    public async Task Rows_the_source_says_have_expired_neither_halt_the_category_nor_leave_it_failed()
+    {
+        var category = MigrationCategoryRegistry.Find(MigrationCategoryIds.ArchivedAndResolvedFailedMessages)!;
+        var clock = new FakeTimeProvider(new DateTimeOffset(2026, 11, 16, 12, 0, 0, TimeSpan.Zero));
+        var expired = new Dictionary<string, object?> { [MigrationMetadataKeys.ExpiresAt] = clock.GetUtcNow().UtcDateTime.AddDays(-1) };
+        var source = new InMemoryMigrationSource();
+        source.Seed(category.Id, [.. Enumerable.Range(0, 200).Select(index => new MigrationRow($"FailedMessages/{index}", new object(), expired))]);
+        var checkpointStore = new InMemoryMigrationCheckpointStore();
+        var target = new InMemoryMigrationTarget(checkpointStore);
+        var options = new MigrationEngineOptions(TimeSpan.Zero, 5, 100, []) { BodyRetryBackoff = TimeSpan.Zero };
+        var engine = new MigrationEngine(source, target, checkpointStore, clock, options, NullLogger<MigrationEngine>.Instance);
+
+        var checkpoint = await engine.RunCategoryAsync(category);
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(checkpoint.State, Is.EqualTo(MigrationCategoryState.Complete), "two hundred skips of two hundred rows pass both halt limits, so counting them as faults halts the copy");
+            Assert.That(checkpoint.SkipReasons, Is.EquivalentTo(new Dictionary<MigrationSkipReason, long> { [MigrationSkipReason.PastRetention] = 200 }));
+        }
+    }
+
+    [Test]
     public async Task A_batch_that_loses_rows_two_different_ways_records_both_reasons()
     {
         // The breakdown is what tells a customer what they lost and why. A merge that overwrote instead of

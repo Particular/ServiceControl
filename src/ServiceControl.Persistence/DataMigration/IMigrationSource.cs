@@ -36,14 +36,19 @@ public interface IMigrationSource : IAsyncDisposable
 
     /// <summary>
     /// How many rows the source holds for one category, which the verify step of --start-data-migration reports.
+    /// Counts only the rows dated at or after <paramref name="copiesFrom" />, as Read would yield them, or every row when it is null.
     /// </summary>
-    Task<long> Count(MigrationCategory category, CancellationToken cancellationToken = default);
+    Task<long> Count(MigrationCategory category, DateTime? copiesFrom, CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Reads a category in batches, after the checkpoint cursor, or from the start when it is null. Throws on a cursor it never issued.
+    /// Reads a category in batches, after the checkpoint cursor, or from the start when it is null.
+    /// Copies only the rows dated at or after <paramref name="copiesFrom" />, or every row when it is null.
+    /// Throws when it no longer holds the cursor's row, unless the category's rows expire on their own,
+    /// when it may warn and carry on from the next row.
     /// </summary>
     IAsyncEnumerable<MigrationBatch> Read(
         MigrationCategory category,
+        DateTime? copiesFrom,
         string? resumeAfter,
         int batchSize,
         CancellationToken cancellationToken = default);
