@@ -31,12 +31,12 @@ jobs:
     runs-on: ubuntu-latest
     needs: publish-release-notes
     steps:
-        - name: Push NuGet packages
-          uses: particular/deployment-workflows/.github/actions/push-nuget-packages@1.0.0
-          with:
-            version: ${{ inputs.version }}
-            deploy-environment: production
-            exclude-package-pattern: "Particular.ServiceControl.Management.*.nupkg"
+      - name: Push NuGet packages
+        uses: particular/deployment-workflows/.github/actions/push-nuget-packages@1.0.0
+        with:
+          version: ${{ inputs.version }}
+          deploy-environment: production
+          exclude-package-pattern: "Particular.ServiceControl.Management.*.nupkg"
   push-powershell-packages:
     needs: publish-release-notes
     uses: Particular/deployment-workflows/.github/workflows/push-powershell-packages.yml@1.0.0
