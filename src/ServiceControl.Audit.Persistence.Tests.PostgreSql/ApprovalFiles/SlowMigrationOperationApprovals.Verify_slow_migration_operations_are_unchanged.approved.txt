@@ -3,3 +3,8 @@
         CREATE INDEX ix_audit_messages_full_text ON audit_messages USING GIN (to_tsvector('simple', headers_json || ' ' || substring(COALESCE(body_text, ''), 1, 262144) || ' ' || replace(replace(COALESCE(message_type, ''), '.', ' '), '+', ' ')))
 20261126045230_AddEndpointTimeSentIndex
     CreateIndex ix_audit_messages_receiving_endpoint_name_time_sent on audit_messages (receiving_endpoint_name, time_sent)
+20261205014149_IncludeSystemMessageInTimeSentIndexes
+    DropIndex ix_audit_messages_receiving_endpoint_name_time_sent on audit_messages
+    DropIndex ix_audit_messages_time_sent on audit_messages
+    CreateIndex ix_audit_messages_receiving_endpoint_name_time_sent on audit_messages (receiving_endpoint_name, time_sent) Npgsql:IndexInclude=[is_system_message, processed_at]
+    CreateIndex ix_audit_messages_time_sent on audit_messages (time_sent) Npgsql:IndexInclude=[is_system_message]

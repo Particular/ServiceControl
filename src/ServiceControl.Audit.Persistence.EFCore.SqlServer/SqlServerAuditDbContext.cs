@@ -14,6 +14,10 @@ public class SqlServerAuditDbContext(DbContextOptions<SqlServerAuditDbContext> o
         // The full text index needs a unique single column key, and the primary key has two columns.
         modelBuilder.Entity<AuditMessageEntity>().HasIndex(e => e.Id).IsUnique();
 
+        // The message lists hide system messages by default, so without IsSystemMessage here their counts read every row. The per-day audit count also reads ProcessedAt.
+        modelBuilder.Entity<AuditMessageEntity>().HasIndex(e => e.TimeSent).IncludeProperties(e => e.IsSystemMessage);
+        modelBuilder.Entity<AuditMessageEntity>().HasIndex(e => new { e.ReceivingEndpointName, e.TimeSent }).IncludeProperties(e => new { e.IsSystemMessage, e.ProcessedAt });
+
         BodySearchText.Register(modelBuilder);
     }
 

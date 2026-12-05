@@ -17,7 +17,7 @@ namespace ServiceControl.Audit.Persistence.EFCore.PostgreSql.Migrations
         {
 #pragma warning disable 612, 618
             modelBuilder
-                .HasAnnotation("ProductVersion", "10.0.11")
+                .HasAnnotation("ProductVersion", "10.0.15")
                 .HasAnnotation("Relational:MaxIdentifierLength", 63);
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
@@ -138,6 +138,8 @@ namespace ServiceControl.Audit.Persistence.EFCore.PostgreSql.Migrations
                     b.HasIndex("TimeSent")
                         .HasDatabaseName("ix_audit_messages_time_sent");
 
+                    NpgsqlIndexBuilderExtensions.IncludeProperties(b.HasIndex("TimeSent"), new[] { "IsSystemMessage" });
+
                     b.HasIndex("UniqueMessageId")
                         .HasDatabaseName("ix_audit_messages_unique_message_id");
 
@@ -146,6 +148,8 @@ namespace ServiceControl.Audit.Persistence.EFCore.PostgreSql.Migrations
 
                     b.HasIndex("ReceivingEndpointName", "TimeSent")
                         .HasDatabaseName("ix_audit_messages_receiving_endpoint_name_time_sent");
+
+                    NpgsqlIndexBuilderExtensions.IncludeProperties(b.HasIndex("ReceivingEndpointName", "TimeSent"), new[] { "IsSystemMessage", "ProcessedAt" });
 
                     b.ToTable("audit_messages", (string)null);
                 });

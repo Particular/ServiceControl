@@ -17,7 +17,7 @@ namespace ServiceControl.Audit.Persistence.EFCore.SqlServer.Migrations
         {
 #pragma warning disable 612, 618
             modelBuilder
-                .HasAnnotation("ProductVersion", "10.0.11")
+                .HasAnnotation("ProductVersion", "10.0.15")
                 .HasAnnotation("Relational:MaxIdentifierLength", 128);
 
             SqlServerModelBuilderExtensions.UseIdentityColumns(modelBuilder);
@@ -113,11 +113,15 @@ namespace ServiceControl.Audit.Persistence.EFCore.SqlServer.Migrations
 
                     b.HasIndex("TimeSent");
 
+                    SqlServerIndexBuilderExtensions.IncludeProperties(b.HasIndex("TimeSent"), new[] { "IsSystemMessage" });
+
                     b.HasIndex("UniqueMessageId");
 
                     b.HasIndex("ReceivingEndpointName", "CreatedOn");
 
                     b.HasIndex("ReceivingEndpointName", "TimeSent");
+
+                    SqlServerIndexBuilderExtensions.IncludeProperties(b.HasIndex("ReceivingEndpointName", "TimeSent"), new[] { "IsSystemMessage", "ProcessedAt" });
 
                     b.ToTable("AuditMessages");
                 });

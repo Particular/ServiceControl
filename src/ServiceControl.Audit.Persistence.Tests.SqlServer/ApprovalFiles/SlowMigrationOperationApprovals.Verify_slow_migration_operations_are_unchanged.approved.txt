@@ -43,3 +43,8 @@
                       ON ServiceControlFullTextCatalog
                       WITH (CHANGE_TRACKING AUTO, STOPLIST = OFF)');
         END
+20261205014144_IncludeSystemMessageInTimeSentIndexes
+    DropIndex IX_AuditMessages_ReceivingEndpointName_TimeSent on AuditMessages
+    DropIndex IX_AuditMessages_TimeSent on AuditMessages
+    CreateIndex IX_AuditMessages_ReceivingEndpointName_TimeSent on AuditMessages (ReceivingEndpointName, TimeSent) SqlServer:Include=[IsSystemMessage, ProcessedAt]
+    CreateIndex IX_AuditMessages_TimeSent on AuditMessages (TimeSent) SqlServer:Include=[IsSystemMessage]
