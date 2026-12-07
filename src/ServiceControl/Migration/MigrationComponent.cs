@@ -1,5 +1,7 @@
 namespace ServiceControl.Migration;
 
+using EventLog;
+using ExternalIntegrations;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Particular.ServiceControl;
@@ -20,5 +22,13 @@ class MigrationComponent : ServiceControlComponent
         services.AddHostedService(provider => new RecordHostOpenedOnTarget(provider));
         services.AddSingleton<OptionalCategoryCopier>();
         services.AddHostedService(provider => provider.GetRequiredService<OptionalCategoryCopier>());
+
+        services.AddEventLogMapping<MigrationCategoryStartedDefinition>();
+        services.AddEventLogMapping<MigrationCategoryPausedDefinition>();
+        services.AddEventLogMapping<MigrationCategoryResumedDefinition>();
+        services.AddEventLogMapping<MigrationCategoryRetriedDefinition>();
+        services.AddEventLogMapping<MigrationCategoryAbandonedDefinition>();
+        services.AddEventLogMapping<MigrationCancelledDefinition>();
+        services.AddEventLogMapping<MigrationCopiesFromChangedDefinition>();
     }
 }

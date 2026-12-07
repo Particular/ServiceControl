@@ -665,17 +665,8 @@ abstract class MigrationAcceptanceTest
 
 
     // Makes the target look like a database a migration has touched, which is the only state the host-opened marker is stamped in.
-    protected async Task SeedCheckpoint(string categoryId, MigrationCategoryState state = MigrationCategoryState.Complete)
-    {
-        await using var scope = targetServices.CreateAsyncScope();
-        var dbContext = scope.ServiceProvider.GetRequiredService<ServiceControlDbContext>();
-
-        var existing = await targetCheckpointStore.Read(categoryId);
-        await dbContext.UpsertCheckpoint(new MigrationCheckpoint(categoryId, state, null, 0, 0, null, null, null, null, null, null)
-        {
-            Version = existing?.Version ?? 0
-        });
-    }
+    protected Task SeedCheckpoint(string categoryId, MigrationCategoryState state = MigrationCategoryState.Complete) =>
+        SeedCheckpoint(new MigrationCheckpoint(categoryId, state, null, 0, 0, null, null, null, null, null, null));
 
     protected async Task SeedCheckpoint(MigrationCheckpoint checkpoint)
     {
@@ -683,7 +674,18 @@ abstract class MigrationAcceptanceTest
         var dbContext = scope.ServiceProvider.GetRequiredService<ServiceControlDbContext>();
 
         var existing = await targetCheckpointStore.Read(checkpoint.CategoryId);
-        await dbContext.UpsertCheckpoint(checkpoint with { Version = existing?.Version ?? 0 });
+        await dbContext.UpsertCheckpoint(checkpoint with
+        {
+            Version = existing?.Version ?? 0
+        });
+    }
+
+    protected async Task SeedRequiredCategoriesComplete(string except = null)
+    {
+        foreach (var category in MigrationCategoryRegistry.All.Where(category => category.Kind == MigrationCategoryKind.Required && category.Id != except))
+        {
+            await SeedCheckpoint(category.Id);
+        }
     }
 
     protected async Task DeleteCheckpoint(string categoryId)

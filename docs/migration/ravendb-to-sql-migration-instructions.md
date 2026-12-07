@@ -9,7 +9,7 @@ The migration does not move the audit instance or the monitoring instance. The a
 
 ## How the migration runs
 
-Run `--start-data-migration` with ServiceControl stopped to copy the data it needs to open, including every failed message RavenDB last modified at or after one hour before its newest unresolved message's last-modified time. There is no upper bound. **This part is your outage**. After the command succeeds, start ServiceControl. Then start each optional category in ServicePulse, and it copies in the background. **The migration never writes to RavenDB**.
+Run `--start-data-migration` with ServiceControl stopped to copy the data it needs to open, including every failed message RavenDB last modified at or after one hour before its newest unresolved message's last-modified time. There is no upper bound. **This part is your outage**. After the command succeeds, start ServiceControl. Then start each optional category in ServicePulse, and it copies in the background. From ServicePulse you can also pause, resume, retry or abandon each optional category, or cancel the whole background copy. **The migration never writes to RavenDB**.
 
 > [!IMPORTANT]
 > Until ServiceControl opens, you can go back to RavenDB and lose nothing. After it opens, you cannot go back.
@@ -40,8 +40,10 @@ flowchart TD
     subgraph online["ServiceControl open on SQL: no way back to RavenDB"]
         S7["5. Start ServiceControl"]
         S8["6. Start and watch the optional copy in ServicePulse"]
+        Ctl["Pause, resume, retry or abandon a category, change how far back it copies, or cancel the copy, from ServicePulse"]
         S9["7. The migration is finished when every category is Done or Abandoned"]
         S7 --> S8 --> S9
+        S8 -.-> Ctl -.-> S8
     end
 
     S4 --> S6
@@ -83,7 +85,7 @@ Get the data ready:
 Keep these settings as they are:
 
 - Keep `ServiceControl/RetryHistoryDepth` above 0. If it is 0 or less, the migration refuses to start. At that value, the first completed retry after the move deletes all the copied retry history.
-- Do not change `ServiceControl/ErrorRetentionPeriod` or `ServiceControl/EventRetentionPeriod` until the migration is finished. The migration uses them to decide which rows are too old to copy.
+- Do not change `ServiceControl/ErrorRetentionPeriod` or `ServiceControl/EventRetentionPeriod` until the migration is finished. The migration uses them to decide which rows are too old to copy. A change does not move the date that a started category copies from, but it changes how long SQL keeps the rows, so SQL can delete copied rows soon after the copy writes them.
 
 ## Keep the RavenDB settings
 
@@ -164,22 +166,50 @@ ServiceControl copies an optional category only after you start it in ServicePul
 
 The unresolved failed messages and the group comments have no window, so every unresolved message is copied however old it is. Group comments copy only after the unresolved failed messages category is Done or Abandoned, and appear in ServicePulse as they copy.
 
-The other two optional categories, the event log and the archived and resolved failed messages, have a window: how many days back the category copies. Choose it when you start the category in ServicePulse. By default the window is the retention period of the instance, so everything RavenDB still holds is copied. A window longer than the retention period copies nothing extra. If you do not want a category, abandon it in ServicePulse.
+The other two optional categories, the event log and the archived and resolved failed messages, have a date to copy from. Choose it when you start the category in ServicePulse. By default it is one retention period ago, so everything RavenDB still holds is copied. ServicePulse offers no earlier date, because SQL deletes older rows soon after they are copied. If you do not want a category, abandon it in ServicePulse.
 
-ServiceControl is open and works as usual while the optional categories copy. You can see the progress in three places:
+ServiceControl is open and works as usual while the optional categories copy. You can see the progress in four places:
 
+- The Data migration page in ServicePulse. It shows the phase of the background copy, each category with its state, counts and last error, and the actions you can take. The Dashboard shows a banner while the copy is outstanding.
+- The ServicePulse activity feed. It shows every action taken on the background copy, when a category fails and when RavenDB cannot be reached.
 - The ServiceControl log.
-- The ServicePulse activity feed. It shows when a category fails and when RavenDB cannot be reached.
-- The output of `--migration-status`. This command does not open RavenDB, so you can run it at any time.
+- The output of `--migration-status`, or `GET /api/migration`. Neither opens RavenDB, so you can use them at any time.
+
+From the Data migration page, an administrator can:
+
+- Start an optional category. For the event log and the archived and resolved failed messages, pick the day to copy from.
+- Pause a category. It stops at the next batch, and the other categories carry on. The pause survives a restart of ServiceControl. RavenDB keeps deleting data older than its retention while a category is paused, so do not pause for longer than you must.
+- Resume a paused category. It carries on from where it stopped. Resume also starts a category again that stopped on an error, for example because RavenDB could not be reached.
+- Retry a Failed category. It copies the category again from the start. The event log cannot be retried.
+- Abandon a category. The rows it copied stay in SQL, and the rest are not copied. This is final.
+- Cancel the background copy. Every optional category that is not Done becomes Abandoned, including any you never started, and the migration is finished. This is final, and ServiceControl stays on SQL.
+
+These actions need no restart and no one-off container. ServicePulse shows the buttons to administrators only, and only for the actions the category accepts at that moment.
+
+### To change how far back a category copies
+
+The event log and the archived and resolved failed messages show the date they copy from and how far back the copy has got. An administrator can change the date until the whole background copy is Finished.
+
+1. Open the Data migration page in ServicePulse.
+2. On the card of the category, select **Change date**.
+3. Pick the day to copy from. The earliest day the dialog accepts is one retention period ago, because SQL deletes older rows soon after they are copied. The latest is the day ServiceControl first opened on SQL, because RavenDB holds no newer rows.
+4. Read what the change does, and confirm it.
+
+A later date stops the copy of that category sooner. The rows it already copied stay in SQL, including any from before the new date. An earlier date continues the copy from where it reached, back to the new date, and a Done category goes back to Copying. Nothing is copied twice. If the copy is running, it stops and starts again with the new date. If the category is paused, the date applies when you resume it.
+
+A Failed category takes a new date only when it can be retried, and the date applies after the retry. The event log cannot be retried, so a Failed event log keeps its date. An Abandoned category keeps its date too.
 
 If the copy slows down your production work, pause the category in ServicePulse and resume it later. Abandon it only if you no longer want its data.
 
 > [!IMPORTANT]
 > Retry or abandon a Failed optional category in ServicePulse. No command does it. Until you do, it stays Failed, and `--migration-status` shows it.
 
-SQL retention deletes nothing until every category is Done or Abandoned, including while a category is Failed or Paused or has not started, so the SQL database grows past the retention period during that time. Retention resumes at the next hourly check after the last category finishes. The purge API answers `400` with status `error` and names the unfinished categories. If a category stays unfinished for a long time, start, resume, retry or abandon it in ServicePulse.
+> [!IMPORTANT]
+> Finish or cancel the background copy before you upgrade ServiceControl. Nothing checks that the version that resumes a paused category is the version that last ran against RavenDB.
 
-Keep RavenDB running until every category is Done or Abandoned. If RavenDB goes down after ServiceControl opens, ServiceControl keeps running. The optional categories wait for RavenDB to come back.
+SQL retention deletes nothing until every category is Done or Abandoned, including while a category is Failed or Paused or has not started, so the SQL database grows past the retention period during that time. Retention resumes at the next hourly check after the last category finishes. The purge API answers `400` with status `error` and names the unfinished categories. If a category stays unfinished for a long time, start, resume, retry or abandon it in ServicePulse, or cancel the background copy.
+
+Keep RavenDB running until every category is Done or Abandoned. If RavenDB goes down after ServiceControl opens, ServiceControl keeps running. The optional categories wait for RavenDB to come back, or you can abandon them or cancel the copy.
 
 ## Step 7: Finish the migration
 
@@ -255,6 +285,19 @@ An optional category that an error left copying is not Failed and needs no retry
 > **Abandon is final**. The rows that the category already copied stay in SQL, and the rest are not copied. Abandon a category when a retry cannot fix it, or when the data is not worth the time.
 
 Abandon a required category only after a copy has failed and a retry did not help. Until ServiceControl first opens on SQL, going back to RavenDB loses nothing.
+
+You can abandon an optional category at any time, for example to stop a large copy early. To give up every optional category that is not Done at once, cancel the background copy from ServicePulse instead.
+
+### A background category stops with an index error
+
+The Data migration page shows one of these errors on the event log or the archived and resolved failed messages, and the category stops until you resume it:
+
+- `The RavenDB index ... is missing or was deployed by another version of ServiceControl`: RavenDB does not hold the index this version walks, or holds an older definition of it. Start this version of ServiceControl on RavenDB once and let indexing finish, as [step 1](#step-1-upgrade-servicecontrol) says, then resume the category. If you cannot do that, abandon the category.
+- `The RavenDB index ... holds ... of the ... documents in ...`: RavenDB could not index some documents, so the copy would leave them out. RavenDB Studio lists the documents it could not index. Fix them in RavenDB and resume the category, or abandon it.
+
+### RavenDB cannot be reached after ServiceControl opened
+
+ServiceControl keeps running. The background copy stops, and the Data migration page in ServicePulse shows the error on the category. When RavenDB is back, resume the category from ServicePulse. If RavenDB is not coming back, abandon the categories that are left, or cancel the copy.
 
 ### You want to go back to RavenDB
 

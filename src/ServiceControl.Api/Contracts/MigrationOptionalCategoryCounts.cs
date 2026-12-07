@@ -1,0 +1,31 @@
+namespace ServiceControl.Api.Contracts;
+
+/// <summary>
+/// How many optional categories are in each operator state, plus the rows they have accounted for between them.
+/// </summary>
+public class MigrationOptionalCategoryCounts
+{
+    /// <summary>Every optional category this build knows once any row exists, with or without a row of its own.</summary>
+    public int Total { get; set; }
+
+    public int NotStarted { get; set; }
+
+    public int Done { get; set; }
+
+    public int Abandoned { get; set; }
+
+    public int Failed { get; set; }
+
+    public int Copying { get; set; }
+
+    public int Paused { get; set; }
+
+    public long CopiedCount { get; set; }
+
+    public long SkippedCount { get; set; }
+
+    public long AlreadyPresentCount { get; set; }
+
+    /// <summary>The sum of the categories' source totals. Present only when every optional category has one.</summary>
+    public long? SourceTotal { get; set; }
+}

@@ -3,7 +3,10 @@ namespace ServiceControl.UnitTests.Migration;
 
 using System.Collections.Generic;
 using System.Linq;
+using System.Text.Json;
 using NUnit.Framework;
+using ServiceControl.Api.Contracts;
+using ServiceControl.Infrastructure.WebApi;
 using ServiceControl.Persistence.DataMigration;
 
 [TestFixture]
@@ -80,5 +83,16 @@ class MigrationContractShapeTests
             LastError: null);
 
         Assert.That(checkpoint.StartedWindowSeconds, Is.Null);
+    }
+
+    [Test]
+    public void A_copies_from_request_must_name_the_date_even_when_it_is_null()
+    {
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(() => JsonSerializer.Deserialize<MigrationCopiesFromRequest>("{}", SerializerOptions.Default), Throws.InstanceOf<JsonException>(),
+                "an empty body must not read as no lower bound, which copies every row RavenDB still holds");
+            Assert.That(JsonSerializer.Deserialize<MigrationCopiesFromRequest>("""{ "copies_from": null }""", SerializerOptions.Default)!.CopiesFrom, Is.Null);
+        }
     }
 }

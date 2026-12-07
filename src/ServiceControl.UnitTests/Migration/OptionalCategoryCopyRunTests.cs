@@ -11,12 +11,15 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using NUnit.Framework;
+using ServiceBus.Management.Infrastructure.Settings;
+using ServiceControl.Infrastructure.Api;
 using ServiceControl.Infrastructure.DomainEvents;
 using ServiceControl.Migration;
 using ServiceControl.Migration.Checks;
 using ServiceControl.Persistence.DataMigration;
 using ServiceControl.UnitTests.Migration.Fakes;
 using ServiceControl.UnitTests.Operations;
+using Contracts = ServiceControl.Api.Contracts;
 
 [TestFixture]
 [NonParallelizable]
@@ -102,6 +105,56 @@ class OptionalCategoryCopyRunTests
             Assert.That(outcome, Is.EqualTo(expected));
             Assert.That(harness.Coordinator.Snapshot, Is.EqualTo(stopped with { RunState = MigrationCopierRunState.Idle, LastError = null }),
                 "the earlier run's error is no longer what the copier is doing, and that run's times stay");
+        }
+    }
+
+    [Test]
+    public async Task A_pause_mid_category_keeps_the_committed_cursor_and_the_resume_sends_no_row_twice()
+    {
+        using var harness = new Harness();
+        await harness.AbandonOptionalCategoriesExcept(MigrationCategoryIds.EventLog);
+        var ids = await harness.SeedEventLog(6);
+        harness.Target.DefaultBatchSize = 2;
+        var api = harness.Api();
+        Task<Contracts.MigrationActionResponse>? pausing = null;
+        harness.Target.BeforeWrite = checkpoint =>
+        {
+            if (MigrationDateCursor.TryParse(checkpoint.Cursor, out var cursor) && cursor.SourceId == ids[3])
+            {
+                pausing = api.Pause(MigrationCategoryIds.EventLog);
+            }
+        };
+
+        var interrupted = await harness.Run();
+        var paused = await pausing!.WaitAsync(Patience);
+        var afterPause = await harness.Store.Read(MigrationCategoryIds.EventLog);
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(interrupted, Is.EqualTo(OptionalCategoryCopyOutcome.Interrupted));
+            Assert.That(paused.Outcome, Is.EqualTo(Contracts.MigrationActionOutcome.Accepted));
+            Assert.That(afterPause!.State, Is.EqualTo(MigrationCategoryState.Paused));
+            Assert.That(MigrationDateCursor.Parse(afterPause.Cursor!).SourceId, Is.EqualTo(ids[3]), "the batch the stop landed in commits before the pause is saved");
+            Assert.That(afterPause.CopiedCount, Is.EqualTo(4));
+            Assert.That(afterPause.LastError, Is.Null);
+            Assert.That(harness.Coordinator.Snapshot.RunState, Is.EqualTo(MigrationCopierRunState.Idle));
+        }
+
+        harness.Target.BeforeWrite = null;
+        Assert.That(await harness.Run(), Is.EqualTo(OptionalCategoryCopyOutcome.Waiting), "a Paused category is not copied until it is resumed");
+
+        var resumed = await api.Resume(MigrationCategoryIds.EventLog);
+        var finished = await harness.Run();
+        var afterResume = await harness.Store.Read(MigrationCategoryIds.EventLog);
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(resumed.Outcome, Is.EqualTo(Contracts.MigrationActionOutcome.Accepted));
+            Assert.That(finished, Is.EqualTo(OptionalCategoryCopyOutcome.Finished));
+            Assert.That(afterResume!.State, Is.EqualTo(MigrationCategoryState.Complete));
+            Assert.That(afterResume.CopiedCount, Is.EqualTo(6));
+            Assert.That(harness.Target.RowsHandedToWrite(MigrationCategoryIds.EventLog).Select(row => row.SourceId), Is.Unique.And.EquivalentTo(ids),
+                "the resume reads after the committed cursor, so no row is sent twice and none is missed");
         }
     }
 
@@ -409,6 +462,47 @@ class OptionalCategoryCopyRunTests
     }
 
     [Test]
+    public async Task A_date_moved_while_a_category_copies_applies_from_the_next_run_and_no_row_is_sent_twice()
+    {
+        using var harness = new Harness();
+        await harness.AbandonOptionalCategoriesExcept(MigrationCategoryIds.EventLog);
+        var ids = harness.SeedEventLogDated(Day(18), Day(17), Day(16), Day(15), Day(14), Day(13));
+        await harness.Store.Upsert(MigrationOperatorCommands.StartRow(MigrationCategoryIds.EventLog, harness.Now, copiesFrom: null));
+        harness.Target.DefaultBatchSize = 2;
+        var api = harness.Api();
+        Task<Contracts.MigrationCopiesFromResponse>? changing = null;
+        harness.Target.BeforeWrite = checkpoint =>
+        {
+            if (MigrationDateCursor.TryParse(checkpoint.Cursor, out var cursor) && cursor.SourceId == ids[1])
+            {
+                changing = api.ChangeCopiesFrom(MigrationCategoryIds.EventLog, Day(15).Date);
+            }
+        };
+
+        var stopped = await harness.Run();
+        harness.Target.BeforeWrite = null;
+        var response = await changing!.WaitAsync(Patience);
+        var afterChange = await harness.Store.Read(MigrationCategoryIds.EventLog);
+        await harness.Coordinator.WaitForResume(CancellationToken.None).WaitAsync(Patience);
+        var next = await harness.Run();
+        var row = await harness.Store.Read(MigrationCategoryIds.EventLog);
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(stopped, Is.EqualTo(OptionalCategoryCopyOutcome.Interrupted));
+            Assert.That(response.Outcome, Is.EqualTo(Contracts.MigrationCopiesFromOutcome.Changed));
+            Assert.That(MigrationDateCursor.Parse(afterChange!.Cursor!).SourceId, Is.EqualTo(ids[1]), "the date was saved once the engine had stopped at its committed cursor");
+            Assert.That(next, Is.EqualTo(OptionalCategoryCopyOutcome.Finished));
+            Assert.That(row!.State, Is.EqualTo(MigrationCategoryState.Complete));
+            Assert.That(row.CopiesFrom, Is.EqualTo(Day(15).Date));
+            Assert.That(harness.Source.NewestFirstReads[^1], Is.EqualTo((MigrationCategoryIds.EventLog, (MigrationDateCursor?)MigrationDateCursor.Parse(afterChange.Cursor!), (DateTime?)Day(15).Date)),
+                "the next run hands the reader the new date with the committed cursor");
+            Assert.That(harness.Target.RowsHandedToWrite(MigrationCategoryIds.EventLog).Select(row => row.SourceId), Is.Unique.And.EquivalentTo(ids[..4]),
+                "rows older than the new date are not copied, and no row is sent twice");
+        }
+    }
+
+    [Test]
     public async Task A_run_selects_its_categories_from_the_registry_and_the_copyable_rule()
     {
         using var harness = new Harness();
@@ -523,6 +617,9 @@ class OptionalCategoryCopyRunTests
     static MigrationCheckpoint Checkpoint(string categoryId, MigrationCategoryState state) =>
         new(categoryId, state, null, 0, 0, null, null, null, null, null, null);
 
+    static Settings NewSettings() =>
+        new(transportType: "LearningTransport", storageType: "SQLServer", errorRetentionPeriod: TimeSpan.FromDays(10));
+
     sealed class Harness : IDisposable
     {
         public Harness(IMigrationCheckpointStore? store = null, IMigrationSource? source = null)
@@ -597,6 +694,8 @@ class OptionalCategoryCopyRunTests
             await Store.Upsert(MigrationOperatorCommands.StartRow(MigrationCategoryIds.ArchivedAndResolvedFailedMessages, Now, copiesFrom: null));
             return archived;
         }
+
+        public MigrationApi Api() => new(Services, NewSettings(), SourceFactory, Coordinator, DomainEvents, Clock, NullLogger<MigrationApi>.Instance);
 
         public Task<OptionalCategoryCopyOutcome> Run(CancellationToken cancellationToken = default) =>
             OptionalCategoryCopyRun.Run(Services, SourceFactory, Coordinator, Logger, cancellationToken);
