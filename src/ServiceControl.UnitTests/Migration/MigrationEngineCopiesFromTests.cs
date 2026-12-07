@@ -125,6 +125,24 @@ class MigrationEngineCopiesFromTests
     }
 
     [Test]
+    public async Task A_reopened_row_continues_from_its_cursor_without_rereading()
+    {
+        source.SeedDated(EventLog.Id, (At(18), Row("copied 1")), (At(14), Row("copied 2")), (At(10), Row("newly in range")), (At(6), Row("older still")));
+        var complete = await Seeded(InProgress(EventLog.Id, new MigrationDateCursor(At(14), "copied 2"), copiesFrom: At(12), copied: 2) with { State = MigrationCategoryState.Complete, SettledAt = At(19) });
+
+        await store.Upsert(MigrationOperatorCommands.MoveCopiesFromRow(complete, At(8), StartedAt.UtcDateTime));
+        var settled = await Engine().RunCategoryAsync(EventLog);
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(target.RowsHandedToWrite(EventLog.Id).Select(row => row.SourceId), Is.EqualTo(new[] { "newly in range" }), "nothing at or before the cursor is read again");
+            Assert.That(settled.State, Is.EqualTo(MigrationCategoryState.Complete));
+            Assert.That(settled.CopiedCount, Is.EqualTo(3), "counts are totals across every run");
+            Assert.That(settled.StartedAt, Is.EqualTo(At(18)), "StartedAt records the first start only");
+        }
+    }
+
+    [Test]
     public async Task A_batch_cursor_that_is_not_a_date_cursor_leaves_the_category_copying_with_the_error()
     {
         var settled = await Engine(from: new ScriptedNewestFirstSource(new MigrationBatch([Row("a")], "EventLogItems/a"))).RunCategoryAsync(EventLog);
@@ -178,6 +196,25 @@ class MigrationEngineCopiesFromTests
     }
 
     [Test]
+    public async Task The_halt_threshold_counts_only_the_reopened_run()
+    {
+        var rows = Enumerable.Range(0, 40).Select(position => (At(10).AddMinutes(-position), Row($"new {position:D2}"))).ToArray();
+        source.SeedDated(EventLog.Id, rows);
+        foreach (var (_, row) in rows.Take(20))
+        {
+            target.RejectKey(row.SourceId, MigrationSkipReason.RequiredValueMissing);
+        }
+
+        var complete = await Seeded(InProgress(EventLog.Id, new MigrationDateCursor(At(14), "copied"), copiesFrom: At(12), copied: 100_000) with { State = MigrationCategoryState.Complete, SettledAt = At(19) });
+        await store.Upsert(MigrationOperatorCommands.MoveCopiesFromRow(complete, At(1), StartedAt.UtcDateTime));
+        target.DefaultBatchSize = 40;
+
+        var settled = await Engine(Options(haltThresholdMinimum: 10)).RunCategoryAsync(EventLog);
+
+        Assert.That(settled.State, Is.EqualTo(MigrationCategoryState.Halted), "20 of the 40 rows of this run, not 20 of over 100,000, decide the halt");
+    }
+
+    [Test]
     public async Task A_first_run_writes_the_estimate_of_the_rows_from_CopiesFrom()
     {
         source.SeedDated(EventLog.Id, (At(18), Row("a")), (At(10), Row("b")), (At(1), Row("too old")));
@@ -207,6 +244,23 @@ class MigrationEngineCopiesFromTests
         {
             Assert.That(source.EstimateCalls, Is.Empty, "pause, resume and restarts must not recount");
             Assert.That(settled.SourceTotal, Is.EqualTo(9000));
+        }
+    }
+
+    [Test]
+    public async Task A_run_after_a_date_change_estimates_the_source_total_again()
+    {
+        source.SeedDated(EventLog.Id, (At(18), Row("a")), (At(14), Row("b")), (At(10), Row("c")), (At(6), Row("d")));
+        var row = await Seeded(InProgress(EventLog.Id, new MigrationDateCursor(At(18), "a"), copiesFrom: At(12), copied: 1) with { SourceTotal = 2 });
+
+        var moved = await store.Upsert(MigrationOperatorCommands.MoveCopiesFromRow(row, At(8), StartedAt.UtcDateTime));
+        var settled = await Engine().RunCategoryAsync(EventLog);
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(moved.SourceTotal, Is.Null, "the total depends on the date, so the change clears it on a row that reads again");
+            Assert.That(source.EstimateCalls, Is.EqualTo(new[] { (EventLog.Id, (DateTime?)At(8)) }));
+            Assert.That(settled.SourceTotal, Is.EqualTo(3));
         }
     }
 

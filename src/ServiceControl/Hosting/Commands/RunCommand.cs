@@ -69,11 +69,6 @@
             AllowUnreleasedMigrationWhenAsked(hostBuilder.Services, Environment.GetEnvironmentVariable(AllowUnreleasedMigrationVariable));
 #endif
 
-            hostBuilder.Services.AddHostedService(provider => new MigrationBeforeTheHostOpens(provider));
-            hostBuilder.Services.AddHostedService(provider => new RecordHostOpenedOnTarget(provider));
-            hostBuilder.Services.AddSingleton<OptionalCategoryCopier>();
-            hostBuilder.Services.AddHostedService(provider => provider.GetRequiredService<OptionalCategoryCopier>());
-
             // A start that refuses would otherwise leave everything the host built undisposed.
             await using var app = hostBuilder.Build();
 

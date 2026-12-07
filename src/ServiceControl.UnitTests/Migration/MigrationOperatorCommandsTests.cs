@@ -65,14 +65,15 @@ class MigrationOperatorCommandsTests
     [Test]
     public void Abandoning_keeps_the_counts_and_the_reason()
     {
-        var failed = Checkpoint("RecentAndRetriedFailedMessages", MigrationCategoryState.CompleteWithErrors, cursor: "cursor-9", copied: 997, skipped: 3, lastError: "3 rows were skipped as faults",
+        var counted = Checkpoint("RecentAndRetriedFailedMessages", MigrationCategoryState.CompleteWithErrors, cursor: "cursor-9", copied: 997, skipped: 3, lastError: "3 rows were skipped as faults",
             skipReasons: new Dictionary<MigrationSkipReason, long> { [MigrationSkipReason.BodyUnreadable] = 3 },
-            startedAt: StartedTwoDaysAgo, version: 7);
+            startedAt: WalkStartedAt, version: 7);
+        var failed = counted with { StartedWindowSeconds = WindowBackTo(Day(4)) };
 
-        var abandoned = MigrationOperatorCommands.Abandon(failed, AbandonedAt);
+        var abandoned = MigrationOperatorCommands.Abandon(failed, Now);
 
-        Assert.That(abandoned, Is.EqualTo(failed with { State = MigrationCategoryState.Abandoned, SettledAt = AbandonedAt }),
-            "the cursor, counts, reasons and error are the size of the loss and why it happened, so an abandon keeps them");
+        Assert.That(abandoned, Is.EqualTo(failed with { State = MigrationCategoryState.Abandoned, SettledAt = Now }),
+            "the cursor, counts, reasons and error are the size of the loss and why it happened, and the window is how far back the copy reached, so an abandon keeps them");
     }
 
     [TestCase(MigrationCategoryState.Complete, "Done")]
@@ -222,4 +223,167 @@ class MigrationOperatorCommandsTests
         public Task<MigrationCheckpoint> Upsert(MigrationCheckpoint checkpoint, CancellationToken cancellationToken = default) =>
             ++upserts == 3 ? throw new TimeoutException("The database did not answer.") : inner.Upsert(checkpoint, cancellationToken);
     }
+
+    [Test]
+    public void A_start_writes_a_not_started_row_stamped_now_whose_window_reaches_back_to_the_date()
+    {
+        var now = Day(19).AddHours(9).AddTicks(1234567);
+
+        var row = MigrationOperatorCommands.StartRow(MigrationCategoryIds.EventLog, now, Day(4));
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(row.CategoryId, Is.EqualTo(MigrationCategoryIds.EventLog));
+            Assert.That(row.State, Is.EqualTo(MigrationCategoryState.NotStarted));
+            Assert.That(row.StartedAt, Is.EqualTo(Day(19).AddHours(9)), "both SQL providers read back whole seconds exactly");
+            Assert.That(row.CopiesFrom, Is.EqualTo(Day(4)));
+            Assert.That(row.Cursor, Is.Null);
+            Assert.That(row.Version, Is.Zero, "a new row is inserted, so another writer that inserted it first conflicts");
+        }
+    }
+
+    [Test]
+    public void A_pause_keeps_everything_but_the_state()
+    {
+        var row = Walked(MigrationCategoryState.InProgress, cursorAt: Day(10), copiesFrom: Day(8));
+
+        Assert.That(MigrationOperatorCommands.PauseRow(row), Is.EqualTo(row with { State = MigrationCategoryState.Paused }), "a resume carries on from the cursor");
+    }
+
+    [TestCase(MigrationCategoryState.Paused, MigrationCategoryState.InProgress)]
+    [TestCase(MigrationCategoryState.InProgress, MigrationCategoryState.InProgress)]
+    public void A_resume_copies_a_paused_row_again_and_leaves_a_copying_row_as_it_is(MigrationCategoryState before, MigrationCategoryState after)
+    {
+        var row = Walked(before, cursorAt: Day(10), copiesFrom: Day(8));
+
+        Assert.That(MigrationOperatorCommands.ResumeRow(row), Is.EqualTo(row with { State = after }));
+    }
+
+    [Test]
+    public void An_earlier_date_reopens_a_Complete_row_keeping_cursor_counts_and_StartedAt()
+    {
+        var complete = Walked(MigrationCategoryState.Complete, cursorAt: Day(10), copiesFrom: Day(8)) with { SettledAt = Day(18), LastError = "an outage message left by an earlier start" };
+
+        var moved = MigrationOperatorCommands.MoveCopiesFromRow(complete, Day(4), Now);
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(moved.State, Is.EqualTo(MigrationCategoryState.InProgress), "the walk can read further back, so Done becomes Copying");
+            Assert.That(moved.CopiesFrom, Is.EqualTo(Day(4)));
+            Assert.That(moved.SettledAt, Is.Null);
+            Assert.That(moved.LastError, Is.Null);
+            Assert.That(moved.SourceTotal, Is.Null, "the reopened row reads again, so the next run estimates the new range");
+            Assert.That(moved with { State = complete.State, SettledAt = complete.SettledAt, LastError = complete.LastError, StartedWindowSeconds = complete.StartedWindowSeconds, SourceTotal = complete.SourceTotal }, Is.EqualTo(complete),
+                "the cursor, the counts, the skip reasons, StartedAt and LastProgressAt are kept, so nothing is read again");
+        }
+    }
+
+    [Test]
+    public void An_earlier_date_the_walk_already_passed_leaves_a_Complete_row_Complete()
+    {
+        var complete = Walked(MigrationCategoryState.Complete, cursorAt: Day(3), copiesFrom: Day(8));
+
+        var moved = MigrationOperatorCommands.MoveCopiesFromRow(complete, Day(4), Now);
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(moved.State, Is.EqualTo(MigrationCategoryState.Complete), "a reopen that could read nothing would only settle again");
+            Assert.That(moved.CopiesFrom, Is.EqualTo(Day(4)));
+            Assert.That(moved.SourceTotal, Is.EqualTo(complete.SourceTotal));
+        }
+    }
+
+    [Test]
+    public void A_later_date_leaves_a_Complete_row_Complete()
+    {
+        var complete = Walked(MigrationCategoryState.Complete, cursorAt: Day(10), copiesFrom: Day(8));
+
+        var moved = MigrationOperatorCommands.MoveCopiesFromRow(complete, Day(12), Now);
+
+        Assert.That(moved, Is.EqualTo(complete with { StartedWindowSeconds = WindowBackTo(Day(12)) }), "rows already copied stay in SQL and nothing is read");
+    }
+
+    [TestCase(MigrationCategoryState.Halted)]
+    [TestCase(MigrationCategoryState.CompleteWithErrors)]
+    public void A_date_on_a_retryable_failed_row_changes_only_the_date(MigrationCategoryState state)
+    {
+        var failed = Walked(state, cursorAt: Day(10), copiesFrom: Day(8), categoryId: MigrationCategoryIds.ArchivedAndResolvedFailedMessages) with { LastError = "Halted: too many skips" };
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(MigrationOperatorCommands.MoveCopiesFromRow(failed, Day(4), Now), Is.EqualTo(failed with { StartedWindowSeconds = WindowBackTo(Day(4)) }), "a Failed row waits for the operator, and the date applies after a retry");
+            Assert.That(MigrationOperatorCommands.MoveCopiesFromRow(failed, Day(12), Now), Is.EqualTo(failed with { StartedWindowSeconds = WindowBackTo(Day(12)) }));
+        }
+    }
+
+    [Test]
+    public void A_date_on_a_row_no_run_has_stamped_counts_back_from_now()
+    {
+        var row = Walked(MigrationCategoryState.NotStarted, cursorAt: Day(10), copiesFrom: null) with { Cursor = null, StartedAt = null };
+
+        var moved = MigrationOperatorCommands.MoveCopiesFromRow(row, Day(4), Now);
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(moved.StartedAt, Is.EqualTo(Now));
+            Assert.That(moved.CopiesFrom, Is.EqualTo(Day(4)));
+        }
+    }
+
+    [TestCase(MigrationCategoryState.NotStarted, 10, 4, true, TestName = "A row that has not started reads again")]
+    [TestCase(MigrationCategoryState.InProgress, 10, 4, true, TestName = "A row copying with its cursor before the new date reads again")]
+    [TestCase(MigrationCategoryState.Paused, 10, 4, true, TestName = "A paused row with its cursor before the new date reads again once resumed")]
+    [TestCase(MigrationCategoryState.InProgress, 10, 12, false, TestName = "A row copying with its cursor behind the new date settles without reading")]
+    public void A_change_clears_the_source_total_only_when_the_row_reads_again(MigrationCategoryState state, int cursorDay, int newDay, bool cleared)
+    {
+        var row = Walked(state, cursorAt: Day(cursorDay), copiesFrom: Day(8), categoryId: MigrationCategoryIds.ArchivedAndResolvedFailedMessages);
+
+        var moved = MigrationOperatorCommands.MoveCopiesFromRow(row, Day(newDay), Now);
+
+        Assert.That(moved.SourceTotal, cleared ? Is.Null : Is.EqualTo(row.SourceTotal), "a total cleared on a row that never reads again would stay empty for the rest of the copy");
+    }
+
+    [Test]
+    public void Null_is_earlier_than_any_date()
+    {
+        var complete = Walked(MigrationCategoryState.Complete, cursorAt: Day(3), copiesFrom: Day(8));
+
+        var moved = MigrationOperatorCommands.MoveCopiesFromRow(complete, null, Now);
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(moved.State, Is.EqualTo(MigrationCategoryState.InProgress), "no lower bound always lets the walk read further back");
+            Assert.That(moved.CopiesFrom, Is.Null);
+        }
+    }
+
+    [Test]
+    public void A_date_on_a_row_that_never_had_one_is_later_than_no_lower_bound()
+    {
+        var complete = Walked(MigrationCategoryState.Complete, cursorAt: Day(10), copiesFrom: null);
+
+        Assert.That(MigrationOperatorCommands.MoveCopiesFromRow(complete, Day(4), Now).State, Is.EqualTo(MigrationCategoryState.Complete));
+    }
+
+    [Test]
+    public void MoveCopiesFromRow_refuses_a_row_no_date_can_take_effect_on()
+    {
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(() => MigrationOperatorCommands.MoveCopiesFromRow(Walked(MigrationCategoryState.Abandoned, Day(10), Day(8)), Day(4), Now), Throws.ArgumentException);
+            Assert.That(() => MigrationOperatorCommands.MoveCopiesFromRow(Walked(MigrationCategoryState.Halted, Day(10), Day(8)), Day(4), Now), Throws.ArgumentException, "a Failed event log cannot be retried, so its date would never apply");
+        }
+    }
+
+    static DateTime Day(int day) => new(2026, 11, day, 0, 0, 0, DateTimeKind.Utc);
+
+    static readonly DateTime Now = Day(19);
+
+    static readonly DateTime WalkStartedAt = Day(16);
+
+    static long? WindowBackTo(DateTime? copiesFrom) => copiesFrom is { } date ? (WalkStartedAt.Ticks - date.Ticks) / TimeSpan.TicksPerSecond : null;
+
+    static MigrationCheckpoint Walked(MigrationCategoryState state, DateTime cursorAt, DateTime? copiesFrom, string categoryId = MigrationCategoryIds.EventLog) =>
+        new(categoryId, state, new MigrationDateCursor(cursorAt, "Rows/1").ToString(), 120, 3, 500,
+            new Dictionary<MigrationSkipReason, long> { [MigrationSkipReason.PastRetention] = 3 }, WalkStartedAt, Day(17), null, null, AlreadyPresentCount: 7, Version: 9, StartedWindowSeconds: WindowBackTo(copiesFrom));
 }
