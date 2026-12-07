@@ -11,11 +11,13 @@ using Microsoft.Extensions.Logging;
 /// <summary>
 /// Copies one category at a time from the source to the target, and records where it got to after every batch.
 /// The engine knows nothing about either database: what a row is, how it is written and how big a batch can be
-/// all come from the source and the target. A category that fails comes back as a Failed checkpoint rather than
-/// an exception, and no later run copies it until the operator retries or abandons it. An optional category an
-/// exception stopped comes back still copying instead, with the error on its row. A shutdown and a checkpoint
-/// conflict come out as exceptions, because neither is the category's fault, and so does a failure to save the
-/// checkpoint a category stopped or settled on, because then there is no row to record it on.
+/// all come from the source and the target. A category is read in the source's own order with the source's cursor,
+/// except a windowed one, which is read newest first down to its copies-from date, with a <see cref="MigrationDateCursor" />.
+/// A category that fails comes back as a Failed checkpoint rather than an exception, and no later run copies it until
+/// the operator retries or abandons it. An optional category an exception stopped comes back still copying instead,
+/// with the error on its row. A shutdown and a checkpoint conflict come out as exceptions, because neither is the
+/// category's fault, and so does a failure to save the checkpoint a category stopped or settled on, because then there
+/// is no row to record it on.
 /// </summary>
 public sealed class MigrationEngine(
     IMigrationSource source,
@@ -65,8 +67,25 @@ public sealed class MigrationEngine(
             .ToArray();
 
     /// <summary>
+    /// Settles a windowed category whose walk has already passed its copies-from date, without calling the source or
+    /// the target, and returns the settled row: Complete, or CompleteWithErrors when its stored skip reasons hold a fault,
+    /// with its last error cleared. Returns null and saves nothing for any other row, and for a category without a window.
+    /// </summary>
+    public async Task<MigrationCheckpoint?> SettleIfExhausted(MigrationCategory category, CancellationToken cancellationToken = default)
+    {
+        if (!category.HasWindow || await checkpointStore.Read(category.Id, cancellationToken) is not { } checkpoint || !MigrationCheckpointRules.RangeIsExhausted(checkpoint))
+        {
+            return null;
+        }
+
+        return await SettleExhausted(checkpoint, cancellationToken);
+    }
+
+    /// <summary>
     /// Copies one category, carrying on from its saved cursor, and returns the checkpoint it ended on. A category
-    /// already finished, Failed or Paused is returned untouched without reading the source.
+    /// already finished, Failed or Paused is returned untouched without reading the source, and so is a windowed one whose
+    /// walk has already passed its copies-from date, once it is settled. A run of a windowed category that finds no source
+    /// total writes the source's estimate.
     /// </summary>
     public async Task<MigrationCheckpoint> RunCategoryAsync(MigrationCategory category, CancellationToken cancellationToken = default)
     {
@@ -75,6 +94,13 @@ public sealed class MigrationEngine(
         if (checkpoint.State.IsFinished() || checkpoint.State.IsFailed() || checkpoint.State == MigrationCategoryState.Paused)
         {
             return checkpoint;
+        }
+
+        var walksNewestFirst = category.HasWindow;
+
+        if (walksNewestFirst && MigrationCheckpointRules.RangeIsExhausted(checkpoint))
+        {
+            return await SettleExhausted(checkpoint, cancellationToken);
         }
 
         if (category.MustFollow is { } mustFollowId)
@@ -96,6 +122,11 @@ public sealed class MigrationEngine(
             }
         }
 
+        var startedAt = checkpoint.StartedAt ?? timeProvider.GetUtcNow().UtcDateTime;
+        var sourceTotal = walksNewestFirst && checkpoint.SourceTotal is null
+            ? await Estimate(category, (checkpoint with { StartedAt = startedAt }).CopiesFrom, cancellationToken)
+            : checkpoint.SourceTotal;
+
         // A LastError on a row still copying is cleared here, because this start is trying it again.
         // A row ServicePulse resumed before any run stamped StartedAt is stamped here, because its window counts back from it.
         if (checkpoint.State is MigrationCategoryState.NotStarted or MigrationCategoryState.Blocked || checkpoint.LastError is not null || checkpoint.StartedAt is null)
@@ -103,11 +134,16 @@ public sealed class MigrationEngine(
             checkpoint = await checkpointStore.Upsert(checkpoint with
             {
                 State = MigrationCategoryState.InProgress,
-                StartedAt = checkpoint.StartedAt ?? timeProvider.GetUtcNow().UtcDateTime,
+                StartedAt = startedAt,
                 LastProgressAt = timeProvider.GetUtcNow().UtcDateTime,
                 SettledAt = null,
-                LastError = null
+                LastError = null,
+                SourceTotal = sourceTotal
             }, cancellationToken);
+        }
+        else if (sourceTotal != checkpoint.SourceTotal)
+        {
+            checkpoint = await checkpointStore.Upsert(checkpoint with { SourceTotal = sourceTotal }, cancellationToken);
         }
 
         var copiesFrom = checkpoint.CopiesFrom;
@@ -123,9 +159,18 @@ public sealed class MigrationEngine(
         try
         {
             var batchSize = await target.BatchSizeFor(category, cancellationToken);
+            var walkedTo = walksNewestFirst && checkpoint.Cursor is not null ? MigrationDateCursor.Parse(checkpoint.Cursor) : (MigrationDateCursor?)null;
+            var batches = walksNewestFirst
+                ? source.ReadNewestFirst(category, walkedTo, copiesFrom, batchSize, cancellationToken)
+                : source.Read(category, checkpoint.Cursor, batchSize, cancellationToken);
 
-            await foreach (var batch in source.Read(category, copiesFrom, checkpoint.Cursor, batchSize, cancellationToken).WithCancellation(cancellationToken))
+            await foreach (var batch in batches.WithCancellation(cancellationToken))
             {
+                if (walksNewestFirst)
+                {
+                    walkedTo = RefuseOutOfOrderCursor(category, batch.Cursor, walkedTo, copiesFrom);
+                }
+
                 rowsReadThisRun += batch.Rows.Count;
 
                 var batchToWrite = batch;
@@ -235,17 +280,70 @@ public sealed class MigrationEngine(
         }
 
         var state = FaultSkips(checkpoint.SkipReasons) > 0 ? MigrationCategoryState.CompleteWithErrors : MigrationCategoryState.Complete;
-        if (state == MigrationCategoryState.Complete && checkpoint.SourceTotal is { } sourceTotal)
+        // A windowed category's total is an index estimate, so falling short of it says nothing about missing rows.
+        if (state == MigrationCategoryState.Complete && !walksNewestFirst && checkpoint.SourceTotal is { } counted)
         {
             var accountedFor = checkpoint.CopiedCount + checkpoint.SkippedCount + checkpoint.AlreadyPresentCount;
-            if (accountedFor < sourceTotal)
+            if (accountedFor < counted)
             {
                 logger.LogWarning("Category {CategoryId} is Done but accounted for {AccountedFor} of the {SourceTotal} rows counted before the copy. {MissingRows} rows are missing. They are usually rows the source removed during the copy, such as by retention, but a reader fault looks the same. For a large gap, compare the source and target counts for the category.",
-                    category.Id, accountedFor, sourceTotal, sourceTotal - accountedFor);
+                    category.Id, accountedFor, counted, counted - accountedFor);
             }
         }
 
         return await Settle(checkpoint with { State = state }, cancellationToken);
+    }
+
+    // A reader that walks the wrong way, past the date, or with another kind of cursor would otherwise commit rows out of
+    // range or leave a cursor no later run can resume from.
+    static MigrationDateCursor RefuseOutOfOrderCursor(MigrationCategory category, string batchCursor, MigrationDateCursor? previous, DateTime? copiesFrom)
+    {
+        if (!MigrationDateCursor.TryParse(batchCursor, out var cursor))
+        {
+            throw new InvalidOperationException($"The source handed back a batch of {category.Id} with the cursor '{batchCursor}', which is not a date cursor, so the copy cannot tell how far back it has walked.");
+        }
+
+        if (copiesFrom is { } bound && cursor.At < bound)
+        {
+            throw new InvalidOperationException($"The source handed back a batch of {category.Id} that reaches back to {cursor.At:O}, before its copies-from date {bound:O}.");
+        }
+
+        if (previous is { } before && cursor.At > before.At)
+        {
+            throw new InvalidOperationException($"The source handed back a batch of {category.Id} at {cursor.At:O}, newer than the {before.At:O} it had already walked back to, so it is not walking newest first.");
+        }
+
+        return cursor;
+    }
+
+    // The estimate only feeds a progress percentage, so a source that cannot give one must never stop the copy.
+    async Task<long?> Estimate(MigrationCategory category, DateTime? copiesFrom, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await source.EstimateCount(category, copiesFrom, cancellationToken);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "Could not estimate how many rows category {CategoryId} copies, so its progress shows no total until a later run estimates it", category.Id);
+            return null;
+        }
+    }
+
+    async Task<MigrationCheckpoint> SettleExhausted(MigrationCheckpoint checkpoint, CancellationToken cancellationToken)
+    {
+        logger.LogInformation("Category {CategoryId} settled without reading the source: its cursor {Cursor} is older than its copies-from date {CopiesFrom}",
+            checkpoint.CategoryId, checkpoint.Cursor, checkpoint.CopiesFrom);
+
+        return await Settle(checkpoint with
+        {
+            State = FaultSkips(checkpoint.SkipReasons) > 0 ? MigrationCategoryState.CompleteWithErrors : MigrationCategoryState.Complete,
+            LastError = null
+        }, cancellationToken);
     }
 
     // A harmless skip loses nothing, as IsBenign says, so it neither stops a category nor leaves it Failed.

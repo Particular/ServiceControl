@@ -5,23 +5,28 @@ namespace ServiceControl.Persistence.RavenDB.DataMigration;
 using System;
 using System.Collections.Generic;
 using System.Threading;
-using System.Threading.Tasks;
+using Raven.Client.Documents.Indexes;
 using ServiceControl.Persistence.DataMigration;
 
 /// <summary>
-/// A reader whose category can copy only the rows dated inside a window, which the source's copiesFrom argument starts.
-/// The plain <see cref="IMigrationCategoryReader.Read" /> still reads every row, for a category with no window.
+/// Which documents one background category is made of, and how they become rows, read newest first through an index.
+/// ReadNewestFirst keeps the contract <see cref="IMigrationSource.ReadNewestFirst"/> sets out, for this one category. It
+/// sits beside <see cref="IMigrationCategoryReader" /> rather than under it, because a windowed category has no id-ordered read.
 /// </summary>
-interface IWindowedMigrationCategoryReader : IMigrationCategoryReader
+interface IWindowedMigrationCategoryReader
 {
-    /// <summary>
-    /// Reads the category as the plain read does, but keeps only the rows dated at or after <paramref name="copiesFrom" />.
-    /// A row outside the window still moves the cursor, so a batch can be empty.
-    /// </summary>
-    IAsyncEnumerable<MigrationBatch> Read(DateTime copiesFrom, string? resumeAfter, int batchSize, CancellationToken cancellationToken = default);
+    /// <summary>The category this reader handles, named as in <see cref="MigrationCategoryIds" />.</summary>
+    string CategoryId { get; }
 
     /// <summary>
-    /// How many rows the windowed read would yield from <paramref name="copiesFrom" />.
+    /// The type of <see cref="MigrationRow.Document" /> in every row <see cref="ReadNewestFirst" /> yields.
     /// </summary>
-    Task<long> Count(DateTime copiesFrom, CancellationToken cancellationToken = default);
+    Type DocumentType { get; }
+
+    /// <summary>
+    /// The index the walk reads, which <see cref="WindowedIndexesAreDeployedCheck" /> checks before the copy starts.
+    /// </summary>
+    AbstractIndexCreationTask Index { get; }
+
+    IAsyncEnumerable<MigrationBatch> ReadNewestFirst(MigrationDateCursor? resumeAfter, DateTime? copiesFrom, int batchSize, CancellationToken cancellationToken = default);
 }

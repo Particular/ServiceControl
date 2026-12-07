@@ -1,5 +1,6 @@
 namespace ServiceControl.Persistence.DataMigration;
 
+using System;
 using System.Diagnostics.CodeAnalysis;
 
 public static class MigrationCheckpointRules
@@ -28,4 +29,23 @@ public static class MigrationCheckpointRules
     /// </summary>
     public static bool CanBeAbandoned([NotNullWhen(false)] this MigrationCheckpoint? checkpoint) =>
         checkpoint is null || !checkpoint.State.IsFinished();
+
+    /// <summary>
+    /// The oldest date a windowed category copies, or null for no lower bound. Null too for a row that holds a window but no
+    /// StartedAt, which only a row written outside the start route can, because the window counts back from StartedAt.
+    /// </summary>
+    public static DateTime? CopiesFromOf(MigrationCheckpoint checkpoint) =>
+        checkpoint.StartedAt is null ? null : checkpoint.CopiesFrom;
+
+    /// <summary>
+    /// Whether a row still copying has nothing left in range: its date cursor is older than its copies-from date, so every
+    /// row at or after that date is newer than the cursor and the walk has passed it. A cursor on the date itself is not
+    /// exhausted, because rows on that instant with a lower id are still in range. False for a row with no copies-from
+    /// date, with a cursor that is not a date cursor, or in any state but InProgress.
+    /// </summary>
+    public static bool RangeIsExhausted(MigrationCheckpoint checkpoint) =>
+        checkpoint.State == MigrationCategoryState.InProgress
+        && CopiesFromOf(checkpoint) is { } copiesFrom
+        && MigrationDateCursor.TryParse(checkpoint.Cursor, out var cursor)
+        && cursor.At < copiesFrom;
 }

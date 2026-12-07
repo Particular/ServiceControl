@@ -199,11 +199,11 @@ There are nineteen *categories*: fifteen required and four optional.
 
 ### Optional data windows
 
-- **Each windowed optional category copies only rows inside its *window*:** events raised within it, or messages last changed within it, which for an archived or resolved message is normally when it was archived or resolved. The unresolved failed messages and the group comments have no window, and the copy takes every unresolved message however old.
-- **The window of a windowed category is chosen in ServicePulse when the category is started.** `--start-data-migration` sets nothing for the optional categories.
+- **Each windowed optional category copies only rows from its *copies-from date* to the newest:** events raised since then, or messages last changed since then, which for an archived or resolved message is normally when it was archived or resolved. The copy walks from the newest row to the oldest and stops at the date. The unresolved failed messages and the group comments have no date, and the copy takes every unresolved message however old.
+- **The date of a windowed category is chosen in ServicePulse when the category is started.** `--start-data-migration` sets nothing for the optional categories.
 - **The default window is the instance's own retention period**: `ServiceControl/EventRetentionPeriod` for the event log, `ServiceControl/ErrorRetentionPeriod` for archived and resolved messages. So by default everything RavenDB still holds is copied.
 - **To skip a windowed category, abandon it in ServicePulse.** A longer window than the retention period copies nothing extra, because older rows would only be deleted by SQL's clean-up.
-- **The window counts back from when the category first started copying**, which the checkpoint records, so a restart copies the same window rather than one that has slid forward.
+- **The checkpoint stores the date as a *window* back from when the category started**, so a restart copies the same range rather than one that has slid forward.
 
 ### Data that changes shape
 
@@ -264,11 +264,12 @@ An error from the SQL target skips no row. It stops a required category, which i
 - **Any fault skip makes the category [Failed](#failed-categories)**, even one. Harmless skips leave it Done.
 - **A malformed document does not stop the copy.** It is skipped and counted, and the rest of the category carries on. If skips pass the [early-stop threshold](#failed-categories), the category stops where it is, and abandoning it then gives up every unread row too. Raise the threshold or fix the cause, and retry.
 - **Endpoint settings for an endpoint ServiceControl does not know are copied, not skipped.** ServiceControl removes them itself shortly after it opens.
-- **Rows outside a window are not skips.** They are simply not part of the copy.
+- **Rows older than a category's copies-from date are not skips.** They are not part of the copy.
 - **Rows RavenDB deletes when they expire during the copy are not skips either.** Only archived or resolved failed messages and event log items expire, plus some unresolved messages from 6.18 or earlier (see [Rows removed after the copy](#rows-removed-after-the-copy)).
   - In the archive and the event log, an item the copy read that is already past its retention is a harmless `PastRetention` skip, because the target's clean-up would delete it anyway. In another category, a message that expires between the copy reading it and reading its body is a `BodyMissing` fault skip. A retry gets past it.
-  - If the message a stopped copy was at expires before the next start, the category stops with an error naming the missing id. A retry gets past it. The event log and the archived and resolved messages instead log a warning and carry on from the next item.
-  - A window shorter than the retention period keeps the background copy clear of RavenDB's expiry. SQL retention does not delete during the copy.
+  - If the message a stopped copy was at expires before the next start, the category stops with an error naming the missing id. A retry gets past it.
+  - The event log and the archived and resolved messages do not stop when the row they were at expires. Their walk resumes with the next older row. Rows that expired before the walk reached them are lost, not skipped.
+  - A copies-from date well inside the retention period keeps the background copy clear of RavenDB's expiry sweep. SQL retention does not delete during the copy.
 
 ### Startup checks
 
@@ -284,7 +285,8 @@ In this order, cheapest first. `--start-data-migration` prints one line for each
    - an embedded server starts;
    - on an external server, the client certificate is in date and an `https://` address has one, checked before the first request;
    - an external server is at least the RavenDB client's version;
-   - both databases load, within 5 minutes each on an embedded source.
+   - both databases load, within 5 minutes each on an embedded source;
+   - the indexes the background copy walks exist as this version defines them. RavenDB is read only to the migration, so it cannot create them; this version has to have run on RavenDB first.
 
    If every required category is already Done or Abandoned, the offline command goes on without the source: this check shows `[skip]` with the error, verify is skipped, and the command exits with 2. Normal startup does not need the source; only the online copier opens it.
 
@@ -332,7 +334,7 @@ flowchart LR
 
 ### Progress and checkpoints
 
-The checkpoint is one row per category in the SQL database, created by `--setup`. It holds the category's *state*, cursor, counts, timings and last error, plus a version number that catches a second writer. `--start-data-migration` also saves the RavenDB row count of a required category, which gives the progress percentage.
+The checkpoint is one row per category in the SQL database, created by `--setup`. It holds the category's *state*, cursor, counts, timings and last error, the window a windowed category's copies-from date counts back from, and a version number that catches a second writer. `--start-data-migration` also saves the RavenDB row count of a required category, which gives the progress percentage.
 
 ```mermaid
 sequenceDiagram

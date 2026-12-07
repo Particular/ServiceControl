@@ -44,7 +44,7 @@ sealed class VerifyStep : IMigrationStep
         foreach (var category in MigrationCategoryRegistry.WithUnknownRows(checkpoints).Where(category => category.Kind == MigrationCategoryKind.Required))
         {
             // Count throws for a category the source cannot read.
-            long? sourceCount = source.SupportedCategoryIds.Contains(category.Id) ? await source.Count(category, null, cancellationToken) : null;
+            long? sourceCount = source.SupportedCategoryIds.Contains(category.Id) ? await source.Count(category, cancellationToken) : null;
 
             results.Add(MigrationVerification.Evaluate(category.Id, selected: true, sourceCount, byId.GetValueOrDefault(category.Id)));
         }

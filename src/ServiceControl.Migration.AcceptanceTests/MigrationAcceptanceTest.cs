@@ -7,6 +7,7 @@ using System.IO;
 using System.Linq;
 using System.Net.Http;
 using System.Net.Http.Json;
+using System.Reflection;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Builder;
@@ -52,6 +53,7 @@ using ServiceControl.Transports.BrokerThroughput;
 using TestHelper;
 // Aliased rather than imported: Raven.Client.Documents carries LINQ extensions that collide with EF Core's.
 using IDocumentStore = Raven.Client.Documents.IDocumentStore;
+using IndexCreation = Raven.Client.Documents.Indexes.IndexCreation;
 
 // No base class: the persistence test bases sit in projects that cannot see RavenDB.
 abstract class MigrationAcceptanceTest
@@ -111,6 +113,9 @@ abstract class MigrationAcceptanceTest
         };
 
         await StorageConfiguration.CustomizeSettings(Settings);
+
+        // The migration reads indexes that only a run of ServiceControl on RavenDB deploys, as step 1 of the migration instructions requires.
+        await IndexCreation.CreateIndexesAsync(await SourcePersisterAssembly(), SourceStore, database: Source.PrimaryDatabase);
         await new SetupCommand().Execute(new HostArguments([]), Settings);
 
         HttpClient = new HttpClient { BaseAddress = new Uri(Settings.RootUrl) };
@@ -147,12 +152,23 @@ abstract class MigrationAcceptanceTest
             HttpClient?.Dispose();
             SourceStore?.Dispose();
 
-            if (targetServices is not null)
+            try
             {
-                await targetServices.DisposeAsync();
+                // Every source database holds the persister's indexes, and the embedded server runs out of file handles if they pile up.
+                if (Source.PrimaryDatabase is not null)
+                {
+                    await MigrationSourceServer.DeleteDatabases(Source.PrimaryDatabase, Source.ThroughputDatabase);
+                }
             }
+            finally
+            {
+                if (targetServices is not null)
+                {
+                    await targetServices.DisposeAsync();
+                }
 
-            await StorageConfiguration.Cleanup();
+                await StorageConfiguration.Cleanup();
+            }
         }
     }
 
@@ -363,6 +379,18 @@ abstract class MigrationAcceptanceTest
         PersistenceFactory.OpenMigrationSource(Settings, cancellationToken);
 
     static IReadOnlyCollection<string> sourceSupportedCategoryIds;
+    static Assembly sourcePersisterAssembly;
+
+    async Task<Assembly> SourcePersisterAssembly()
+    {
+        if (sourcePersisterAssembly is null)
+        {
+            await using var source = PersistenceFactory.CreateMigrationSource(Settings);
+            sourcePersisterAssembly = source.GetType().Assembly;
+        }
+
+        return sourcePersisterAssembly;
+    }
 
     // SupportedCategoryIds answers before Open and cannot change across it, so one source built once for the
     // whole run answers it for every test instead of loading the persister assembly again per test.

@@ -5,18 +5,26 @@ namespace ServiceControl.Persistence.RavenDB.DataMigration;
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
+using System.Diagnostics;
+using System.Linq;
 using System.Runtime.CompilerServices;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
 using Raven.Client.Documents.Commands;
+using Raven.Client.Documents.Indexes;
+using Raven.Client.Documents.Operations;
+using Raven.Client.Documents.Operations.Indexes;
+using Raven.Client.Documents.Queries;
 using Raven.Client.Documents.Session;
+using ServiceControl.Infrastructure;
 using ServiceControl.Persistence.DataMigration;
 
 /// <summary>
-/// Reads RavenDB documents for a migration category in id order and hands them back in batches, most often every
-/// document whose id starts with a prefix. Id order is what lets a copy resume, because a resume asks RavenDB to
-/// start after the last id it copied rather than to skip a count.
+/// Reads RavenDB documents for a migration category and hands them back in batches: in id order, most often every
+/// document whose id starts with a prefix, or newest first through an index for a background category. Id order lets a
+/// copy resume because a resume asks RavenDB to start after the last id it copied rather than to skip a count; a
+/// newest-first walk resumes after the walk date and id of the last document it passed.
 /// </summary>
 static class RavenDocumentStream
 {
@@ -95,6 +103,190 @@ static class RavenDocumentStream
     }
 
     /// <summary>
+    /// Walks <typeparamref name="TIndex" /> newest first, ordered by <paramref name="field" /> and then by RavenDB's own
+    /// <c>id()</c>, both descending, and yields batches by the rules <see cref="ByPrefix{TDocument}" /> describes. It reads the
+    /// documents <paramref name="filter" /> selects, after <paramref name="resumeAfter" /> in walk order, or from the newest when
+    /// it is null, down to <paramref name="copiesFrom" />, inclusive, or to the oldest when it is null. Each batch's cursor is the
+    /// <see cref="MigrationDateCursor" /> of the last document it read. The cursor document need not exist any more, because
+    /// the cursor names a position, not a document. Before it queries, it refuses an index that is missing or deployed with
+    /// other maps, waits until the index is caught up, refuses one that is errored or disabled, and refuses one that holds
+    /// fewer of the documents <paramref name="everyCopiedDocument" /> selects than <paramref name="collectionName" /> holds,
+    /// because a walk through such an index would leave documents out. Every refusal is an <see cref="InvalidOperationException" />.
+    /// </summary>
+    public static async IAsyncEnumerable<MigrationBatch> NewestFirst<TIndexEntry, TIndex, TDocument>(
+        RavenReadOnlySourceLifecycle lifecycle,
+        string categoryId,
+        string databaseName,
+        string collectionName,
+        NewestFirstField<TDocument> field,
+        Func<IAsyncDocumentQuery<TIndexEntry>, IAsyncDocumentQuery<TIndexEntry>> filter,
+        Func<IAsyncDocumentQuery<TIndexEntry>, IAsyncDocumentQuery<TIndexEntry>> everyCopiedDocument,
+        MigrationDateCursor? resumeAfter,
+        DateTime? copiesFrom,
+        int batchSize,
+        int maxDocumentsWalkedPerBatch,
+        Func<StreamResult<TDocument>, MigrationRow?> project,
+        [EnumeratorCancellation] CancellationToken cancellationToken = default) where TIndex : AbstractIndexCreationTask, new() where TDocument : class
+    {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxDocumentsWalkedPerBatch);
+
+        var index = new TIndex();
+
+        await RefuseUndeployedIndex(lifecycle, databaseName, index, categoryId, cancellationToken);
+        await RefuseIncompleteIndex<TIndexEntry, TIndex>(lifecycle, categoryId, databaseName, collectionName, index.IndexName, everyCopiedDocument, cancellationToken);
+
+        using var session = lifecycle.OpenSession(databaseName);
+
+        var query = WalkQuery(filter(session.Advanced.AsyncDocumentQuery<TIndexEntry, TIndex>()), field, resumeAfter, copiesFrom);
+
+        await using var enumerator = await session.Advanced.StreamAsync(query.OfType<TDocument>(), cancellationToken);
+
+        await foreach (var batch in Batches(enumerator, resumeAfter?.ToString(), batchSize, maxDocumentsWalkedPerBatch, project, result => new MigrationDateCursor(field.WalkDateOf(result), result.Id).ToString()))
+        {
+            yield return batch;
+        }
+    }
+
+    /// <summary>
+    /// The query a newest-first walk streams: the rows at or after <paramref name="copiesFrom" /> that come after
+    /// <paramref name="resumeAfter" /> in walk order, newest first, with <c>id()</c> breaking ties on one instant.
+    /// </summary>
+    static IAsyncDocumentQuery<TIndexEntry> WalkQuery<TIndexEntry, TDocument>(
+        IAsyncDocumentQuery<TIndexEntry> query,
+        NewestFirstField<TDocument> field,
+        MigrationDateCursor? resumeAfter,
+        DateTime? copiesFrom)
+    {
+        if (copiesFrom is { } bound)
+        {
+            query = field.IsTicks ? query.WhereGreaterThanOrEqual(field.Name, bound.Ticks) : query.WhereGreaterThanOrEqual(field.Name, bound);
+        }
+
+        if (resumeAfter is { } cursor)
+        {
+            query = query.OpenSubclause();
+            query = field.IsTicks ? query.WhereLessThan(field.Name, cursor.At.Ticks) : query.WhereLessThan(field.Name, cursor.At);
+            query = query.OrElse().OpenSubclause();
+            // Equality on a DateTime field compares RavenDB's stored text, so one instant is matched as a range instead.
+            query = field.IsTicks ? query.WhereEquals(field.Name, cursor.At.Ticks) : query.WhereBetween(field.Name, cursor.At, cursor.At);
+            query = query.WhereLessThan(DocumentId, cursor.SourceId).CloseSubclause().CloseSubclause();
+        }
+
+        query = field.IsTicks ? query.OrderByDescending(field.Name, OrderingType.Long) : query.OrderByDescending(field.Name);
+
+        return query.AddOrder(DocumentId, descending: true, OrderingType.String);
+    }
+
+    /// <summary>
+    /// Refuses an index this source cannot walk because it is missing, or because it was deployed with other maps than this
+    /// build defines, which a database last run by another version of ServiceControl holds. Only the maps are compared,
+    /// because ServiceControl deploys each index with its own search engine configuration. The read-only source cannot
+    /// deploy it. Throws <see cref="InvalidOperationException" /> naming the index, the database and the remedy, and the
+    /// category when <paramref name="categoryId" /> is given.
+    /// </summary>
+    public static Task RefuseUndeployedIndex<TIndex>(RavenReadOnlySourceLifecycle lifecycle, string databaseName, CancellationToken cancellationToken = default) where TIndex : AbstractIndexCreationTask, new() =>
+        RefuseUndeployedIndex(lifecycle, databaseName, new TIndex(), categoryId: null, cancellationToken);
+
+    /// <inheritdoc cref="RefuseUndeployedIndex{TIndex}" />
+    public static async Task RefuseUndeployedIndex(RavenReadOnlySourceLifecycle lifecycle, string databaseName, AbstractIndexCreationTask index, string? categoryId, CancellationToken cancellationToken = default)
+    {
+        var deployed = await lifecycle.DocumentStore.Maintenance.ForDatabase(databaseName).SendAsync(new GetIndexOperation(index.IndexName), cancellationToken);
+
+        index.Conventions ??= lifecycle.DocumentStore.Conventions;
+
+        if (deployed is null || deployed.Compare(index.CreateIndexDefinition()).HasFlag(IndexDefinitionCompareDifferences.Maps))
+        {
+            throw new InvalidOperationException(categoryId is null
+                ? $"The RavenDB index {index.IndexName} in {databaseName} is missing or was deployed by another version of ServiceControl, so the background copy cannot walk it. Start this version of ServiceControl on RavenDB once and let indexing finish, as step 1 of the migration instructions says, then try again."
+                : $"The RavenDB index {index.IndexName} in {databaseName} is missing or was deployed by another version of ServiceControl, so {categoryId} cannot be copied newest first. Start this version of ServiceControl on RavenDB once and let indexing finish, as step 1 of the migration instructions says, then resume the copy.");
+        }
+    }
+
+    // A streaming query does not wait for indexing, and an index that left a document out would hide it from the walk
+    // for good, because a date walk has no full-read fallback: a collection streams in id order, not date order.
+    static async Task RefuseIncompleteIndex<TIndexEntry, TIndex>(
+        RavenReadOnlySourceLifecycle lifecycle,
+        string categoryId,
+        string databaseName,
+        string collectionName,
+        string indexName,
+        Func<IAsyncDocumentQuery<TIndexEntry>, IAsyncDocumentQuery<TIndexEntry>> everyCopiedDocument,
+        CancellationToken cancellationToken) where TIndex : AbstractIndexCreationTask, new()
+    {
+        for (var attempt = 0; attempt < MaxCountAttempts; attempt++)
+        {
+            await WaitUntilCaughtUp(lifecycle, categoryId, databaseName, indexName, cancellationToken);
+
+            // Expiration keeps deleting documents during the copy, so the collection is counted before and after the index.
+            var storedBefore = await StoredDocuments(lifecycle, databaseName, collectionName, cancellationToken);
+            int indexed;
+            QueryStatistics statistics;
+
+            using (var session = lifecycle.OpenSession(databaseName))
+            {
+                indexed = await everyCopiedDocument(session.Advanced.AsyncDocumentQuery<TIndexEntry, TIndex>()).Statistics(out statistics).CountAsync(cancellationToken);
+            }
+
+            var storedAfter = await StoredDocuments(lifecycle, databaseName, collectionName, cancellationToken);
+
+            if (statistics.IsStale || storedBefore != storedAfter)
+            {
+                continue;
+            }
+
+            if (indexed == storedBefore)
+            {
+                return;
+            }
+
+            throw new InvalidOperationException(
+                $"The RavenDB index {indexName} in {databaseName} holds {indexed} of the {storedBefore} documents in {collectionName} that a category copies, so walking it would leave documents out of {categoryId}. RavenDB Studio lists the documents it could not index. Fix them in RavenDB, or abandon {categoryId}.");
+        }
+
+        throw new InvalidOperationException(
+            $"The documents in {collectionName} kept changing while the RavenDB index {indexName} in {databaseName} was counted, so {categoryId} cannot check that the index holds them all. The next run tries again.");
+    }
+
+    static async Task WaitUntilCaughtUp(RavenReadOnlySourceLifecycle lifecycle, string categoryId, string databaseName, string indexName, CancellationToken cancellationToken)
+    {
+        var waiting = Stopwatch.StartNew();
+        var nextLog = TimeSpan.Zero;
+
+        while (true)
+        {
+            var statistics = await lifecycle.DocumentStore.Maintenance.ForDatabase(databaseName).SendAsync(new GetStatisticsOperation(), cancellationToken);
+            var index = statistics.Indexes.SingleOrDefault(candidate => candidate.Name == indexName);
+
+            if (index is null)
+            {
+                throw new InvalidOperationException($"The RavenDB index {indexName} in {databaseName} is missing, so {categoryId} cannot be copied newest first. Start this version of ServiceControl on RavenDB once and let indexing finish, as step 1 of the migration instructions says, then resume the copy.");
+            }
+
+            if (index.State is IndexState.Error or IndexState.Disabled)
+            {
+                throw new InvalidOperationException($"The RavenDB index {indexName} in {databaseName} is {index.State}, so {categoryId} cannot be copied newest first. RavenDB Studio shows why. Fix or enable the index there, then resume the copy.");
+            }
+
+            if (!index.IsStale)
+            {
+                return;
+            }
+
+            if (waiting.Elapsed >= nextLog)
+            {
+                logger.LogInformation("Waiting for the RavenDB index {IndexName} in {DatabaseName} to catch up before copying {CategoryId} newest first, waited {Waited} so far", indexName, databaseName, categoryId, waiting.Elapsed);
+                nextLog += LogEvery;
+            }
+
+            await Task.Delay(PollEvery, cancellationToken);
+        }
+    }
+
+    static async Task<long> StoredDocuments(RavenReadOnlySourceLifecycle lifecycle, string databaseName, string collectionName, CancellationToken cancellationToken) =>
+        (await lifecycle.DocumentStore.Maintenance.ForDatabase(databaseName).SendAsync(new GetCollectionStatisticsOperation(), cancellationToken))
+        .Collections.GetValueOrDefault(collectionName);
+
+    /// <summary>
     /// Groups the documents from a RavenDB stream into batches, by the rules <see cref="ByPrefix{TDocument}" /> describes:
     /// a batch goes out once it holds <paramref name="batchSize" /> rows or has read <paramref name="maxDocumentsWalkedPerBatch" />
     /// documents, and one last batch goes out for any documents read after that, even if it holds no rows. The stream must return
@@ -103,12 +295,26 @@ static class RavenDocumentStream
     /// does not copy, and the cursor still moves past that document. Each batch's cursor is the id of the last document it read.
     /// An empty stream yields nothing.
     /// </summary>
+    public static IAsyncEnumerable<MigrationBatch> Batches<TDocument>(
+        IAsyncEnumerator<StreamResult<TDocument>> enumerator,
+        string? resumeAfter,
+        int batchSize,
+        int maxDocumentsWalkedPerBatch,
+        Func<StreamResult<TDocument>, MigrationRow?> project) =>
+        Batches(enumerator, resumeAfter, batchSize, maxDocumentsWalkedPerBatch, project, result => result.Id);
+
+    /// <summary>
+    /// Groups the documents from a RavenDB stream into batches as <see cref="Batches{TDocument}(IAsyncEnumerator{StreamResult{TDocument}}, string?, int, int, Func{StreamResult{TDocument}, MigrationRow?})" />
+    /// does, with each batch's cursor taken from the last document it read by <paramref name="cursorOf" />. The stream must
+    /// return documents in the order the cursor resumes from.
+    /// </summary>
     public static async IAsyncEnumerable<MigrationBatch> Batches<TDocument>(
         IAsyncEnumerator<StreamResult<TDocument>> enumerator,
         string? resumeAfter,
         int batchSize,
         int maxDocumentsWalkedPerBatch,
-        Func<StreamResult<TDocument>, MigrationRow?> project)
+        Func<StreamResult<TDocument>, MigrationRow?> project,
+        Func<StreamResult<TDocument>, string> cursorOf)
     {
         var rows = new List<MigrationRow>(batchSize);
         var cursor = resumeAfter;
@@ -118,7 +324,7 @@ static class RavenDocumentStream
         while (await enumerator.MoveNextAsync())
         {
             // The cursor moves on every document the stream hands back, even one that becomes no row, so a resume never walks it again.
-            cursor = enumerator.Current.Id;
+            cursor = cursorOf(enumerator.Current);
             walkedSinceYield++;
 
             if (project(enumerator.Current) is { } row)
@@ -147,4 +353,10 @@ static class RavenDocumentStream
         new(result.Id, result.Document, NoMetadata);
 
     static readonly IReadOnlyDictionary<string, object?> NoMetadata = ReadOnlyDictionary<string, object?>.Empty;
+    static readonly TimeSpan PollEvery = TimeSpan.FromSeconds(1);
+    static readonly TimeSpan LogEvery = TimeSpan.FromSeconds(30);
+    static readonly ILogger logger = LoggerUtil.CreateStaticLogger(typeof(RavenDocumentStream));
+
+    const int MaxCountAttempts = 5;
+    const string DocumentId = "id()";
 }

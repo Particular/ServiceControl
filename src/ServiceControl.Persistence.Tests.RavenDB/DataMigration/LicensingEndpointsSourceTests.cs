@@ -83,7 +83,7 @@ class LicensingEndpointsSourceTests : RavenMigrationSourceTestBase
         var category = MigrationCategoryRegistry.All.Single(entry => entry.Id == MigrationCategoryIds.LicensingEndpoints);
 
         var rows = (await CollectBatches(source, category)).SelectMany(batch => batch.Rows).ToList();
-        var count = await source.Count(category, null);
+        var count = await source.Count(category);
 
         using (Assert.EnterMultipleScope())
         {

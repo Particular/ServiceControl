@@ -15,6 +15,16 @@ using ServiceControl.Persistence.DataMigration;
 static class MigrationOperatorCommands
 {
     /// <summary>
+    /// The row a start writes for an optional category that has no row: NotStarted, with StartedAt at
+    /// <paramref name="utcNow" /> and, for a windowed category, the window that copies from <paramref name="copiesFrom" />.
+    /// </summary>
+    public static MigrationCheckpoint StartRow(string categoryId, DateTime utcNow, DateTime? copiesFrom)
+    {
+        var (startedAt, windowSeconds) = MigrationCopiesFromRules.WindowFor(utcNow, copiesFrom);
+        return new MigrationCheckpoint(categoryId, MigrationCategoryState.NotStarted, null, 0, 0, null, null, startedAt, null, null, null) { StartedWindowSeconds = windowSeconds };
+    }
+
+    /// <summary>
     /// The reset a retry saves: back to NotStarted with the cursor, counts, skip reasons, settle time and error
     /// cleared, so the next copy reads the whole category again. It keeps StartedAt and LastProgressAt, and throws InvalidOperationException for a category that cannot be retried.
     /// </summary>

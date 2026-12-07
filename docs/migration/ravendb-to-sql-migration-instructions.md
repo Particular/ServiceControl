@@ -105,6 +105,7 @@ In an environment variable, you can leave out the `SERVICECONTROL_` prefix. You 
 > [!IMPORTANT]
 >
 > - Upgrade the instance to the latest version in the usual way, and keep it on RavenDB. The version that copies the data must be the version that last ran against RavenDB.
+> - Start the upgraded instance on RavenDB once, and let RavenDB finish indexing. The background copy walks RavenDB indexes that the new version defines, and the migration cannot create them, because it only reads RavenDB. `--start-data-migration` refuses a RavenDB database that lacks one of these indexes.
 > - Do not start ServiceControl on the new SQL database until step 5. If ServiceControl starts on the new database before `--start-data-migration`, it writes rows to the database, and the migration then refuses that database. If this happens, start again from a new, empty database.
 > - Do not run ServiceControl on RavenDB again between two runs of the copy, because rows that change there after they were copied are not copied again.
 

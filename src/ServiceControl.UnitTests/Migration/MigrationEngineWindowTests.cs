@@ -40,7 +40,7 @@ class MigrationEngineWindowTests
 
         await engine.RunCategoryAsync(Category);
 
-        Assert.That(source.ReadCopiesFrom.Single(), Is.EqualTo(StartedAt - TimeSpan.FromDays(2)));
+        Assert.That(source.NewestFirstReads.Single().CopiesFrom, Is.EqualTo(StartedAt - TimeSpan.FromDays(2)));
     }
 
     [Test]
@@ -52,7 +52,7 @@ class MigrationEngineWindowTests
 
         await engine.RunCategoryAsync(Category);
 
-        Assert.That(source.ReadCopiesFrom.Single(), Is.EqualTo(now.UtcDateTime - TimeSpan.FromDays(2)));
+        Assert.That(source.NewestFirstReads.Single().CopiesFrom, Is.EqualTo(now.UtcDateTime - TimeSpan.FromDays(2)));
     }
 
     [Test]
@@ -63,7 +63,7 @@ class MigrationEngineWindowTests
 
         await engine.RunCategoryAsync(Category);
 
-        Assert.That(source.ReadCopiesFrom.Single(), Is.EqualTo(StartedAt - TimeSpan.FromDays(2)), "StartedAt is saved once, so a restart reads the same range");
+        Assert.That(source.NewestFirstReads.Single().CopiesFrom, Is.EqualTo(StartedAt - TimeSpan.FromDays(2)), "StartedAt is saved once, so a restart reads the same range");
     }
 
     [Test]
@@ -76,7 +76,7 @@ class MigrationEngineWindowTests
 
         await engine.RunCategoryAsync(Category);
 
-        Assert.That(source.ReadCopiesFrom.Single(), Is.EqualTo(now.UtcDateTime - TimeSpan.FromDays(2)));
+        Assert.That(source.NewestFirstReads.Single().CopiesFrom, Is.EqualTo(now.UtcDateTime - TimeSpan.FromDays(2)));
     }
 
     [Test]
@@ -87,6 +87,6 @@ class MigrationEngineWindowTests
 
         await engine.RunCategoryAsync(Category);
 
-        Assert.That(source.ReadCopiesFrom.Single(), Is.Null);
+        Assert.That(source.NewestFirstReads.Single().CopiesFrom, Is.Null);
     }
 }

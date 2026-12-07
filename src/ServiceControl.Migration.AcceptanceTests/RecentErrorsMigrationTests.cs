@@ -58,7 +58,7 @@ class RecentErrorsMigrationTests : MigrationAcceptanceTest
             Assert.That(claims, Is.EquivalentTo(claimedIds.Select(failure => failure.UniqueMessageId)), "every claim the source held is copied as one claim and no other message gets one");
             Assert.That(groups, Is.EquivalentTo(copiedIds.Select(failure => failure.UniqueMessageId)), "every copied message keeps its failure group");
             Assert.That(await Target.Count(category), Is.EqualTo(copiedIds.Length));
-            Assert.That(await source.Count(category, null), Is.EqualTo(copiedIds.Length), "the source counts the set the target holds");
+            Assert.That(await source.Count(category), Is.EqualTo(copiedIds.Length), "the source counts the set the target holds");
         }
 
         foreach (var failure in copiedIds)

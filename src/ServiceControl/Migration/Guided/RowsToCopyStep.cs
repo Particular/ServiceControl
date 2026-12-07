@@ -27,7 +27,7 @@ sealed class RowsToCopyStep : IMigrationStep
 
             try
             {
-                count = await run.Source.Count(category, null, cancellationToken);
+                count = await run.Source.Count(category, cancellationToken);
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {

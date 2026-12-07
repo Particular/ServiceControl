@@ -2,6 +2,7 @@
 namespace ServiceControl.UnitTests.Migration;
 
 using System;
+using System.Globalization;
 using NUnit.Framework;
 using ServiceControl.Persistence.DataMigration;
 
@@ -82,4 +83,30 @@ class MigrationCheckpointRulesTests
     public void A_category_with_no_row_cannot_be_retried() =>
         Assert.That(((MigrationCheckpoint?)null).CanBeRetried(), Is.False,
             "with no row there is nothing to reset, so status must not offer a retry");
+
+    static readonly DateTime Marker = new(2026, 11, 19, 10, 0, 0, DateTimeKind.Utc);
+
+    [Test]
+    public void A_window_without_a_start_has_no_copies_from_date_rather_than_throwing() =>
+        Assert.That(MigrationCheckpointRules.CopiesFromOf(Row(MigrationCategoryIds.EventLog, MigrationCategoryState.NotStarted) with { StartedWindowSeconds = 3600 }), Is.Null);
+
+    [TestCase(null, "2026-11-10T00:00:00.0000000Z EventLogItems/1", MigrationCategoryState.InProgress, false, TestName = "No CopiesFrom is never exhausted")]
+    [TestCase("2026-11-12T00:00:00Z", "EventLogItems/1", MigrationCategoryState.InProgress, false, TestName = "A document id cursor is never exhausted")]
+    [TestCase("2026-11-12T00:00:00Z", "2026-11-12T00:00:00.0000000Z EventLogItems/1", MigrationCategoryState.InProgress, false, TestName = "A cursor on CopiesFrom still has rows on that instant")]
+    [TestCase("2026-11-12T00:00:00Z", "2026-11-11T23:59:59.9999999Z EventLogItems/1", MigrationCategoryState.InProgress, true, TestName = "A cursor older than CopiesFrom is exhausted")]
+    [TestCase("2026-11-12T00:00:00Z", "2026-11-11T00:00:00.0000000Z EventLogItems/1", MigrationCategoryState.Paused, false, TestName = "A paused row is not exhausted")]
+    public void The_range_is_exhausted_only_when_a_date_cursor_is_older_than_CopiesFrom(string? copiesFrom, string? cursor, MigrationCategoryState state, bool exhausted)
+    {
+        var row = Row(MigrationCategoryIds.EventLog, state) with
+        {
+            Cursor = cursor,
+            StartedAt = Marker,
+            StartedWindowSeconds = copiesFrom is null ? null : (Marker.Ticks - DateTime.Parse(copiesFrom, CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal).Ticks) / TimeSpan.TicksPerSecond
+        };
+
+        Assert.That(MigrationCheckpointRules.RangeIsExhausted(row), Is.EqualTo(exhausted));
+    }
+
+    static MigrationCheckpoint Row(string categoryId, MigrationCategoryState state) =>
+        new(categoryId, state, null, 0, 0, null, null, null, null, null, null);
 }

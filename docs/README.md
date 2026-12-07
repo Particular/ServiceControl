@@ -54,6 +54,7 @@ This section points to sources that explain why ServiceControl is designed the w
 - [Primary instance scale-out](decisions/2026-10-09-primary-instance-scale-out.md): why exactly one full primary instance runs against a database, and why leases and persisted state for active-active were deferred
 - [RavenDB index search engine and rebuilds](decisions/2026-10-20-ravendb-index-search-engine-and-rebuilds.md) — which search engine a new or rebuilt index uses, why ServiceControl no longer writes database engine settings, how developers and operators learn about an index rebuild, why a locked index with a changed definition stops the start-up, and why ServiceControl queries only through static indexes
 - [RavenDB index database placement](decisions/2026-11-12-ravendb-index-database-placement.md) — which database an index class is deployed to in the error persister, why the namespace decides it, and how to add a new index
+- [Migration background copy control from ServicePulse](decisions/2026-11-18-migration-background-copy-control-from-servicepulse.md): why ServicePulse starts, pauses, resumes, retries and abandons each optional category of the RavenDB to SQL migration, why pause is a stored row state while a whole-copy cancel is a request the copier carries out, and why a windowed category takes its copies-from date at start and can move it without reading rows again
 
 ### Decisions recorded in pull requests
 

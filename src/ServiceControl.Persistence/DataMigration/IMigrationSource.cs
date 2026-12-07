@@ -36,22 +36,41 @@ public interface IMigrationSource : IAsyncDisposable
 
     /// <summary>
     /// How many rows the source holds for one category, which the verify step of --start-data-migration reports.
-    /// Counts only the rows dated at or after <paramref name="copiesFrom" />, as Read would yield them, or every row when it is null.
     /// </summary>
-    Task<long> Count(MigrationCategory category, DateTime? copiesFrom, CancellationToken cancellationToken = default);
+    Task<long> Count(MigrationCategory category, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Reads a category in batches, after the checkpoint cursor, or from the start when it is null.
-    /// Copies only the rows dated at or after <paramref name="copiesFrom" />, or every row when it is null.
     /// Throws when it no longer holds the cursor's row, unless the category's rows expire on their own,
-    /// when it may warn and carry on from the next row.
+    /// when it may warn and carry on from the next row. A category walked newest first is read with
+    /// <see cref="ReadNewestFirst" /> instead.
     /// </summary>
     IAsyncEnumerable<MigrationBatch> Read(
         MigrationCategory category,
-        DateTime? copiesFrom,
         string? resumeAfter,
         int batchSize,
         CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Reads a background category newest first, after <paramref name="resumeAfter" />, or from the newest row when it is
+    /// null, stopping before the first row older than <paramref name="copiesFrom" />, or at the end when it is null. Every
+    /// batch's Cursor is a <see cref="MigrationDateCursor" />. A row at or before <paramref name="resumeAfter" /> in walk
+    /// order is never read again, whatever <paramref name="copiesFrom" /> is, and <paramref name="resumeAfter" /> need not
+    /// name a row the source still holds.
+    /// </summary>
+    IAsyncEnumerable<MigrationBatch> ReadNewestFirst(
+        MigrationCategory category,
+        MigrationDateCursor? resumeAfter,
+        DateTime? copiesFrom,
+        int batchSize,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// A cheap estimate of how many rows a background category holds from <paramref name="copiesFrom" />, or from its oldest
+    /// row when that is null, to its newest, taken from the source's indexes or statistics without reading a document.
+    /// Null when the source has no cheap count for the category, or when the count it has cannot be trusted right now.
+    /// </summary>
+    Task<long?> EstimateCount(MigrationCategory category, DateTime? copiesFrom, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Reads one row's message body when Read did not attach it. The engine calls it only for a category that
