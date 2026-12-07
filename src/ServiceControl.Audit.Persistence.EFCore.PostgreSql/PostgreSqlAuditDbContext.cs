@@ -3,6 +3,7 @@ namespace ServiceControl.Audit.Persistence.EFCore.PostgreSql;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
 using ServiceControl.Audit.Persistence.EFCore.DbContexts;
+using ServiceControl.Audit.Persistence.EFCore.PostgreSql.EntityConfigurations;
 
 public class PostgreSqlAuditDbContext(DbContextOptions<PostgreSqlAuditDbContext> options) : AuditDbContext(options)
 {
@@ -11,6 +12,12 @@ public class PostgreSqlAuditDbContext(DbContextOptions<PostgreSqlAuditDbContext>
         base.OnConfiguring(optionsBuilder);
 
         optionsBuilder.UseSnakeCaseNamingConvention();
+    }
+
+    protected override void OnModelCreating(ModelBuilder modelBuilder)
+    {
+        base.OnModelCreating(modelBuilder);
+        modelBuilder.ApplyConfiguration(new AuditMessageConfiguration());
     }
 
     public override bool IsDuplicateKeyException(DbUpdateException exception)

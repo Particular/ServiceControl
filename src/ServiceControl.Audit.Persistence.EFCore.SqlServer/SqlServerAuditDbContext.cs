@@ -4,6 +4,7 @@ using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using ServiceControl.Audit.Persistence.EFCore.DbContexts;
 using ServiceControl.Audit.Persistence.EFCore.Entities;
+using ServiceControl.Audit.Persistence.EFCore.SqlServer.EntityConfigurations;
 
 public class SqlServerAuditDbContext(DbContextOptions<SqlServerAuditDbContext> options) : AuditDbContext(options)
 {
@@ -13,6 +14,8 @@ public class SqlServerAuditDbContext(DbContextOptions<SqlServerAuditDbContext> o
 
         // The full text index needs a unique single column key, and the primary key has two columns.
         modelBuilder.Entity<AuditMessageEntity>().HasIndex(e => e.Id).IsUnique();
+
+        modelBuilder.ApplyConfiguration(new AuditMessageConfiguration());
 
         BodySearchText.Register(modelBuilder);
     }
