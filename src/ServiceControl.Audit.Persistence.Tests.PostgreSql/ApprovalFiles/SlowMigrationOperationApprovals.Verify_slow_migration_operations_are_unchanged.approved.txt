@@ -8,3 +8,6 @@
     DropIndex ix_audit_messages_time_sent on audit_messages
     CreateIndex ix_audit_messages_receiving_endpoint_name_time_sent on audit_messages (receiving_endpoint_name, time_sent) Npgsql:IndexInclude=[is_system_message, processed_at]
     CreateIndex ix_audit_messages_time_sent on audit_messages (time_sent) Npgsql:IndexInclude=[is_system_message]
+20261207034252_LimitSendingEndpointNameAndIndex
+    AlterColumn audit_messages.sending_endpoint_name text null -> character varying(450) null
+    CreateIndex ix_audit_messages_sending_endpoint_name_created_on on audit_messages (sending_endpoint_name, created_on)

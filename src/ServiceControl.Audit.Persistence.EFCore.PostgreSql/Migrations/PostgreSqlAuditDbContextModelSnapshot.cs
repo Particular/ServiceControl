@@ -111,7 +111,8 @@ namespace ServiceControl.Audit.Persistence.EFCore.PostgreSql.Migrations
                         .HasColumnName("sending_endpoint_host_id");
 
                     b.Property<string>("SendingEndpointName")
-                        .HasColumnType("text")
+                        .HasMaxLength(450)
+                        .HasColumnType("character varying(450)")
                         .HasColumnName("sending_endpoint_name");
 
                     b.Property<int>("Status")
@@ -150,6 +151,9 @@ namespace ServiceControl.Audit.Persistence.EFCore.PostgreSql.Migrations
                         .HasDatabaseName("ix_audit_messages_receiving_endpoint_name_time_sent");
 
                     NpgsqlIndexBuilderExtensions.IncludeProperties(b.HasIndex("ReceivingEndpointName", "TimeSent"), new[] { "IsSystemMessage", "ProcessedAt" });
+
+                    b.HasIndex("SendingEndpointName", "CreatedOn")
+                        .HasDatabaseName("ix_audit_messages_sending_endpoint_name_created_on");
 
                     b.ToTable("audit_messages", (string)null);
                 });
