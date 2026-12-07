@@ -52,6 +52,9 @@ public sealed class SmokeChecks(
         new("error-large-body", "Large failed message body is stored and read back whole",
             "Fails one message whose body is 150 KiB of generated text (about 190 KiB serialized, above the 100 KB external body storage threshold and under Azure Service Bus Standard's 256 KiB limit), then reads GET /api/messages/{id}/body from the primary and compares the text, length and SHA-256 with what was sent.",
             ErrorLargeBody),
+        new("audit-large-body", "Large audited message body is stored and read back whole",
+            "Processes one message whose note is a unique search word followed by 150 KiB of generated text (about 190 KiB serialized, above the 100 KB external body storage threshold and under Azure Service Bus Standard's 256 KiB limit), finds it with GET /api/messages/search, then reads GET /api/messages/{id}/body from its audit instance and compares the text, length and SHA-256 with what was sent. Needs an audit instance.",
+            AuditLargeBody),
         new("retry-single", "Retry one failed message",
             "Fails two messages in a run-specific group, retries one with POST /api/errors/{id}/retry, and checks that it was handled and resolved while the other stayed unresolved.",
             RetrySingle),
@@ -345,22 +348,59 @@ public sealed class SmokeChecks(
         ctx.Detail = $"The stored body of failed message {failed.Id} has {stored.Length} bytes, above the {BodyStorageThresholdBytes} byte threshold, and carries all {text.Length} characters of the text sent (SHA-256 {Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text)))[..16]}).";
     }
 
+    async Task AuditLargeBody(SmokeContext ctx, CancellationToken ct)
+    {
+        await RequireAuditInstance(ct);
+        var token = Token("smokelarge");
+        var text = $"{token} {MessageTextGenerator.GenerateBody(0, LargeBodyTextBytes)}";
+        var messageId = Guid.NewGuid().ToString();
+        await SendSmoke(ctx, new SmokeMessage { RunId = ctx.RunId, Marker = messageId, Note = text }, messageId, ct: ct);
+
+        var audited = await ctx.WaitFor("the large audited message to be found by search", async _ =>
+        {
+            var result = await api.SearchMessages(token, ct);
+            var match = result.Value.FirstOrDefault(m => m.MessageId == messageId);
+            return match is not null ? PollResult.Done(match) : PollResult.Waiting<AuditedMessage>(Describe(result, $"{result.Value.Count} results for '{token}', none with message id {messageId}"));
+        }, ct);
+
+        if (!string.Equals(audited.Status, "successful", StringComparison.OrdinalIgnoreCase))
+        {
+            throw new SmokeCheckFailedException($"The audited message has status '{audited.Status}', expected successful");
+        }
+
+        var stored = await api.GetMessageBody(audited, ct);
+        var storedBytes = Encoding.UTF8.GetByteCount(stored);
+        SmokeMessage received;
+        try
+        {
+            received = JsonSerializer.Deserialize<SmokeMessage>(stored)!;
+        }
+        catch (JsonException ex)
+        {
+            throw new SmokeCheckFailedException($"The stored body of audited message {audited.Id} has {storedBytes} bytes and is not the message sent, it may be cut short: {ex.Message}");
+        }
+
+        RequireWholeBody(storedBytes, received.Note, text, audited.Id);
+
+        ctx.Detail = $"The stored body of audited message {audited.Id} has {storedBytes} bytes, above the {BodyStorageThresholdBytes} byte threshold, and carries all {text.Length} characters of the text sent (SHA-256 {Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text)))[..16]}).";
+    }
+
     /// <summary>A body cut at the storage threshold, or altered, fails here instead of passing on presence.</summary>
-    public static void RequireWholeBody(int storedBytes, string receivedText, string sentText, string failedId)
+    public static void RequireWholeBody(int storedBytes, string receivedText, string sentText, string messageId)
     {
         if (storedBytes <= BodyStorageThresholdBytes)
         {
-            throw new SmokeCheckFailedException($"The body of failed message {failedId} has {storedBytes} bytes, which does not exceed the {BodyStorageThresholdBytes} byte threshold, so it does not exercise external storage");
+            throw new SmokeCheckFailedException($"The body of message {messageId} has {storedBytes} bytes, which does not exceed the {BodyStorageThresholdBytes} byte threshold, so it does not exercise external storage");
         }
 
         if (receivedText.Length != sentText.Length)
         {
-            throw new SmokeCheckFailedException($"The body of failed message {failedId} carries {receivedText.Length} characters of text, {sentText.Length} were sent");
+            throw new SmokeCheckFailedException($"The body of message {messageId} carries {receivedText.Length} characters of text, {sentText.Length} were sent");
         }
 
         if (!SHA256.HashData(Encoding.UTF8.GetBytes(receivedText)).AsSpan().SequenceEqual(SHA256.HashData(Encoding.UTF8.GetBytes(sentText))))
         {
-            throw new SmokeCheckFailedException($"The body of failed message {failedId} has the length sent, but its text differs");
+            throw new SmokeCheckFailedException($"The body of message {messageId} has the length sent, but its text differs");
         }
     }
 

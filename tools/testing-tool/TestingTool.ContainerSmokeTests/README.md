@@ -143,7 +143,7 @@ dotnet test tools/testing-tool/TestingTool.ContainerSmokeTests
 
 Credentials always come from the AWS default credential chain, never from the connection string. Temporary credentials expire. A run that fails with access denied or expired token errors in the container logs or in the check details has a credential or permission problem and says nothing about the code under test. Refresh the credentials and run again with a new run name.
 
-The `error-large-body` smoke check fails a message with a body of about 190 KiB after serialization. The transport carries it with the current check, and it is above the 100 KB external body storage threshold, so the primary stores the body under its S3 prefix.
+The `error-large-body` smoke check fails a message with a body of about 190 KiB after serialization. The transport carries it with the current check, and it is above the 100 KB external body storage threshold, so the primary stores the body under its S3 prefix. The `audit-large-body` check processes a message of the same size, so the audit instance stores that body under its own S3 prefix.
 
 ### Cleanup
 

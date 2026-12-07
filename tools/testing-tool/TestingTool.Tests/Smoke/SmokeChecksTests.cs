@@ -111,6 +111,96 @@ public class SmokeChecksTests
     }
 
     [Test]
+    public async Task Audit_large_body_sends_a_searchable_body_above_the_storage_threshold_and_reads_it_whole()
+    {
+        var checks = CreateChecks(AuditServer());
+        var context = Context();
+
+        await Run(checks, "audit-large-body", context);
+
+        var sent = (SmokeMessage)session.Sent.Single().Message;
+        Assert.That(sent.Fail, Is.False);
+        Assert.That(sent.Note.Length, Is.GreaterThan(150 * 1024));
+        Assert.That(JsonSerializer.SerializeToUtf8Bytes(sent).Length, Is.GreaterThan(100 * 1024).And.LessThanOrEqualTo(200 * 1024));
+        Assert.That(context.Detail, Does.Contain("SHA-256"));
+    }
+
+    [Test]
+    public void Audit_large_body_fails_when_the_stored_body_is_cut_short()
+    {
+        var checks = CreateChecks(AuditServer(m => JsonSerializer.Serialize(m)[..(120 * 1024)]));
+
+        var ex = Assert.ThrowsAsync<SmokeCheckFailedException>(() => Run(checks, "audit-large-body", Context()));
+
+        Assert.That(ex!.Message, Does.Contain("cut short"));
+    }
+
+    [Test]
+    public void Audit_large_body_fails_when_the_stored_text_is_altered()
+    {
+        var checks = CreateChecks(AuditServer(m => JsonSerializer.Serialize(new SmokeMessage { RunId = m.RunId, Marker = m.Marker, Note = new string('x', m.Note.Length) })));
+
+        var ex = Assert.ThrowsAsync<SmokeCheckFailedException>(() => Run(checks, "audit-large-body", Context()));
+
+        Assert.That(ex!.Message, Does.Contain("text differs"));
+    }
+
+    [Test]
+    public void Audit_large_body_ignores_search_hits_for_other_messages()
+    {
+        var checks = CreateChecks(r => r.RequestUri!.AbsolutePath.EndsWith("/remotes")
+            ? FakeHttpHandler.Json("""[{"api_uri":"http://audit","status":"online"}]""")
+            : FakeHttpHandler.Json("""[{"id":"a1","message_id":"someone-elses","message_type":"X","status":"successful","body_url":"/messages/a1/body"}]"""));
+
+        var ex = Assert.ThrowsAsync<SmokeCheckFailedException>(() => Run(checks, "audit-large-body", Context()));
+
+        Assert.That(ex!.Message, Does.Contain("none with message id"));
+    }
+
+    [Test]
+    public void Audit_large_body_fails_when_the_audited_message_is_not_successful()
+    {
+        var checks = CreateChecks(AuditServer(status: "failed"));
+
+        var ex = Assert.ThrowsAsync<SmokeCheckFailedException>(() => Run(checks, "audit-large-body", Context()));
+
+        Assert.That(ex!.Message, Does.Contain("expected successful"));
+    }
+
+    [Test]
+    public void Audit_large_body_fails_when_the_audit_instance_discarded_the_body()
+    {
+        var checks = CreateChecks(AuditServer(discardBody: true));
+
+        Assert.ThrowsAsync<SmokeCheckFailedException>(() => Run(checks, "audit-large-body", Context()));
+    }
+
+    /// <summary>Serves the search hit for the message the check sent, and a body only at the body_url with its instance_id.</summary>
+    Func<HttpRequestMessage, HttpResponseMessage> AuditServer(Func<SmokeMessage, string>? storedBody = null, string status = "successful", bool discardBody = false) => request =>
+    {
+        var path = request.RequestUri!.AbsolutePath;
+        if (path.EndsWith("/remotes"))
+        {
+            return FakeHttpHandler.Json("""[{"api_uri":"http://audit","status":"online"}]""");
+        }
+
+        var sent = session.Sent.Select(s => (Id: s.Options.GetMessageId()!, Message: (SmokeMessage)s.Message)).Single();
+        if (path.EndsWith("/search"))
+        {
+            return FakeHttpHandler.Json($$"""[{"id":"other","message_id":"someone-elses","message_type":"X","status":"successful"},{"id":"a1","message_id":"{{sent.Id}}","message_type":"X","status":"{{status}}","body_url":"/messages/a1/body?instance_id=audit-7"}]""");
+        }
+
+        if (path != "/api/messages/a1/body" || !request.RequestUri.Query.Contains("instance_id=audit-7"))
+        {
+            return FakeHttpHandler.Status(HttpStatusCode.NotFound);
+        }
+
+        return discardBody
+            ? FakeHttpHandler.Status(HttpStatusCode.NoContent)
+            : new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(storedBody?.Invoke(sent.Message) ?? JsonSerializer.Serialize(sent.Message)) };
+    };
+
+    [Test]
     public void A_stored_body_with_the_length_sent_but_other_text_fails_the_check()
     {
         var ex = Assert.Throws<SmokeCheckFailedException>(() => SmokeChecks.RequireWholeBody(200 * 1024, new string('a', 1000), new string('b', 1000), "id1"));
