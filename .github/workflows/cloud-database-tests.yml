@@ -109,8 +109,7 @@ jobs:
             @{ transport = 'NetStandardAzureServiceBus';        storage = 'azure-sqlserver';   bodystorage = 'AzureBlob' }
             @{ transport = 'RabbitMQ.QuorumConventionalRouting'; storage = 'azure-postgresql';  bodystorage = 'FileSystem' }
             @{ transport = 'AmazonSQS';                          storage = 'aurora-postgresql'; bodystorage = 'FileSystem' }
-            # Disabled: needs a bucket installer with cleanup, S3 settings, and S3 in the body-storage allowlist.
-            # @{ transport = 'SQLServer';                        storage = 'local-postgresql';  bodystorage = 'S3' }
+            @{ transport = 'SQLServer';                          storage = 'local-postgresql';  bodystorage = 'S3' }
             @{ transport = 'RabbitMQ.QuorumConventionalRouting'; storage = 'rds-sqlserver';     bodystorage = 'FileSystem' }
             @{ transport = 'SQLServer';                          storage = 'local-postgresql';  bodystorage = 'FileSystem' }
             @{ transport = 'PostgreSQL';                         storage = 'local-postgresql';  bodystorage = 'FileSystem' }
@@ -125,7 +124,7 @@ jobs:
             $scenario.persistence = $database.persistence
             $scenario.managed = $database.managed
             $scenario.azure = ($database.managed -and $scenario.storage.StartsWith('azure-')) -or $scenario.transport -eq 'NetStandardAzureServiceBus' -or $scenario.bodystorage -eq 'AzureBlob'
-            $scenario.aws = ($database.managed -and $scenario.storage -match '^(aurora|rds)-') -or $scenario.transport -eq 'AmazonSQS'
+            $scenario.aws = ($database.managed -and $scenario.storage -match '^(aurora|rds)-') -or $scenario.transport -eq 'AmazonSQS' -or $scenario.bodystorage -eq 'S3'
             $scenario.localSql = $scenario.transport -eq 'SQLServer'
             $scenario.localPostgres = (-not $database.managed -and $database.persistence -eq 'PostgreSQL') -or $scenario.transport -eq 'PostgreSQL'
           }
@@ -136,15 +135,13 @@ jobs:
           foreach ($s in $smoke) {
             if (-not ($s.transport -and $s.storage -and $s.bodystorage)) { $problems += "$($s.name): transport, storage and bodystorage are all required" }
             if ($s.transport -notin 'NetStandardAzureServiceBus', 'RabbitMQ.QuorumConventionalRouting', 'AmazonSQS', 'SQLServer', 'PostgreSQL') { $problems += "$($s.name): unsupported transport" }
-            if ($s.bodystorage -notin 'FileSystem', 'AzureBlob', 'RavenDB') { $problems += "$($s.name): unsupported message body storage" }
+            if ($s.bodystorage -notin 'FileSystem', 'AzureBlob', 'S3', 'RavenDB') { $problems += "$($s.name): unsupported message body storage" }
             if (($s.persistence -eq 'RavenDB') -ne ($s.bodystorage -eq 'RavenDB')) { $problems += "$($s.name): RavenDB keeps bodies itself, and no other storage can" }
           }
           foreach ($transport in 'NetStandardAzureServiceBus', 'RabbitMQ.QuorumConventionalRouting', 'AmazonSQS', 'SQLServer', 'PostgreSQL') { if ($transport -notin $smoke.transport) { $problems += "no scenario for transport $transport" } }
           foreach ($persistence in 'SQLServer', 'PostgreSQL', 'RavenDB') { if ($persistence -notin $smoke.persistence) { $problems += "no scenario for storage $persistence" } }
-          foreach ($body in 'FileSystem', 'AzureBlob') { if ($body -notin $smoke.bodystorage) { $problems += "no scenario for message body storage $body" } }
+          foreach ($body in 'FileSystem', 'AzureBlob', 'S3') { if ($body -notin $smoke.bodystorage) { $problems += "no scenario for message body storage $body" } }
           if ($problems) { throw "Invalid scenario list: $($problems -join '; ')" }
-
-          Write-Output '::warning title=Smoke scenario disabled::SQLServer-local-postgresql-S3 is commented out because no installer creates an S3 bucket. Message body storage S3 is not smoke tested.'
 
           if (@($smoke | Where-Object { $_.transport -eq 'AmazonSQS' -and (-not $requested -or $requested -eq 'all' -or $_.storage -eq $requested) })) {
             Write-Output '::warning title=SNS topics not cleaned up::The Amazon SQS scenario leaves GHA- SNS topics behind. The shared cleanup workflow removes only SQS queues.'
@@ -175,6 +172,8 @@ jobs:
     env:
       IMAGE_TAG: ${{ needs.plan.outputs.image-tag }}
       IMAGE_REGISTRY: ${{ needs.plan.outputs.registry }}
+      # One bucket per attempt, created by the container setup and deleted by the cleanup step.
+      S3_BUCKET: sc-ct-bodies-${{ github.run_id }}-${{ github.run_attempt }}
     steps:
       - name: Check for secrets
         env:
@@ -401,6 +400,17 @@ jobs:
               $Env:SC_CONTAINER_TESTS_PRIMARY_MESSAGEBODY_AZURE_CONTAINERNAME = 'error-bodies'
               $Env:SC_CONTAINER_TESTS_AUDIT_MESSAGEBODY_AZURE_CONTAINERNAME = 'audit-bodies'
             }
+            'S3' {
+              if ([string]::IsNullOrWhiteSpace($Env:AWS_REGION)) { throw 'The AWS_REGION secret is required for S3 message body storage.' }
+              # The containers create the bucket when it is missing. Both instances share it under separate key prefixes.
+              $config['MESSAGEBODY_STORAGETYPE'] = 'S3'
+              $config['MESSAGEBODY_S3_BUCKETNAME'] = $Env:S3_BUCKET
+              $config['MESSAGEBODY_S3_REGION'] = $Env:AWS_REGION
+              $config['MESSAGEBODY_S3_ACCESSKEYID'] = $Env:AWS_ACCESS_KEY_ID
+              $config['MESSAGEBODY_S3_SECRETACCESSKEY'] = $Env:AWS_SECRET_ACCESS_KEY
+              $Env:SC_CONTAINER_TESTS_PRIMARY_MESSAGEBODY_S3_KEYPREFIX = 'error-bodies/'
+              $Env:SC_CONTAINER_TESTS_AUDIT_MESSAGEBODY_S3_KEYPREFIX = 'audit-bodies/'
+            }
             'RavenDB' { } # RavenDB keeps bodies itself, so the containers get no message body settings.
             default { throw "Unsupported message body storage '$Env:BODYSTORAGE'." }
           }
@@ -412,6 +422,20 @@ jobs:
           $Env:SC_CONTAINER_TESTS_REGISTRY = $Env:IMAGE_REGISTRY
 
           dotnet test tools/testing-tool/TestingTool.ContainerSmokeTests --configuration Release --logger GitHubActions
+      - name: Delete S3 bucket
+        if: always() && matrix.bodystorage == 'S3'
+        env:
+          # The bucket lives in the SQS region, not the database region the job environment keeps.
+          BUCKET_REGION: ${{ secrets.AWS_REGION }}
+        run: |
+          aws s3api head-bucket --bucket $Env:S3_BUCKET --region $Env:BUCKET_REGION 2>$null
+          if ($LASTEXITCODE -ne 0) {
+            Write-Output 'The S3 bucket was never created.'
+            exit 0
+          }
+
+          aws s3 rb "s3://$Env:S3_BUCKET" --force --region $Env:BUCKET_REGION
+          if ($LASTEXITCODE -ne 0) { throw "Could not delete the S3 bucket $Env:S3_BUCKET." }
       - name: Remove RavenDB
         if: always() && matrix.persistence == 'RavenDB'
         run: |
