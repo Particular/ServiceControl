@@ -1,6 +1,7 @@
 namespace ServiceControl.Persistence.Tests.RavenDB
 {
     using System;
+    using System.Linq;
     using System.Threading;
     using System.Threading.Tasks;
     using NUnit.Framework;
@@ -86,9 +87,11 @@ namespace ServiceControl.Persistence.Tests.RavenDB
 
             while (true)
             {
-                var newStats = await DocumentStore.Maintenance.SendAsync(new GetIndexStatisticsOperation(oldStats.Name), timeout.Token);
+                // Reads every index because asking for one by name throws while RavenDB swaps the old index for the new one.
+                var allStats = await DocumentStore.Maintenance.SendAsync(new GetIndexesStatisticsOperation(), timeout.Token);
+                var newStats = allStats.SingleOrDefault(stats => stats.Name == oldStats.Name);
 
-                if (newStats.CreatedTimestamp > oldStats.CreatedTimestamp)
+                if (newStats is not null && newStats.CreatedTimestamp > oldStats.CreatedTimestamp)
                 {
                     return newStats;
                 }
