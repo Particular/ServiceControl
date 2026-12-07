@@ -39,6 +39,7 @@ on:
           - azure-postgresql
           - aurora-postgresql
           - rds-sqlserver
+          - local-sqlserver
           - local-postgresql
           - local-ravendb
 env:
@@ -100,6 +101,7 @@ jobs:
             'azure-postgresql'  = @{ provider = 'PostgreSql'; persistence = 'PostgreSQL'; managed = $true }
             'aurora-postgresql' = @{ provider = 'PostgreSql'; persistence = 'PostgreSQL'; managed = $true }
             'rds-sqlserver'     = @{ provider = 'SqlServer';  persistence = 'SQLServer';  managed = $true }
+            'local-sqlserver'   = @{ provider = 'SqlServer';  persistence = 'SQLServer';  managed = $false }
             'local-postgresql'  = @{ provider = 'PostgreSql'; persistence = 'PostgreSQL'; managed = $false }
             'local-ravendb'     = @{ provider = 'RavenDB';    persistence = 'RavenDB';    managed = $false }
           }
@@ -109,9 +111,9 @@ jobs:
             @{ transport = 'NetStandardAzureServiceBus';        storage = 'azure-sqlserver';   bodystorage = 'AzureBlob' }
             @{ transport = 'RabbitMQ.QuorumConventionalRouting'; storage = 'azure-postgresql';  bodystorage = 'FileSystem' }
             @{ transport = 'AmazonSQS';                          storage = 'aurora-postgresql'; bodystorage = 'FileSystem' }
-            @{ transport = 'SQLServer';                          storage = 'local-postgresql';  bodystorage = 'S3' }
+            @{ transport = 'SQLServer';                          storage = 'local-sqlserver';   bodystorage = 'S3' }
             @{ transport = 'RabbitMQ.QuorumConventionalRouting'; storage = 'rds-sqlserver';     bodystorage = 'FileSystem' }
-            @{ transport = 'SQLServer';                          storage = 'local-postgresql';  bodystorage = 'FileSystem' }
+            @{ transport = 'SQLServer';                          storage = 'local-sqlserver';   bodystorage = 'FileSystem' }
             @{ transport = 'PostgreSQL';                         storage = 'local-postgresql';  bodystorage = 'FileSystem' }
             @{ transport = 'RabbitMQ.QuorumConventionalRouting'; storage = 'local-ravendb';     bodystorage = 'RavenDB' }
           )
@@ -125,7 +127,7 @@ jobs:
             $scenario.managed = $database.managed
             $scenario.azure = ($database.managed -and $scenario.storage.StartsWith('azure-')) -or $scenario.transport -eq 'NetStandardAzureServiceBus' -or $scenario.bodystorage -eq 'AzureBlob'
             $scenario.aws = ($database.managed -and $scenario.storage -match '^(aurora|rds)-') -or $scenario.transport -eq 'AmazonSQS' -or $scenario.bodystorage -eq 'S3'
-            $scenario.localSql = $scenario.transport -eq 'SQLServer'
+            $scenario.localSql = (-not $database.managed -and $database.persistence -eq 'SQLServer') -or $scenario.transport -eq 'SQLServer'
             $scenario.localPostgres = (-not $database.managed -and $database.persistence -eq 'PostgreSQL') -or $scenario.transport -eq 'PostgreSQL'
           }
 
@@ -249,6 +251,7 @@ jobs:
         with:
           connection-string-env-var: ServiceControl_Persistence_SqlServer_ConnectionString
           catalog: ServiceControl
+          enable-full-text-search: true
       - name: Setup PostgreSQL
         if: matrix.localPostgres
         uses: Particular/setup-postgres-action@v3.0.0

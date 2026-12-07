@@ -15,7 +15,7 @@ The smoke scenarios use only the password connection strings. The token connecti
 
 The release workflow waits for the application images and the RavenDB database image, then passes the release tag as `image-tag` with `registry: ghcr`, because release images exist only in GHCR at that point. A manual run can supply any image tag published to the selected registry, for example `7.0.3`, and can select one database target or `all`. Every run selects the scenarios below, or the scenarios for the selected target.
 
-Each smoke scenario has separate `transport`, `storage`, and `bodystorage` values, and its name joins those values with hyphens. The explicit list covers the testing tool's supported transports, persistence providers, and available body stores without testing every combination. Managed resources use same-cloud combinations where possible; repeated transports use local containers. Azure SQL and RDS SQL Server are the SQL Server storage targets. SQL Server storage requires full-text search, which the local SQL Server container does not provide. The SQL Server container serves only as a transport and needs no full-text search. The storage of that scenario is the PostgreSQL container. The tool does not support Azure Storage Queues, IBM MQ, or MSMQ, so those CI transport categories are outside this smoke-test list.
+Each smoke scenario has separate `transport`, `storage`, and `bodystorage` values, and its name joins those values with hyphens. The explicit list covers the testing tool's supported transports, persistence providers, and available body stores without testing every combination. Managed resources use same-cloud combinations where possible; repeated transports use local containers. SQL Server storage targets are Azure SQL, RDS SQL Server, and the local SQL Server container. The local SQL Server container uses CI's setup action with full-text search enabled. Each SQL Server and PostgreSQL container scenario uses the same container for transport and storage. The tool does not support Azure Storage Queues, IBM MQ, or MSMQ, so those CI transport categories are outside this smoke-test list.
 
 | Transport | Storage | Body storage |
 | --- | --- | --- |
@@ -23,8 +23,8 @@ Each smoke scenario has separate `transport`, `storage`, and `bodystorage` value
 | RabbitMQ | Azure PostgreSQL | File system |
 | Amazon SQS | Aurora PostgreSQL | File system |
 | RabbitMQ | RDS SQL Server | File system |
-| SQL Server container | PostgreSQL container | File system |
-| SQL Server container | PostgreSQL container | S3 |
+| SQL Server container | SQL Server container | File system |
+| SQL Server container | SQL Server container | S3 |
 | PostgreSQL container | PostgreSQL container | File system |
 | RabbitMQ | RavenDB container | RavenDB attachments |
 
