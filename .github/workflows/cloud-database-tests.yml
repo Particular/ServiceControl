@@ -29,19 +29,20 @@ on:
           - docker
           - ghcr
       target:
-        description: Database target
+        description: Scenario
         required: true
         default: all
         type: choice
         options:
           - all
-          - azure-sqlserver
-          - azure-postgresql
-          - aurora-postgresql
-          - rds-sqlserver
-          - local-sqlserver
-          - local-postgresql
-          - local-ravendb
+          - NetStandardAzureServiceBus-azure-sqlserver-AzureBlob
+          - RabbitMQ.QuorumConventionalRouting-azure-postgresql-FileSystem
+          - AmazonSQS-aurora-postgresql-FileSystem
+          - SQLServer-local-sqlserver-S3
+          - RabbitMQ.QuorumConventionalRouting-rds-sqlserver-FileSystem
+          - SQLServer-local-sqlserver-FileSystem
+          - PostgreSQL-local-postgresql-FileSystem
+          - RabbitMQ.QuorumConventionalRouting-local-ravendb-RavenDB
 env:
   DOTNET_NOLOGO: true
   # Its own region rather than the AWS_REGION secret the SQS tests use: that one is at its VPC
@@ -93,24 +94,23 @@ jobs:
           }
           $registryPath = $registryPaths[$registry]
 
-          # An omitted target runs all scenarios.
+          # An omitted scenario runs all scenarios.
           $requested = $Env:REQUESTED_TARGET
-          Write-Output "Event $Env:GITHUB_EVENT_NAME, image tag '$tag', registry '$registryPath', target '$requested'"
+          Write-Output "Event $Env:GITHUB_EVENT_NAME, image tag '$tag', registry '$registryPath', scenario '$requested'"
 
           $scenarios = Get-Content .github/cloud-database-scenarios.json -Raw | ConvertFrom-Json -AsHashtable
-          $fields = 'name', 'target', 'storage', 'transport', 'bodyStorage', 'provider', 'managed', 'azure', 'aws', 'localSql', 'localPostgres'
+          $fields = 'name', 'storage', 'transport', 'bodyStorage'
           foreach ($s in $scenarios) {
             foreach ($field in $fields) { if ($null -eq $s[$field]) { throw "Scenario '$($s.name)': $field is required." } }
             if (@($scenarios | Where-Object { $_.name -eq $s.name }).Count -ne 1) { throw "Duplicate scenario name '$($s.name)'." }
-            if ($s.target -notin 'azure-sqlserver', 'azure-postgresql', 'aurora-postgresql', 'rds-sqlserver', 'local-sqlserver', 'local-postgresql', 'local-ravendb') { throw "$($s.name): unsupported target '$($s.target)'." }
-            if ($s.storage -notin 'SQLServer', 'PostgreSQL', 'RavenDB') { throw "$($s.name): unsupported storage '$($s.storage)'." }
-            if ($s.transport -notin 'NetStandardAzureServiceBus', 'RabbitMQ.QuorumConventionalRouting', 'AmazonSQS', 'SQLServer', 'PostgreSQL') { throw "$($s.name): unsupported transport '$($s.transport)'." }
+            if ($s.storage -notin 'AzureSqlServer', 'AzurePostgreSQL', 'AuroraPostgreSQL', 'RdsSqlServer', 'LocalSqlServer', 'LocalPostgreSQL', 'LocalRavenDB') { throw "$($s.name): unsupported storage '$($s.storage)'." }
+            if ($s.transport -notin 'NetStandardAzureServiceBus', 'RabbitMQ.QuorumConventionalRouting', 'AmazonSQS', 'LocalSqlServer', 'LocalPostgreSQL') { throw "$($s.name): unsupported transport '$($s.transport)'." }
             if ($s.bodyStorage -notin 'FileSystem', 'AzureBlob', 'S3', 'RavenDB') { throw "$($s.name): unsupported bodyStorage '$($s.bodyStorage)'." }
           }
 
-          $targets = @($scenarios | Where-Object { -not $requested -or $requested -eq 'all' -or $_.target -eq $requested })
+          $targets = @($scenarios | Where-Object { -not $requested -or $requested -eq 'all' -or $_.name -eq $requested })
           if (-not $targets) {
-            throw "No smoke scenario for target '$requested'."
+            throw "No smoke scenario named '$requested'."
           }
 
           if ($targets | Where-Object { $_.transport -eq 'AmazonSQS' }) {
@@ -169,22 +169,22 @@ jobs:
       # teardown of every post step runs in reverse order.
       - name: Azure login
         uses: azure/login@v3.1.0
-        if: matrix.azure
+        if: startsWith(matrix.storage, 'Azure') || matrix.transport == 'NetStandardAzureServiceBus' || matrix.bodyStorage == 'AzureBlob'
         with:
           creds: ${{ secrets.AZURE_ACI_CREDENTIALS }}
       # Keep managed-database clients and provisioner teardown in the database's region.
       - name: Setup AWS environment variables
-        if: matrix.aws
+        if: matrix.storage == 'AuroraPostgreSQL' || matrix.storage == 'RdsSqlServer' || matrix.transport == 'AmazonSQS' || matrix.bodyStorage == 'S3'
         run: |
           echo "AWS_REGION=${{ env.AWS_DATABASE_REGION }}" | Out-File -FilePath $Env:GITHUB_ENV -Encoding utf-8 -Append
           echo "AWS_ACCESS_KEY_ID=${{ secrets.AWS_ACCESS_KEY_ID }}" | Out-File -FilePath $Env:GITHUB_ENV -Encoding utf-8 -Append
           echo "AWS_SECRET_ACCESS_KEY=${{ secrets.AWS_SECRET_ACCESS_KEY }}" | Out-File -FilePath $Env:GITHUB_ENV -Encoding utf-8 -Append
       # Provision after login so teardown runs before azure/login's post step signs out.
       - name: Provision database
-        if: matrix.managed
+        if: contains(fromJSON('["AzureSqlServer","AzurePostgreSQL","AuroraPostgreSQL","RdsSqlServer"]'), matrix.storage)
         uses: ./.github/actions/cloud-database
         with:
-          target: ${{ matrix.target }}
+          target: ${{ fromJSON('{"AzureSqlServer":"azure-sqlserver","AzurePostgreSQL":"azure-postgresql","AuroraPostgreSQL":"aurora-postgresql","RdsSqlServer":"rds-sqlserver"}')[matrix.storage] }}
           # The server is what isolates one run from another, so this has to be unique per run. It
           # includes the attempt because run_id does not change when a run is retried, and the
           # previous attempt's server may still be there or still be deleting.
@@ -204,18 +204,18 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
       # The container installers require setup-wsl-action even on Linux.
       - name: Setup WSL
-        if: matrix.localSql || matrix.localPostgres || startsWith(matrix.transport, 'RabbitMQ')
+        if: matrix.storage == 'LocalSqlServer' || matrix.transport == 'LocalSqlServer' || matrix.storage == 'LocalPostgreSQL' || matrix.transport == 'LocalPostgreSQL' || startsWith(matrix.transport, 'RabbitMQ')
         uses: Particular/setup-wsl-action@v1.3.0
         timeout-minutes: 5
       - name: Setup SQL Server
-        if: matrix.localSql
+        if: matrix.storage == 'LocalSqlServer' || matrix.transport == 'LocalSqlServer'
         uses: Particular/install-sql-server-action@v3.0.0
         with:
           connection-string-env-var: ServiceControl_Persistence_SqlServer_ConnectionString
           catalog: ServiceControl
           enable-full-text-search: true
       - name: Setup PostgreSQL
-        if: matrix.localPostgres
+        if: matrix.storage == 'LocalPostgreSQL' || matrix.transport == 'LocalPostgreSQL'
         uses: Particular/setup-postgres-action@v3.0.0
         with:
           connection-string-name: ServiceControl_Persistence_PostgreSql_ConnectionString
@@ -247,7 +247,7 @@ jobs:
         env:
           REGION_OVERRIDE: eastus
       - name: Start RavenDB
-        if: matrix.storage == 'RavenDB'
+        if: matrix.storage == 'LocalRavenDB'
         run: |
           $gateway = docker network inspect bridge --format '{{(index .IPAM.Config 0).Gateway}}'
           if ($LASTEXITCODE -ne 0 -or -not $gateway) { throw 'Could not find the gateway of the Docker bridge network.' }
@@ -278,11 +278,8 @@ jobs:
         env:
           PARTICULARSOFTWARE_LICENSE: ${{ secrets.LICENSETEXT }}
           TRANSPORT: ${{ matrix.transport }}
-          PERSISTENCE: ${{ matrix.storage }}
-          PROVIDER: ${{ matrix.provider }}
+          STORAGE: ${{ matrix.storage }}
           BODYSTORAGE: ${{ matrix.bodyStorage }}
-          LOCAL_SQL: ${{ matrix.localSql }}
-          LOCAL_POSTGRES: ${{ matrix.localPostgres }}
           # The SQS region, not the database region the job environment keeps for provisioning.
           AWS_REGION: ${{ secrets.AWS_REGION }}
           # Match CI's queue cleanup prefix: https://github.com/Particular/NServiceBus.AmazonSQS/blob/master/.github/workflows/tests-cleanup.yml
@@ -291,8 +288,22 @@ jobs:
           $gateway = docker network inspect bridge --format '{{(index .IPAM.Config 0).Gateway}}'
           if ($LASTEXITCODE -ne 0 -or -not $gateway) { throw 'Could not find the gateway of the Docker bridge network.' }
 
+          # Translate the scenario's storage and transport kinds to the identifiers ServiceControl uses.
+          # The provider is the casing of the connection-string variable name, which is case-sensitive on Linux.
+          switch -Wildcard ($Env:STORAGE) {
+            '*SqlServer' { $persistence = 'SQLServer'; $provider = 'SqlServer' }
+            '*PostgreSQL' { $persistence = 'PostgreSQL'; $provider = 'PostgreSql' }
+            'LocalRavenDB' { $persistence = 'RavenDB'; $provider = 'RavenDB' }
+            default { throw "Unsupported storage '$Env:STORAGE'." }
+          }
+          $transportType = switch ($Env:TRANSPORT) {
+            'LocalSqlServer' { 'SQLServer' }
+            'LocalPostgreSQL' { 'PostgreSQL' }
+            default { $Env:TRANSPORT }
+          }
+
           # The installers export a localhost address, which is not the runner's from inside a container.
-          if ($Env:LOCAL_SQL -eq 'true') {
+          if ($Env:STORAGE -eq 'LocalSqlServer' -or $Env:TRANSPORT -eq 'LocalSqlServer') {
             $builder = [System.Data.Common.DbConnectionStringBuilder]::new()
             $builder.set_ConnectionString($Env:ServiceControl_Persistence_SqlServer_ConnectionString)
             if ($builder['Server'] -notin 'localhost', '127.0.0.1') { throw 'The SQL Server connection string does not address the local host.' }
@@ -300,7 +311,7 @@ jobs:
             Write-Output "::add-mask::$($builder.get_ConnectionString())"
             $Env:ServiceControl_Persistence_SqlServer_ConnectionString = $builder.get_ConnectionString()
           }
-          if ($Env:LOCAL_POSTGRES -eq 'true') {
+          if ($Env:STORAGE -eq 'LocalPostgreSQL' -or $Env:TRANSPORT -eq 'LocalPostgreSQL') {
             $builder = [System.Data.Common.DbConnectionStringBuilder]::new()
             $builder.set_ConnectionString($Env:ServiceControl_Persistence_PostgreSql_ConnectionString)
             if ($builder['Host'] -notin 'localhost', '127.0.0.1') { throw 'The PostgreSQL connection string does not address the local host.' }
@@ -311,8 +322,8 @@ jobs:
 
           $config = @{
             PARTICULARSOFTWARE_LICENSE = $Env:PARTICULARSOFTWARE_LICENSE
-            TRANSPORTTYPE              = $Env:TRANSPORT
-            STORAGETYPE                = $Env:PERSISTENCE
+            TRANSPORTTYPE              = $transportType
+            STORAGETYPE                = $persistence
           }
 
           switch -Wildcard ($Env:TRANSPORT) {
@@ -321,8 +332,8 @@ jobs:
               $config['CONNECTIONSTRING'] = "amqp://guest:guest@${gateway}:5672"
             }
             'NetStandardAzureServiceBus' { $config['CONNECTIONSTRING'] = $Env:ServiceControl_TransportTests_ASBS_ConnectionString }
-            'SQLServer' { $config['CONNECTIONSTRING'] = $Env:ServiceControl_Persistence_SqlServer_ConnectionString }
-            'PostgreSQL' {
+            'LocalSqlServer' { $config['CONNECTIONSTRING'] = $Env:ServiceControl_Persistence_SqlServer_ConnectionString }
+            'LocalPostgreSQL' {
               $config['CONNECTIONSTRING'] = $Env:ServiceControl_Persistence_PostgreSql_ConnectionString
               # Transport tables are addressed by quoted name, so a dotted queue name is one table.
               $Env:TestingTool__ServiceControlInputQueue = '"Particular.ServiceControl"'
@@ -340,10 +351,10 @@ jobs:
             default { throw "Unsupported transport '$Env:TRANSPORT'." }
           }
 
-          if ($Env:PERSISTENCE -eq 'RavenDB') {
+          if ($persistence -eq 'RavenDB') {
             $config['RAVENDB_CONNECTIONSTRING'] = "http://${gateway}:8080"
           } else {
-            $config['DATABASE_CONNECTIONSTRING'] = (Get-Item "Env:ServiceControl_Persistence_$($Env:PROVIDER)_ConnectionString").Value
+            $config['DATABASE_CONNECTIONSTRING'] = (Get-Item "Env:ServiceControl_Persistence_${provider}_ConnectionString").Value
           }
 
           switch ($Env:BODYSTORAGE) {
@@ -402,7 +413,7 @@ jobs:
           aws s3 rb "s3://$Env:S3_BUCKET" --force --region $Env:BUCKET_REGION
           if ($LASTEXITCODE -ne 0) { throw "Could not delete the S3 bucket $Env:S3_BUCKET." }
       - name: Remove RavenDB
-        if: always() && matrix.storage == 'RavenDB'
+        if: always() && matrix.storage == 'LocalRavenDB'
         run: |
           $container = docker ps --all --quiet --filter 'name=^/sc-smoke-ravendb$'
           if ($LASTEXITCODE -ne 0) { throw 'Could not look for the RavenDB container.' }
