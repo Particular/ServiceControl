@@ -3,7 +3,7 @@ namespace ServiceControl.Audit.Persistence.EFCore.PostgreSql;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
 using ServiceControl.Audit.Persistence.EFCore.DbContexts;
-using ServiceControl.Audit.Persistence.EFCore.Entities;
+using ServiceControl.Audit.Persistence.EFCore.PostgreSql.EntityConfigurations;
 
 public class PostgreSqlAuditDbContext(DbContextOptions<PostgreSqlAuditDbContext> options) : AuditDbContext(options)
 {
@@ -17,10 +17,7 @@ public class PostgreSqlAuditDbContext(DbContextOptions<PostgreSqlAuditDbContext>
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         base.OnModelCreating(modelBuilder);
-
-        // The message lists hide system messages by default, so without IsSystemMessage here their counts read every row. The per-day audit count also reads ProcessedAt.
-        modelBuilder.Entity<AuditMessageEntity>().HasIndex(e => e.TimeSent).IncludeProperties(e => e.IsSystemMessage);
-        modelBuilder.Entity<AuditMessageEntity>().HasIndex(e => new { e.ReceivingEndpointName, e.TimeSent }).IncludeProperties(e => new { e.IsSystemMessage, e.ProcessedAt });
+        modelBuilder.ApplyConfiguration(new AuditMessageConfiguration());
     }
 
     public override bool IsDuplicateKeyException(DbUpdateException exception)
