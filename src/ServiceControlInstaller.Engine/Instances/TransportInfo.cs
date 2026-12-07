@@ -13,6 +13,13 @@
 
         public string SampleConnectionString { get; set; }
 
+        // Each manifest states this explicitly; an absent value is treated as Required
+        public ConnectionStringUsage? ConnectionStringUsage { get; set; }
+
+        public bool UsesConnectionString => ConnectionStringUsage != Instances.ConnectionStringUsage.None;
+
+        public bool RequiresConnectionString => (ConnectionStringUsage ?? Instances.ConnectionStringUsage.Required) == Instances.ConnectionStringUsage.Required;
+
         public string Help { get; set; }
 
         public bool AvailableInSCMU { get; set; } = true;

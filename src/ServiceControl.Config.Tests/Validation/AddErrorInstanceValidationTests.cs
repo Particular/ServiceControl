@@ -148,6 +148,44 @@
             Assert.That(errors, Is.Not.Empty);
 
         }
+
+        [TestTheseTransports("MSMQ", "GooglePubSub")]
+        public void Transport_connection_string_can_be_empty_if_the_transport_does_not_require_one_when_adding_error_instance(string transportInfoName)
+        {
+            var viewModel = new ServiceControlAddViewModel
+            {
+                InstallErrorInstance = true,
+                SelectedTransport = ServiceControlCoreTransports.Find(transportInfoName),
+                SubmitAttempted = true,
+                ConnectionString = string.Empty
+            };
+
+            var notifyErrorInfo = GetNotifyErrorInfo(viewModel);
+
+            var errors = notifyErrorInfo.GetErrors(nameof(viewModel.ConnectionString));
+
+            Assert.That(errors, Is.Empty);
+        }
+
+        [TestTheseTransports("MSMQ", "GooglePubSub")]
+        public void Transport_connection_string_can_be_null_if_the_transport_does_not_require_one_when_adding_error_instance(string transportInfoName)
+        {
+            var viewModel = new ServiceControlAddViewModel
+            {
+                InstallErrorInstance = true,
+                SelectedTransport = ServiceControlCoreTransports.Find(transportInfoName),
+                SubmitAttempted = true,
+                ConnectionString = null
+            };
+
+            viewModel.NotifyOfPropertyChange(nameof(viewModel.ConnectionString));
+
+            var notifyErrorInfo = GetNotifyErrorInfo(viewModel);
+
+            var errors = notifyErrorInfo.GetErrors(nameof(viewModel.ConnectionString));
+
+            Assert.That(errors, Is.Empty);
+        }
         #endregion
 
         #region storagetype

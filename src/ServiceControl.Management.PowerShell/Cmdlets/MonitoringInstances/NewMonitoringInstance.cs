@@ -49,7 +49,7 @@ namespace ServiceControl.Management.PowerShell
         [ValidateNotNullOrEmpty]
         public string DisplayName { get; set; }
 
-        [Parameter(Mandatory = false, HelpMessage = "Specify the connection string to use to connect to the queuing system.  Can be left blank for MSMQ")]
+        [Parameter(Mandatory = false, HelpMessage = "Specify the connection string to use to connect to the queuing system.  Can be left blank for MSMQ and Google Cloud Pub/Sub")]
         [ValidateNotNullOrEmpty]
         public string ConnectionString { get; set; }
 
@@ -76,7 +76,7 @@ namespace ServiceControl.Management.PowerShell
         {
             var transport = ServiceControlCoreTransports.Find(Transport);
 
-            var requiresConnectionString = !string.IsNullOrEmpty(transport.SampleConnectionString);
+            var requiresConnectionString = transport.RequiresConnectionString;
             var hasConnectionString = !string.IsNullOrEmpty(ConnectionString);
 
             if (requiresConnectionString && !hasConnectionString)
@@ -84,7 +84,7 @@ namespace ServiceControl.Management.PowerShell
                 throw new Exception($"ConnectionString is mandatory for '{Transport}'");
             }
 
-            if (!requiresConnectionString && hasConnectionString)
+            if (!transport.UsesConnectionString && hasConnectionString)
             {
                 throw new Exception($"'{Transport}' does not use a connection string.");
             }
