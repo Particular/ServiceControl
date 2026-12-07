@@ -37,6 +37,7 @@ class ArchivedFailedMessageRetentionTests : ErrorIngestionTestBase
             Checkpoint(MigrationCategoryIds.ArchivedAndResolvedFailedMessages));
 
         await Store(((FailedMessageDocumentTranslation.Translated)FailedMessageDocumentTranslator.Translate(ArchivedRow(sweptByTheSweeper, cutoff.AddMinutes(-1), body))).Row);
+        await SetCheckpoint(MigrationCategoryIds.ArchivedAndResolvedFailedMessages, MigrationCategoryState.Complete);
         await RunRetentionSweep();
 
         using (Assert.EnterMultipleScope())

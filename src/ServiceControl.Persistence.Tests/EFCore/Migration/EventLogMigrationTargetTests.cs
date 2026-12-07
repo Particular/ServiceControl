@@ -43,6 +43,7 @@ class EventLogMigrationTargetTests : ErrorIngestionTestBase
             ("EventLogItem/MessageFailures/MessageFailed/3", Item("fresh", Now.AddDays(-1))));
 
         await EventLogDataStore.Add(Item("swept by the sweeper", Now.AddDays(-14).AddMinutes(-1)));
+        await SetCheckpoint(Category.Id, MigrationCategoryState.Complete);
         await RunRetentionSweep();
 
         using (Assert.EnterMultipleScope())
