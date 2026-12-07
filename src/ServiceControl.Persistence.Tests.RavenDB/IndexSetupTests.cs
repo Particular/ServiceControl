@@ -88,12 +88,13 @@ namespace ServiceControl.Persistence.Tests.RavenDB
             while (true)
             {
                 // Reads every index because asking for one by name throws while RavenDB swaps the old index for the new one.
+                // During the swap both indexes can carry the same name, so wait until only the new one is left.
                 var allStats = await DocumentStore.Maintenance.SendAsync(new GetIndexesStatisticsOperation(), timeout.Token);
-                var newStats = allStats.SingleOrDefault(stats => stats.Name == oldStats.Name);
+                var matches = allStats.Where(stats => stats.Name == oldStats.Name).ToArray();
 
-                if (newStats is not null && newStats.CreatedTimestamp > oldStats.CreatedTimestamp)
+                if (matches.Length == 1 && matches[0].CreatedTimestamp > oldStats.CreatedTimestamp)
                 {
-                    return newStats;
+                    return matches[0];
                 }
 
                 await Task.Delay(100, timeout.Token);
