@@ -13,26 +13,25 @@ The smoke scenarios use only the password connection strings. The token connecti
 
 ## Container smoke tests
 
-The release workflow waits for the application images and the RavenDB database image, then passes the release tag as `image-tag` with `registry: ghcr`, because release images exist only in GHCR at that point. A manual run can supply any image tag published to the selected registry, for example `7.0.3`, and can select one database target or `all`. Every run selects the scenarios below, or the scenarios for the selected target.
+The release workflow waits for the application images and the RavenDB database image, then passes the release tag as `image-tag` with `registry: ghcr`, because release images exist only in GHCR at that point. A manual run can supply any image tag published to the selected registry, for example `7.0.3`, and can select one database target or `all`. Every run selects all scenarios, or the scenarios for the selected target.
 
-Each smoke scenario has separate `transport`, `storage`, and `bodystorage` values, and its name joins those values with hyphens. The explicit list covers the testing tool's supported transports, persistence providers, and available body stores without testing every combination. Managed resources use same-cloud combinations where possible; repeated transports use local containers. SQL Server storage targets are Azure SQL, RDS SQL Server, and the local SQL Server container. The local SQL Server container uses CI's setup action with full-text search enabled. Each SQL Server and PostgreSQL container scenario uses the same container for transport and storage. The tool does not support Azure Storage Queues, IBM MQ, or MSMQ, so those CI transport categories are outside this smoke-test list.
+The scenarios are the records in [`.github/cloud-database-scenarios.json`](../.github/cloud-database-scenarios.json), the authoritative list. The plan checks out the repository, reads the file, and emits the records unchanged as the job matrix. A manual run filters them by `target`. Each record has these fields:
 
-| Transport | Storage | Body storage |
-| --- | --- | --- |
-| Azure Service Bus | Azure SQL Server | Azure Blob |
-| RabbitMQ | Azure PostgreSQL | File system |
-| Amazon SQS | Aurora PostgreSQL | File system |
-| RabbitMQ | RDS SQL Server | File system |
-| SQL Server container | SQL Server container | File system |
-| SQL Server container | SQL Server container | S3 |
-| PostgreSQL container | PostgreSQL container | File system |
-| RabbitMQ | RavenDB container | RavenDB attachments |
+- `name`: the job name, unique across the file.
+- `target`: the database target, one of the values the workflow's `target` input accepts. Managed targets (`azure-*`, `aurora-*`, `rds-*`) are provisioned by the `cloud-database` action; `local-*` targets run as containers.
+- `storage`: the persistence provider the tests configure, `SQLServer`, `PostgreSQL`, or `RavenDB`.
+- `transport`: `NetStandardAzureServiceBus`, `RabbitMQ.QuorumConventionalRouting`, `AmazonSQS`, `SQLServer`, or `PostgreSQL`.
+- `bodyStorage`: `FileSystem`, `AzureBlob`, `S3`, or `RavenDB`.
+
+Each record also carries the values that the workflow steps read directly, with no derivation at run time. `provider` is the connection-string variable name for `storage` (`SqlServer`, `PostgreSql`, or `RavenDB`). `managed` selects database provisioning. `azure` and `aws` select the cloud login and credential steps. `localSql` and `localPostgres` select the local SQL Server and PostgreSQL container installers, and are true when the target or the transport uses that container. Keep these values consistent with the five fields when editing a record. The plan fails when a field is missing, a name repeats, or a `target`, `storage`, `transport`, or `bodyStorage` value is not supported; it does not check that the flags match.
+
+The list covers the testing tool's supported transports, persistence providers, and available body stores without testing every combination. Managed resources use same-cloud combinations where possible; repeated transports use local containers. The local SQL Server container uses CI's setup action with full-text search enabled. Each SQL Server and PostgreSQL container scenario uses the same container for transport and storage. The tool does not support Azure Storage Queues, IBM MQ, or MSMQ, so those CI transport categories are outside this smoke-test list.
 
 Conditional installer steps provision each dependency. The SQL Server, PostgreSQL, RabbitMQ, Azure Service Bus, and Azure storage-account installers are also used by CI. The single `Run container smoke tests` step then builds the settings file and per-instance body settings from the scenario's transport, storage, and body storage, and ends with `dotnet test --logger GitHubActions`, which reports results as annotations and in the job summary. Local services expose a Docker bridge address that both the runner and the ServiceControl containers can reach. The plan maps the registry once, and the workflow logs in to the selected registry with the Docker Hub credentials or the `GITHUB_TOKEN`. It passes the registry path to the tests as `SC_CONTAINER_TESTS_REGISTRY`. The RavenDB container uses `servicecontrol-ravendb` from the same registry path, with the same tag as the application images. It keeps the image's default server URL, the container's private address, and allows unsecured access from private networks. An unsecured RavenDB server whose URL falls outside the allowed range, such as `0.0.0.0`, answers every request with 503.
 
 File system bodies use separate primary and audit directories. Azure Blob bodies use separate containers in the account created by the Azure storage installer. S3 bodies use one bucket per run attempt, `sc-ct-bodies-<run id>-<attempt>`, in the `AWS_REGION` secret's region, with static credentials in the settings file and the key prefixes `error-bodies/` and `audit-bodies/`. The ServiceControl containers create the bucket when it is missing, and an `always()` step deletes it and its objects. RavenDB stores bodies internally and receives no external body-storage settings.
 
-The S3 scenario needs `s3:CreateBucket`, `s3:DeleteBucket`, `s3:ListBucket`, `s3:GetObject`, `s3:PutObject`, and `s3:DeleteObject` on the AWS identity. A run killed before its cleanup step leaves its bucket behind. The nightly `clean-s3-buckets.yml` workflow deletes `sc-ct-bodies-` buckets older than 24 hours and notifies Slack when it fails.
+The S3 scenario needs `s3:CreateBucket`, `s3:DeleteBucket`, `s3:ListBucket`, `s3:GetObject`, `s3:PutObject`, and `s3:DeleteObject` on the AWS identity. A run killed before its cleanup step leaves its bucket behind. The nightly `clean-s3-buckets.yml` workflow deletes `sc-ct-bodies-` buckets older than 24 hours. Cleanup failures fail the workflow without notifying Slack.
 
 The Amazon SQS scenario uses the `AWS_REGION` secret and the `GHA-<run id>` queue prefix from `ci.yml`. It applies the same prefix to SNS topics for run isolation. The smoke-test step overrides its process's region; database provisioning and post-step teardown retain `AWS_DATABASE_REGION`.
 

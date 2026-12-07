@@ -32,21 +32,3 @@ jobs:
             if ($LASTEXITCODE -ne 0) { $failed += $bucket.Name }
           }
           if ($failed) { throw "Could not delete: $($failed -join ', ')" }
-      - name: Notify Slack on failure
-        if: ${{ failure() }}
-        env:
-          SLACK_TOKEN: ${{ secrets.SLACK_TOKEN }}
-          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-        run: |
-          $headers = @{ Authorization = "Bearer $Env:SLACK_TOKEN" }
-          $body = @{
-            channel = 'pulse-and-control'
-            text = "S3 message body bucket cleanup failed: $Env:RUN_URL"
-            username = 'S3 bucket cleanup'
-            icon_emoji = 'github_actions'
-            unfurl_links = $false
-            unfurl_media = $false
-          } | ConvertTo-Json
-          $result = Invoke-RestMethod -Method POST -Uri https://slack.com/api/chat.postMessage -ContentType 'application/json; charset=utf-8' -Headers $headers -Body $body
-          Write-Output $result
-          exit $(If ($result.ok) { 0 } Else { 1 })
