@@ -124,6 +124,23 @@ class NewestFirstStreamTests : RavenMigrationSourceTestBase
     }
 
     [Test]
+    public async Task Stops_waiting_for_an_index_that_has_not_caught_up_within_the_limit()
+    {
+        await SeedEventLog((Instant, "EventLogItems/0001"), (Instant.AddDays(-1), "EventLogItems/0002"));
+        await DocumentStore.Maintenance.SendAsync(new StopIndexingOperation(), TestContext.CurrentContext.CancellationToken);
+        await DeleteDocument("EventLogItems/0002");
+
+        await using var lifecycle = await OpenLifecycle();
+        var refusal = Assert.ThrowsAsync<InvalidOperationException>(() =>
+            RavenDocumentStream.WaitUntilCaughtUp(lifecycle, MigrationCategoryIds.EventLog, DatabaseName, EventLogIndexName, TimeSpan.FromSeconds(2), TestContext.CurrentContext.CancellationToken));
+
+        await DocumentStore.Maintenance.SendAsync(new StartIndexingOperation(), TestContext.CurrentContext.CancellationToken);
+
+        Assert.That(refusal.Message, Does.Contain(EventLogIndexName).And.Contain(DatabaseName).And.Contain(MigrationCategoryIds.EventLog).And.Contain("Resume the copy"),
+            "an index that never catches up would otherwise leave the category copying with no error");
+    }
+
+    [Test]
     public async Task Refuses_to_walk_a_missing_index_naming_it_and_the_remedy()
     {
         await SeedEventLog((Instant, "EventLogItems/0001"));

@@ -209,7 +209,7 @@ static class RavenDocumentStream
     {
         for (var attempt = 0; attempt < MaxCountAttempts; attempt++)
         {
-            await WaitUntilCaughtUp(lifecycle, categoryId, databaseName, indexName, cancellationToken);
+            await WaitUntilCaughtUp(lifecycle, categoryId, databaseName, indexName, CatchUpLimit, cancellationToken);
 
             // Expiration keeps deleting documents during the copy, so the collection is counted before and after the index.
             var storedBefore = await StoredDocuments(lifecycle, databaseName, collectionName, cancellationToken);
@@ -241,7 +241,11 @@ static class RavenDocumentStream
             $"The documents in {collectionName} kept changing while the RavenDB index {indexName} in {databaseName} was counted, so {categoryId} cannot check that the index holds them all. The next run tries again.");
     }
 
-    static async Task WaitUntilCaughtUp(RavenReadOnlySourceLifecycle lifecycle, string categoryId, string databaseName, string indexName, CancellationToken cancellationToken)
+    /// <summary>
+    /// Waits until the index is no longer stale, polling RavenDB's statistics. Throws <see cref="InvalidOperationException" />
+    /// when the index is missing, errored or disabled, or when it is still stale after <paramref name="limit" />.
+    /// </summary>
+    public static async Task WaitUntilCaughtUp(RavenReadOnlySourceLifecycle lifecycle, string categoryId, string databaseName, string indexName, TimeSpan limit, CancellationToken cancellationToken = default)
     {
         var waiting = Stopwatch.StartNew();
         var nextLog = TimeSpan.Zero;
@@ -264,6 +268,11 @@ static class RavenDocumentStream
             if (!index.IsStale)
             {
                 return;
+            }
+
+            if (waiting.Elapsed >= limit)
+            {
+                throw new InvalidOperationException($"The RavenDB index {indexName} in {databaseName} is still catching up after {waiting.Elapsed:hh\\:mm\\:ss}, so {categoryId} cannot be copied newest first yet. RavenDB Studio shows the indexing progress. Resume the copy to wait again.");
             }
 
             if (waiting.Elapsed >= nextLog)
@@ -349,6 +358,7 @@ static class RavenDocumentStream
     static readonly IReadOnlyDictionary<string, object?> NoMetadata = ReadOnlyDictionary<string, object?>.Empty;
     static readonly TimeSpan PollEvery = TimeSpan.FromSeconds(1);
     static readonly TimeSpan LogEvery = TimeSpan.FromSeconds(30);
+    static readonly TimeSpan CatchUpLimit = TimeSpan.FromMinutes(30);
     static readonly ILogger logger = LoggerUtil.CreateStaticLogger(typeof(RavenDocumentStream));
 
     const int MaxCountAttempts = 5;
