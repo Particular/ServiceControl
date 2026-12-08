@@ -104,6 +104,7 @@ class LicenseMetadataTests
                 : Does.Contain(queue));
             Assert.That(amended.LicenseId, Is.EqualTo("license-id"));
             Assert.That(amended.ServiceEndDate, Is.EqualTo("2026-12-31"));
+            Assert.That(amended.IsAmended, Is.EqualTo(!amendment.IsEmpty()));
         }
     }
 
@@ -123,22 +124,28 @@ class LicenseMetadataTests
         {
             Assert.That(AllQueues(amended).Count(q => q.NameHash == queue.NameHash && q.ScopeHash == queue.ScopeHash), Is.EqualTo(shouldBeSaved ? 1 : 0));
             Assert.That(QueuesAt(amended, destination), shouldBeSaved ? Does.Contain(savedQueue) : Does.Not.Contain(savedQueue));
+            Assert.That(amended.IsAmended, Is.EqualTo(!amendment.IsEmpty()));
         }
     }
 
-    [Test]
-    public void Null_amendment_should_return_unchanged_details()
+    [TestCase(false, false)]
+    [TestCase(false, true)]
+    [TestCase(true, false)]
+    [TestCase(true, true)]
+    public void Null_or_empty_amendment_should_return_unchanged_details(bool emptyAmendment, bool isAmended)
     {
         var details = DetailsWithQueue(Queue("moving-queue", "first"), "first");
+        details.IsAmended = isAmended;
         var queues = AllQueues(details).ToArray();
 
-        var amended = details.Amend(null);
+        var amended = details.Amend(emptyAmendment ? new LicensedEndpointDetailsAmendment() : null);
 
         using (Assert.EnterMultipleScope())
         {
             Assert.That(amended, Is.SameAs(details));
             Assert.That(AllQueues(amended), Is.EqualTo(queues));
             Assert.That(amended.Endpoints.All(endpoint => !endpoint.Amended), Is.True);
+            Assert.That(amended.IsAmended, Is.EqualTo(isAmended));
         }
     }
 
@@ -171,6 +178,7 @@ class LicenseMetadataTests
             Assert.That(endpoint.EndpointSize, Is.EqualTo("size"));
             Assert.That(endpoint.Queues, Does.Contain(queue));
             Assert.That(amended.Endpoints.Single(e => e.ClientId == "second").Amended, Is.False);
+            Assert.That(amended.IsAmended, Is.True);
         }
     }
 
@@ -195,6 +203,7 @@ class LicenseMetadataTests
             Assert.That(amended.Endpoints.Select(e => e.ClientId), Does.Not.Contain("first"));
             Assert.That(AllQueues(amended).Count(q => q == queue), Is.EqualTo(destination == "unmapped" ? 0 : 1));
             Assert.That(QueuesAt(amended, destination), destination == "unmapped" ? Does.Not.Contain(queue) : Does.Contain(queue));
+            Assert.That(amended.IsAmended, Is.True);
         }
     }
 
