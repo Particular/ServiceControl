@@ -10,6 +10,7 @@ namespace ServiceControl.Persistence
         {
             var persistence = PersistenceFactory.Create(settings, maintenanceMode);
             persistence.AddPersistence(services);
+            PersistenceFactory.AddMigrationTarget(settings, services);
         }
     }
 }

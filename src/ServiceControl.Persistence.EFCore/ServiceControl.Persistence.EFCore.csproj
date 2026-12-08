@@ -30,6 +30,9 @@
   </ItemGroup>
 
   <ItemGroup>
+    <InternalsVisibleTo Include="ServiceControl.Persistence.EFCore.DataMigration" />
+    <InternalsVisibleTo Include="ServiceControl.Persistence.EFCore.PostgreSql.DataMigration" />
+    <InternalsVisibleTo Include="ServiceControl.Persistence.EFCore.SqlServer.DataMigration" />
     <InternalsVisibleTo Include="ServiceControl.Persistence.Tests.PostgreSql" />
     <InternalsVisibleTo Include="ServiceControl.Persistence.Tests.SqlServer" />
   </ItemGroup>

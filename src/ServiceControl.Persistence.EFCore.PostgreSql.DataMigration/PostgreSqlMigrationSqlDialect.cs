@@ -1,4 +1,4 @@
-namespace ServiceControl.Persistence.EFCore.PostgreSql;
+namespace ServiceControl.Persistence.EFCore.PostgreSql.DataMigration;
 
 using ServiceControl.Persistence.EFCore.DbContexts;
 using ServiceControl.Persistence.EFCore.Entities;

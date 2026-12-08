@@ -9,6 +9,8 @@
     <ProjectReference Include="..\ServiceControl.Infrastructure\ServiceControl.Infrastructure.csproj" />
     <ProjectReference Include="..\ServiceControl\ServiceControl.csproj" />
     <ProjectReference Include="..\ServiceControl.Persistence.EFCore.SqlServer\ServiceControl.Persistence.EFCore.SqlServer.csproj" />
+    <ProjectReference Include="..\ServiceControl.Persistence.EFCore.SqlServer.DataMigration\ServiceControl.Persistence.EFCore.SqlServer.DataMigration.csproj" />
+    <ProjectReference Include="..\ServiceControl.Persistence.EFCore.DataMigration\ServiceControl.Persistence.EFCore.DataMigration.csproj" />
     <ProjectReference Include="..\ServiceControl.Transports.Learning\ServiceControl.Transports.Learning.csproj" />
     <ProjectReference Include="..\TestHelper\TestHelper.csproj" />
   </ItemGroup>

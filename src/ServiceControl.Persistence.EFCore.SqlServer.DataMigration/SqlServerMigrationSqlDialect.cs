@@ -1,4 +1,4 @@
-namespace ServiceControl.Persistence.EFCore.SqlServer;
+namespace ServiceControl.Persistence.EFCore.SqlServer.DataMigration;
 
 using System.Data.Common;
 using System.Globalization;

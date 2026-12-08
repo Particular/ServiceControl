@@ -45,6 +45,7 @@
   </ItemGroup>
   
   <ItemGroup>
+    <InternalsVisibleTo Include="ServiceControl.Persistence.EFCore.SqlServer.DataMigration" />
     <InternalsVisibleTo Include="ServiceControl.Persistence.Tests.SqlServer" />
   </ItemGroup>
 

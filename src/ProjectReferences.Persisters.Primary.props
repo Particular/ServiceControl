@@ -4,6 +4,10 @@
     <ProjectReference Include="..\ServiceControl.Persistence.EFCore.PostgreSql\ServiceControl.Persistence.EFCore.PostgreSql.csproj" ReferenceOutputAssembly="false" Private="false" />
     <ProjectReference Include="..\ServiceControl.Persistence.EFCore.SqlServer\ServiceControl.Persistence.EFCore.SqlServer.csproj" ReferenceOutputAssembly="false" Private="false" />
     <ProjectReference Include="..\ServiceControl.Persistence.RavenDB\ServiceControl.Persistence.RavenDB.csproj" ReferenceOutputAssembly="false" Private="false" />
+    <!-- Build order only: each migration library copies itself into its persister's folder and the host never references it -->
+    <ProjectReference Include="..\ServiceControl.Persistence.EFCore.PostgreSql.DataMigration\ServiceControl.Persistence.EFCore.PostgreSql.DataMigration.csproj" ReferenceOutputAssembly="false" Private="false" />
+    <ProjectReference Include="..\ServiceControl.Persistence.EFCore.SqlServer.DataMigration\ServiceControl.Persistence.EFCore.SqlServer.DataMigration.csproj" ReferenceOutputAssembly="false" Private="false" />
+    <ProjectReference Include="..\ServiceControl.Persistence.RavenDB.DataMigration\ServiceControl.Persistence.RavenDB.DataMigration.csproj" ReferenceOutputAssembly="false" Private="false" />
   </ItemGroup>
 
 </Project>

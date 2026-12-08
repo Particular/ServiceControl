@@ -23,6 +23,16 @@
 
         public string? TypeName { get; set; }
 
+        // The persister's data migration library ships beside the persister assembly and loads into the persister's load context.
+        // Each entry point is absent when the persister does not take that part in a migration.
+        public string? MigrationAssemblyName { get; set; }
+
+        // Implements IMigrationSourceFactory
+        public string? MigrationSourceTypeName { get; set; }
+
+        // Implements IMigrationTargetRegistration
+        public string? MigrationTargetTypeName { get; set; }
+
         public bool IsSupported { get; set; } = true;
 
         public string[] Aliases { get; set; } = [];

@@ -1,0 +1,43 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <DisableTransitiveProjectReferences>true</DisableTransitiveProjectReferences>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Private=false & ExcludeAssets=runtime: this assembly is copied on its own into each SQL persister folder, which already holds every dependency -->
+    <ProjectReference Include="../Particular.LicensingComponent.Contracts/Particular.LicensingComponent.Contracts.csproj" Private="false" ExcludeAssets="runtime" />
+    <ProjectReference Include="../Particular.LicensingComponent.Persistence/Particular.LicensingComponent.Persistence.csproj" Private="false" ExcludeAssets="runtime" />
+    <ProjectReference Include="../ServiceControl.Configuration/ServiceControl.Configuration.csproj" Private="false" ExcludeAssets="runtime" />
+    <ProjectReference Include="../ServiceControl.Infrastructure/ServiceControl.Infrastructure.csproj" Private="false" ExcludeAssets="runtime" />
+    <ProjectReference Include="../ServiceControl.Persistence/ServiceControl.Persistence.csproj" Private="false" ExcludeAssets="runtime" />
+    <ProjectReference Include="../ServiceControl.Persistence.EFCore/ServiceControl.Persistence.EFCore.csproj" Private="false" ExcludeAssets="runtime" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.EntityFrameworkCore" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Relational" />
+    <PackageReference Include="Microsoft.Extensions.Hosting.Abstractions" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Only the assembly goes into each persister folder, so a folder keeps the persister's single deps.json -->
+    <Artifact Include="$(OutputPath)$(TargetName).dll" DestinationFolder="$(ArtifactsPath)Particular.ServiceControl\Persisters\SQLServer" />
+    <Artifact Include="$(OutputPath)$(TargetName).dll" DestinationFolder="$(ArtifactsPath)Particular.ServiceControl\Persisters\PostgreSQL" />
+  </ItemGroup>
+
+  <!-- The development manifests live in the persisters' own bin folders, and each persister loads this assembly from beside it -->
+  <Target Name="CopyIntoPersisterOutputs" AfterTargets="Build">
+    <Copy SourceFiles="$(TargetPath)" DestinationFolder="..\ServiceControl.Persistence.EFCore.SqlServer\bin\$(Configuration)\$(TargetFramework)" SkipUnchangedFiles="true" />
+    <Copy SourceFiles="$(TargetPath)" DestinationFolder="..\ServiceControl.Persistence.EFCore.PostgreSql\bin\$(Configuration)\$(TargetFramework)" SkipUnchangedFiles="true" />
+  </Target>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="ServiceControl.Persistence.Tests.PostgreSql" />
+    <InternalsVisibleTo Include="ServiceControl.Persistence.Tests.SqlServer" />
+  </ItemGroup>
+
+</Project>
