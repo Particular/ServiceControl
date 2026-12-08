@@ -91,7 +91,8 @@ namespace ServiceControl.Audit.Persistence.EFCore.SqlServer.Migrations
                         .HasColumnType("uniqueidentifier");
 
                     b.Property<string>("SendingEndpointName")
-                        .HasColumnType("nvarchar(max)");
+                        .HasMaxLength(450)
+                        .HasColumnType("nvarchar(450)");
 
                     b.Property<int>("Status")
                         .HasColumnType("int");
@@ -122,6 +123,8 @@ namespace ServiceControl.Audit.Persistence.EFCore.SqlServer.Migrations
                     b.HasIndex("ReceivingEndpointName", "TimeSent");
 
                     SqlServerIndexBuilderExtensions.IncludeProperties(b.HasIndex("ReceivingEndpointName", "TimeSent"), new[] { "IsSystemMessage", "ProcessedAt" });
+
+                    b.HasIndex("SendingEndpointName", "CreatedOn");
 
                     b.ToTable("AuditMessages");
                 });

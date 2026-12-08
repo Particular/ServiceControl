@@ -48,3 +48,6 @@
     DropIndex IX_AuditMessages_TimeSent on AuditMessages
     CreateIndex IX_AuditMessages_ReceivingEndpointName_TimeSent on AuditMessages (ReceivingEndpointName, TimeSent) SqlServer:Include=[IsSystemMessage, ProcessedAt]
     CreateIndex IX_AuditMessages_TimeSent on AuditMessages (TimeSent) SqlServer:Include=[IsSystemMessage]
+20261207034244_LimitSendingEndpointNameAndIndex
+    AlterColumn AuditMessages.SendingEndpointName nvarchar(max) null -> nvarchar(450) null
+    CreateIndex IX_AuditMessages_SendingEndpointName_CreatedOn on AuditMessages (SendingEndpointName, CreatedOn)

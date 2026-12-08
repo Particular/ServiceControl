@@ -21,11 +21,13 @@ class AuditMessageConfiguration : IEntityTypeConfiguration<AuditMessageEntity>
         builder.Property(e => e.BodySize).IsRequired();
 
         builder.Property(e => e.ConversationId).HasMaxLength(ColumnLengths.ShortTextLength).HasConversion<FitToIndexConverter>();
+        builder.Property(e => e.SendingEndpointName).HasMaxLength(ColumnLengths.ShortTextLength);
         builder.Property(e => e.ReceivingEndpointName).HasMaxLength(ColumnLengths.ShortTextLength);
 
         builder.HasIndex(e => e.UniqueMessageId);
         builder.HasIndex(e => new { e.ReceivingEndpointName, e.CreatedOn });
         builder.HasIndex(e => new { e.ReceivingEndpointName, e.TimeSent });
+        builder.HasIndex(e => new { e.SendingEndpointName, e.CreatedOn });
         builder.HasIndex(e => e.ConversationId);
         builder.HasIndex(e => e.ProcessedAt);
         builder.HasIndex(e => e.TimeSent);
