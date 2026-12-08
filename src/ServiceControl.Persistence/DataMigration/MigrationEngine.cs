@@ -67,21 +67,6 @@ public sealed class MigrationEngine(
             .ToArray();
 
     /// <summary>
-    /// Settles a windowed category whose walk has already passed its copies-from date, without calling the source or
-    /// the target, and returns the settled row: Complete, or CompleteWithErrors when its stored skip reasons hold a fault,
-    /// with its last error cleared. Returns null and saves nothing for any other row, and for a category without a window.
-    /// </summary>
-    public async Task<MigrationCheckpoint?> SettleIfExhausted(MigrationCategory category, CancellationToken cancellationToken = default)
-    {
-        if (!category.HasWindow || await checkpointStore.Read(category.Id, cancellationToken) is not { } checkpoint || !MigrationCheckpointRules.RangeIsExhausted(checkpoint))
-        {
-            return null;
-        }
-
-        return await SettleExhausted(checkpoint, cancellationToken);
-    }
-
-    /// <summary>
     /// Copies one category, carrying on from its saved cursor, and returns the checkpoint it ended on. A category
     /// already finished, Failed or Paused is returned untouched without reading the source, and so is a windowed one whose
     /// walk has already passed its copies-from date, once it is settled. A run of a windowed category that finds no source
