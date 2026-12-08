@@ -181,14 +181,9 @@ static class RavenDocumentStream
     /// Refuses an index this source cannot walk because it is missing, or because it was deployed with other maps than this
     /// build defines, which a database last run by another version of ServiceControl holds. Only the maps are compared,
     /// because ServiceControl deploys each index with its own search engine configuration. The read-only source cannot
-    /// deploy it. Throws <see cref="InvalidOperationException" /> naming the index, the database and the remedy, and the
-    /// category when <paramref name="categoryId" /> is given.
+    /// deploy it. Throws <see cref="InvalidOperationException" /> naming the index, the database, the category and the remedy.
     /// </summary>
-    public static Task RefuseUndeployedIndex<TIndex>(RavenReadOnlySourceLifecycle lifecycle, string databaseName, CancellationToken cancellationToken = default) where TIndex : AbstractIndexCreationTask, new() =>
-        RefuseUndeployedIndex(lifecycle, databaseName, new TIndex(), categoryId: null, cancellationToken);
-
-    /// <inheritdoc cref="RefuseUndeployedIndex{TIndex}" />
-    public static async Task RefuseUndeployedIndex(RavenReadOnlySourceLifecycle lifecycle, string databaseName, AbstractIndexCreationTask index, string? categoryId, CancellationToken cancellationToken = default)
+    static async Task RefuseUndeployedIndex(RavenReadOnlySourceLifecycle lifecycle, string databaseName, AbstractIndexCreationTask index, string categoryId, CancellationToken cancellationToken)
     {
         var deployed = await lifecycle.DocumentStore.Maintenance.ForDatabase(databaseName).SendAsync(new GetIndexOperation(index.IndexName), cancellationToken);
 
@@ -196,9 +191,8 @@ static class RavenDocumentStream
 
         if (deployed is null || deployed.Compare(index.CreateIndexDefinition()).HasFlag(IndexDefinitionCompareDifferences.Maps))
         {
-            throw new InvalidOperationException(categoryId is null
-                ? $"The RavenDB index {index.IndexName} in {databaseName} is missing or was deployed by another version of ServiceControl, so the background copy cannot walk it. Start this version of ServiceControl on RavenDB once and let indexing finish, as step 1 of the migration instructions says, then try again."
-                : $"The RavenDB index {index.IndexName} in {databaseName} is missing or was deployed by another version of ServiceControl, so {categoryId} cannot be copied newest first. Start this version of ServiceControl on RavenDB once and let indexing finish, as step 1 of the migration instructions says, then resume the copy.");
+            throw new InvalidOperationException(
+                $"The RavenDB index {index.IndexName} in {databaseName} is missing or was deployed by another version of ServiceControl, so {categoryId} cannot be copied newest first. Start this version of ServiceControl on RavenDB once and let indexing finish, then resume the copy.");
         }
     }
 
@@ -259,7 +253,7 @@ static class RavenDocumentStream
 
             if (index is null)
             {
-                throw new InvalidOperationException($"The RavenDB index {indexName} in {databaseName} is missing, so {categoryId} cannot be copied newest first. Start this version of ServiceControl on RavenDB once and let indexing finish, as step 1 of the migration instructions says, then resume the copy.");
+                throw new InvalidOperationException($"The RavenDB index {indexName} in {databaseName} is missing, so {categoryId} cannot be copied newest first. Start this version of ServiceControl on RavenDB once and let indexing finish, then resume the copy.");
             }
 
             if (index.State is IndexState.Error or IndexState.Disabled)

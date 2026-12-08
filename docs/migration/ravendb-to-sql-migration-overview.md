@@ -285,8 +285,7 @@ In this order, cheapest first. `--start-data-migration` prints one line for each
    - an embedded server starts;
    - on an external server, the client certificate is in date and an `https://` address has one, checked before the first request;
    - an external server is at least the RavenDB client's version;
-   - both databases load, within 5 minutes each on an embedded source;
-   - the indexes the background copy walks exist as this version defines them. RavenDB is read only to the migration, so it cannot create them; this version has to have run on RavenDB first.
+   - both databases load, within 5 minutes each on an embedded source.
 
    If every required category is already Done or Abandoned, the offline command goes on without the source: this check shows `[skip]` with the error, verify is skipped, and the command exits with 2. Normal startup does not need the source; only the online copier opens it.
 

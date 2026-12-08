@@ -8,7 +8,6 @@ using System.Linq;
 using System.Runtime.CompilerServices;
 using System.Threading;
 using Raven.Client;
-using Raven.Client.Documents.Indexes;
 using ServiceControl.MessageFailures;
 using ServiceControl.MessageFailures.Api;
 using ServiceControl.Persistence.DataMigration;
@@ -21,8 +20,6 @@ using ServiceControl.Persistence.DataMigration;
 sealed class ArchivedAndResolvedFailedMessagesReader(RavenReadOnlySourceLifecycle lifecycle) : WindowedMigrationCategoryReader<FailedMessage>(lifecycle)
 {
     public override string CategoryId => MigrationCategoryIds.ArchivedAndResolvedFailedMessages;
-
-    public override AbstractIndexCreationTask Index { get; } = new FailedMessageViewIndex();
 
     public override async IAsyncEnumerable<MigrationBatch> ReadNewestFirst(MigrationDateCursor? resumeAfter, DateTime? copiesFrom, int batchSize, [EnumeratorCancellation] CancellationToken cancellationToken = default)
     {

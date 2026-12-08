@@ -114,7 +114,7 @@ abstract class MigrationAcceptanceTest
 
         await StorageConfiguration.CustomizeSettings(Settings);
 
-        // The migration reads indexes that only a run of ServiceControl on RavenDB deploys, as step 1 of the migration instructions requires.
+        // The migration reads indexes that only a run of ServiceControl on RavenDB deploys.
         await IndexCreation.CreateIndexesAsync(await SourcePersisterAssembly(), SourceStore, database: Source.PrimaryDatabase);
         await new SetupCommand().Execute(new HostArguments([]), Settings);
 

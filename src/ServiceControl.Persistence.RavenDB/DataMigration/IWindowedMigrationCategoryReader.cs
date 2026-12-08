@@ -5,7 +5,6 @@ namespace ServiceControl.Persistence.RavenDB.DataMigration;
 using System;
 using System.Collections.Generic;
 using System.Threading;
-using Raven.Client.Documents.Indexes;
 using ServiceControl.Persistence.DataMigration;
 
 /// <summary>
@@ -22,11 +21,6 @@ interface IWindowedMigrationCategoryReader
     /// The type of <see cref="MigrationRow.Document" /> in every row <see cref="ReadNewestFirst" /> yields.
     /// </summary>
     Type DocumentType { get; }
-
-    /// <summary>
-    /// The index the walk reads, which <see cref="WindowedIndexesAreDeployedCheck" /> checks before the copy starts.
-    /// </summary>
-    AbstractIndexCreationTask Index { get; }
 
     IAsyncEnumerable<MigrationBatch> ReadNewestFirst(MigrationDateCursor? resumeAfter, DateTime? copiesFrom, int batchSize, CancellationToken cancellationToken = default);
 }

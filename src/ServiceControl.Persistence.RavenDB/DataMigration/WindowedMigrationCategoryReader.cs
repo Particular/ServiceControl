@@ -25,8 +25,6 @@ abstract class WindowedMigrationCategoryReader<TDocument>(RavenReadOnlySourceLif
 
     public Type DocumentType => typeof(TDocument);
 
-    public abstract AbstractIndexCreationTask Index { get; }
-
     public abstract IAsyncEnumerable<MigrationBatch> ReadNewestFirst(MigrationDateCursor? resumeAfter, DateTime? copiesFrom, int batchSize, CancellationToken cancellationToken = default);
 
     /// <summary>

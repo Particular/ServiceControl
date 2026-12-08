@@ -119,20 +119,6 @@ class RavenMigrationSourceTests : RavenMigrationSourceTestBase
     }
 
     [Test]
-    public async Task Contributes_the_walked_index_check_to_the_required_copy()
-    {
-        await using var source = await OpenMigrationSource();
-
-        var check = source.ContributedChecks(MigrationCategoryKind.Required).OfType<Persistence.RavenDB.DataMigration.WindowedIndexesAreDeployedCheck>().SingleOrDefault();
-
-        using (Assert.EnterMultipleScope())
-        {
-            Assert.That(check, Is.Not.Null, "--start-data-migration has to refuse a source whose walked indexes are missing before ServiceControl opens on SQL");
-            Assert.DoesNotThrowAsync(() => check.Run(TestContext.CurrentContext.CancellationToken));
-        }
-    }
-
-    [Test]
     public async Task Reading_every_category_creates_no_index()
     {
         await using var source = await OpenMigrationSource();
