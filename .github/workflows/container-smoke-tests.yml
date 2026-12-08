@@ -1,4 +1,4 @@
-name: Cloud database tests
+name: Container Smoke Tests
 on:
   schedule:
     - cron: '17 3 * * *'
@@ -448,8 +448,8 @@ jobs:
           }
           $body = @{
             channel = 'pulse-and-control'
-            text = "Nightly cloud database tests failed on $($Env:REF_NAME): $Env:RUN_URL"
-            username = 'Cloud database tests'
+            text = "Nightly container smoke tests failed on $($Env:REF_NAME): $Env:RUN_URL"
+            username = 'Container Smoke Tests'
             icon_emoji = 'github_actions'
             unfurl_links = $false
             unfurl_media = $false

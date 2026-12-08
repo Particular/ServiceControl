@@ -4,7 +4,7 @@ Starts the packaged ServiceControl primary, audit and monitoring containers from
 
 The suite starts only the three ServiceControl containers. The services they depend on must exist already: the message broker or database that hosts the transport, the persistence database, and any cloud account and bucket. ServiceControl and the tests' endpoints create the queues, topics and tables themselves when they start. The settings that point the containers at these services are passed through untouched.
 
-The [cloud database workflow](../../../docs/cloud-database-tests.md#container-smoke-tests) provisions these dependencies for its explicit scenario list. It selects transport, storage, and body storage independently, prepares settings in one script, and runs this project once per scenario, using the workflow's selected image tag and registry. The RavenDB scenario starts the published database container with the same image tag and registry. S3 coverage is disabled there until a bucket installer with cleanup is available; the manual S3 example below requires an existing bucket.
+The [Container Smoke Tests workflow](../../../.github/workflows/container-smoke-tests.yml), documented in [Container smoke tests](../../../docs/container-smoke-tests.md), provisions these dependencies for its explicit scenario list. It selects transport, storage, and body storage independently, prepares settings in one script, and runs this project once per scenario, using the workflow's selected image tag and registry. The RavenDB scenario starts the published database container with the same image tag and registry. The S3 scenario uses one bucket per run attempt and deletes it afterwards; the manual S3 example below requires an existing bucket.
 
 ## Prerequisites
 
@@ -32,7 +32,7 @@ Container logs are printed when the run ends, and when the containers fail to st
 | Variable | Meaning |
 | --- | --- |
 | `SC_CONTAINER_TESTS_TAG` | Image tag for all three images. Required to run the container tests |
-| `SC_CONTAINER_TESTS_REGISTRY` | Registry path of the images, default `ghcr.io/particular`. Use it for locally built images. The [cloud database workflow](../../../docs/cloud-database-tests.md) sets it from its `registry` input, which defaults to Docker Hub |
+| `SC_CONTAINER_TESTS_REGISTRY` | Registry path of the images, default `ghcr.io/particular`. Use it for locally built images. The [Container Smoke Tests workflow](../../../.github/workflows/container-smoke-tests.yml) sets it from its `registry` input, which defaults to Docker Hub |
 | `SC_CONTAINER_TESTS_CONFIG` | A `.env` (`KEY=VALUE`, optional `export`, optional quotes, `#` comments) or `.json` (`{"KEY":"VALUE"}`) file of environment variables for all containers |
 | `SC_CONTAINER_TESTS_PRIMARY_*`, `SC_CONTAINER_TESTS_AUDIT_*`, `SC_CONTAINER_TESTS_MONITORING_*` | Environment variables for one container. The prefix is removed. They override the common settings |
 | `SC_CONTAINER_TESTS_MOUNTS` | Bind mounts for all containers, `host:container[:ro\|rw]`, separated by `;` or new lines. Windows drive letters are not supported |

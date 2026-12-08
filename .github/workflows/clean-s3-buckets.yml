@@ -17,7 +17,7 @@ jobs:
     steps:
       - name: Delete smoke test buckets older than 24 hours
         run: |
-          # Created by cloud-database-tests.yml. Its own cleanup step misses runs that were killed.
+          # Created by container-smoke-tests.yml. Its own cleanup step misses runs that were killed.
           $cutoff = [System.DateTime]::UtcNow.AddHours(-24)
           $list = aws s3api list-buckets | ConvertFrom-Json
           if ($LASTEXITCODE -ne 0) { throw 'Could not list buckets.' }

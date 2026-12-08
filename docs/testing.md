@@ -24,7 +24,7 @@ On Windows, [PackagedRavenDBTests](../src/ServiceControlInstaller.Engine.UnitTes
 
 ## Persistence tests
 
-Persistence tests check assumptions at the persistence seam level by exercising each persister. For local setup details, see [Local testing of persistence providers](testing-persistence.md). For the workflow that smoke tests container images against managed and local databases, see [Cloud database tests](cloud-database-tests.md).
+Persistence tests check assumptions at the persistence seam level by exercising each persister. For local setup details, see [Local testing of persistence providers](testing-persistence.md). For the workflow that smoke tests container images against managed and local databases, see [Container smoke tests](container-smoke-tests.md).
 
 The RavenDB persistence test projects contain an `IndexDefinitionTests` test that approves the definition of every index the persister deploys. The test first deploys the indexes to a new database with the Lucene settings that `DatabaseSetup` uses, so the approved text is the definition a new installation deploys. The indexes inherit Lucene from that database, so a `Configuration` line in the approved file comes from the index definition itself. RavenDB rebuilds an index side by side when its definition changes, and the rebuild of a large database can take days. When the test fails, record the changed indexes in the upgrade guide of the next release before you approve the new definition. An operator who locked an index must unlock it to receive the change. See [Database schema and index changes](guidelines/database-schema-and-index-changes.md) for when such a change can ship.
 
@@ -117,7 +117,7 @@ Containers built by a PR and stored on GitHub Container Registry can be tested l
 
 ## Container tests with the testing tool
 
-The [container tests](../tools/testing-tool/TestingTool.ContainerSmokeTests/README.md) start the ServiceControl, audit and monitoring containers from an image tag and run the testing tool's smoke checks against them, using a transport, database and cloud resources that you provide. They run only when `SC_CONTAINER_TESTS_TAG` is set, so a normal test run never starts a container. The README covers the prerequisites, the settings and examples with PostgreSQL and with Amazon SQS and S3. The [cloud database workflow](cloud-database-tests.md#container-smoke-tests) provisions dependencies for an explicit list of transport, storage, and body-storage scenarios. It uses Docker Hub images by default, can use GHCR, and requires an image tag except on its scheduled `latest` run.
+The [container tests](../tools/testing-tool/TestingTool.ContainerSmokeTests/README.md) start the ServiceControl, audit and monitoring containers from an image tag and run the testing tool's smoke checks against them, using a transport, database and cloud resources that you provide. They run only when `SC_CONTAINER_TESTS_TAG` is set, so a normal test run never starts a container. The README covers the prerequisites, the settings and examples with PostgreSQL and with Amazon SQS and S3. The [Container Smoke Tests workflow](container-smoke-tests.md#container-smoke-tests) provisions dependencies for an explicit list of transport, storage, and body-storage scenarios. It uses Docker Hub images by default, can use GHCR, and requires an image tag except on its scheduled `latest` run.
 
 ## Smoke tests with the testing tool
 

@@ -14,7 +14,7 @@ ServiceControl is the monitoring component of the Particular Service Platform: i
 
 - [ServiceControl documentation](https://docs.particular.net/servicecontrol/) — public documentation entry point
 - [README.md](../README.md) — how to run and debug ServiceControl, ServiceControl.Audit, and ServiceControl.Monitoring locally
-- [Testing overview](testing.md) — index of test kinds, local setup for each, the cloud database tests, and the scenario checklists to rerun after a change
+- [Testing overview](testing.md) — index of test kinds, local setup for each, the container smoke tests workflow, and the scenario checklists to rerun after a change
 - [Deployment](deployment.md) and [Packaging](packaging.md) — how instances are packaged and deployed
 
 ## Architecture and design
