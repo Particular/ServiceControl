@@ -2,14 +2,14 @@
 
 - Date: 2026-11-18
 - Status: Proposed
-- Implementation: the ServiceControl pull request into `warwick/migration-engine-1` that adds `GET /api/migration`, the per-category routes, the cancel route and the copies-from date route, and the ServicePulse pull request that adds the Data migration page. Both numbers are filled in when the pull requests exist.
+- Implementation: ServiceControl [#6242](https://github.com/Particular/ServiceControl/pull/6242), [#6244](https://github.com/Particular/ServiceControl/pull/6244), [#6245](https://github.com/Particular/ServiceControl/pull/6245) and [#6247](https://github.com/Particular/ServiceControl/pull/6247), and ServicePulse [#3220](https://github.com/Particular/ServicePulse/pull/3220).
 - Builds on: [Migration overview](../migration/ravendb-to-sql-migration-overview.md), [Migration instructions](../migration/ravendb-to-sql-migration-instructions.md).
 
 ## Context
 
 The migration from RavenDB to SQL Server or PostgreSQL copies in two phases. The required categories copy while ServiceControl is stopped, and that is the outage. The optional categories copy in the background after ServiceControl opens on SQL. They are the unresolved failed messages, the group comments, the event log, and the archived and resolved failed messages with their bodies. On a large instance the background copy runs for hours or days, and it reads every body from RavenDB one round trip at a time.
 
-The migration engine expects ServicePulse to start each optional category, and to pause, resume, retry and abandon it. Nothing copies an optional category until it is started. ServiceControl had no HTTP API for any of this, and ServicePulse had no view of the copy.
+The migration engine copies an optional category only once the category has a checkpoint row, and the row's state decides whether it copies. The background copy runs while ServiceControl is open on SQL, and the migration's command-line options need ServiceControl stopped. An operator who wants to see how far the copy has got, or to start, pause, resume, retry or abandon a category, has to do it from ServicePulse.
 
 Operators also want to copy less history than retention keeps, for example only the last six months of the archive. The checkpoint table stores a windowed category's range as `StartedAt` and `StartedWindowSeconds`, and the engine copies from `StartedAt` less the window, but nothing set the window.
 
@@ -45,7 +45,7 @@ The actions on one optional category:
 - Pause saves the row as `Paused`. The copier skips a Paused row, so the pause survives a restart and the other categories carry on.
 - Resume saves a Paused row as `InProgress`. It also wakes a copier that stopped on an error while the category was still copying, so an operator recovers from a RavenDB outage without a restart.
 - Retry resets a Failed row through `MigrationOperatorCommands.ApplyRetry`, and the next run reads the category again from the start. The event log refuses it.
-- Abandon saves the row as `Abandoned` through `MigrationOperatorCommands.ApplyAbandon`, together with every category that needs its data. What the category copied stays in SQL.
+- Abandon saves the row as `Abandoned` through `MigrationOperatorCommands.ApplyAbandon`. That command also abandons every unfinished category that needs the named category's data, but no optional category has such a dependant, so an abandon from ServicePulse abandons only the named category. What the category copied stays in SQL.
 
 Cancel covers the whole background copy. The API writes the request first, as the `Migration/BackgroundCopyCancelRequested` settings row, and then stops the running copy without waiting for it. Once its engine has stopped, the copier abandons every optional category that is not finished, in registry order. That includes a Failed category and one never started, which gets an Abandoned row of its own. The copier then clears the request and raises `MigrationCancelled`. A crash between the request and the last row leaves the request in place, and the next start finishes the abandon. A second cancel is accepted only while the request is pending and the copier stopped on an error, which retries an abandon that failed. Cancel keeps the instance on SQL.
 
