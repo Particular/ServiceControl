@@ -35,14 +35,14 @@ on:
         type: choice
         options:
           - all
-          - NetStandardAzureServiceBus-azure-sqlserver-AzureBlob
-          - RabbitMQ.QuorumConventionalRouting-azure-postgresql-FileSystem
-          - AmazonSQS-aurora-postgresql-FileSystem
-          - SQLServer-local-sqlserver-S3
-          - RabbitMQ.QuorumConventionalRouting-rds-sqlserver-FileSystem
-          - SQLServer-local-sqlserver-FileSystem
-          - PostgreSQL-local-postgresql-FileSystem
-          - RabbitMQ.QuorumConventionalRouting-local-ravendb-RavenDB
+          - "Azure Service Bus transport, Azure SQL Server storage, Azure Blob bodies"
+          - "RabbitMQ transport, Azure PostgreSQL storage, file system bodies"
+          - "Amazon SQS transport, Aurora PostgreSQL storage, file system bodies"
+          - "Local SQL Server transport, local SQL Server storage, S3 bodies"
+          - "RabbitMQ transport, RDS SQL Server storage, file system bodies"
+          - "Local SQL Server transport, local SQL Server storage, file system bodies"
+          - "Local PostgreSQL transport, local PostgreSQL storage, file system bodies"
+          - "RabbitMQ transport, local RavenDB storage, RavenDB bodies"
 env:
   DOTNET_NOLOGO: true
   # Its own region rather than the AWS_REGION secret the SQS tests use: that one is at its VPC
@@ -99,14 +99,6 @@ jobs:
           Write-Output "Event $Env:GITHUB_EVENT_NAME, image tag '$tag', registry '$registryPath', scenario '$requested'"
 
           $scenarios = Get-Content .github/cloud-database-scenarios.json -Raw | ConvertFrom-Json -AsHashtable
-          $fields = 'name', 'storage', 'transport', 'bodyStorage'
-          foreach ($s in $scenarios) {
-            foreach ($field in $fields) { if ($null -eq $s[$field]) { throw "Scenario '$($s.name)': $field is required." } }
-            if (@($scenarios | Where-Object { $_.name -eq $s.name }).Count -ne 1) { throw "Duplicate scenario name '$($s.name)'." }
-            if ($s.storage -notin 'AzureSqlServer', 'AzurePostgreSQL', 'AuroraPostgreSQL', 'RdsSqlServer', 'LocalSqlServer', 'LocalPostgreSQL', 'LocalRavenDB') { throw "$($s.name): unsupported storage '$($s.storage)'." }
-            if ($s.transport -notin 'NetStandardAzureServiceBus', 'RabbitMQ.QuorumConventionalRouting', 'AmazonSQS', 'LocalSqlServer', 'LocalPostgreSQL') { throw "$($s.name): unsupported transport '$($s.transport)'." }
-            if ($s.bodyStorage -notin 'FileSystem', 'AzureBlob', 'S3', 'RavenDB') { throw "$($s.name): unsupported bodyStorage '$($s.bodyStorage)'." }
-          }
 
           $targets = @($scenarios | Where-Object { -not $requested -or $requested -eq 'all' -or $_.name -eq $requested })
           if (-not $targets) {
@@ -169,22 +161,22 @@ jobs:
       # teardown of every post step runs in reverse order.
       - name: Azure login
         uses: azure/login@v3.1.0
-        if: startsWith(matrix.storage, 'Azure') || matrix.transport == 'NetStandardAzureServiceBus' || matrix.bodyStorage == 'AzureBlob'
+        if: matrix.AzureLogin
         with:
           creds: ${{ secrets.AZURE_ACI_CREDENTIALS }}
       # Keep managed-database clients and provisioner teardown in the database's region.
       - name: Setup AWS environment variables
-        if: matrix.storage == 'AuroraPostgreSQL' || matrix.storage == 'RdsSqlServer' || matrix.transport == 'AmazonSQS' || matrix.bodyStorage == 'S3'
+        if: matrix.AwsLogin
         run: |
           echo "AWS_REGION=${{ env.AWS_DATABASE_REGION }}" | Out-File -FilePath $Env:GITHUB_ENV -Encoding utf-8 -Append
           echo "AWS_ACCESS_KEY_ID=${{ secrets.AWS_ACCESS_KEY_ID }}" | Out-File -FilePath $Env:GITHUB_ENV -Encoding utf-8 -Append
           echo "AWS_SECRET_ACCESS_KEY=${{ secrets.AWS_SECRET_ACCESS_KEY }}" | Out-File -FilePath $Env:GITHUB_ENV -Encoding utf-8 -Append
       # Provision after login so teardown runs before azure/login's post step signs out.
       - name: Provision database
-        if: contains(fromJSON('["AzureSqlServer","AzurePostgreSQL","AuroraPostgreSQL","RdsSqlServer"]'), matrix.storage)
+        if: matrix.CloudDatabaseTarget != ''
         uses: ./.github/actions/cloud-database
         with:
-          target: ${{ fromJSON('{"AzureSqlServer":"azure-sqlserver","AzurePostgreSQL":"azure-postgresql","AuroraPostgreSQL":"aurora-postgresql","RdsSqlServer":"rds-sqlserver"}')[matrix.storage] }}
+          target: ${{ matrix.CloudDatabaseTarget }}
           # The server is what isolates one run from another, so this has to be unique per run. It
           # includes the attempt because run_id does not change when a run is retried, and the
           # previous attempt's server may still be there or still be deleting.
@@ -204,32 +196,32 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
       # The container installers require setup-wsl-action even on Linux.
       - name: Setup WSL
-        if: matrix.storage == 'LocalSqlServer' || matrix.transport == 'LocalSqlServer' || matrix.storage == 'LocalPostgreSQL' || matrix.transport == 'LocalPostgreSQL' || startsWith(matrix.transport, 'RabbitMQ')
+        if: matrix.RequiresWsl
         uses: Particular/setup-wsl-action@v1.3.0
         timeout-minutes: 5
       - name: Setup SQL Server
-        if: matrix.storage == 'LocalSqlServer' || matrix.transport == 'LocalSqlServer'
+        if: matrix.LocalSqlServer
         uses: Particular/install-sql-server-action@v3.0.0
         with:
           connection-string-env-var: ServiceControl_Persistence_SqlServer_ConnectionString
           catalog: ServiceControl
           enable-full-text-search: true
       - name: Setup PostgreSQL
-        if: matrix.storage == 'LocalPostgreSQL' || matrix.transport == 'LocalPostgreSQL'
+        if: matrix.LocalPostgreSql
         uses: Particular/setup-postgres-action@v3.0.0
         with:
           connection-string-name: ServiceControl_Persistence_PostgreSql_ConnectionString
           registry-username: ${{ secrets.DOCKERHUB_USERNAME }}
           registry-password: ${{ secrets.DOCKERHUB_TOKEN }}
       - name: Setup RabbitMQ
-        if: startsWith(matrix.transport, 'RabbitMQ')
+        if: matrix.RabbitMQ
         uses: Particular/setup-rabbitmq-action@v2.0.0
         with:
           connection-string-name: ServiceControl_TransportTests_RabbitMQ_ConnectionString
           registry-username: ${{ secrets.DOCKERHUB_USERNAME }}
           registry-password: ${{ secrets.DOCKERHUB_TOKEN }}
       - name: Setup Azure Service Bus
-        if: matrix.transport == 'NetStandardAzureServiceBus'
+        if: matrix.AzureServiceBus
         uses: Particular/setup-azureservicebus-action@v3.1.0
         with:
           connection-string-name: ServiceControl_TransportTests_ASBS_ConnectionString
@@ -238,7 +230,7 @@ jobs:
         env:
           REGION_OVERRIDE: eastus
       - name: Setup Azure Storage for message bodies
-        if: matrix.bodyStorage == 'AzureBlob'
+        if: matrix.AzureBlob
         uses: Particular/setup-azurestorage-action@v2.0.0
         with:
           connection-string-name: ServiceControl_MessageBody_Azure_ConnectionString
@@ -247,7 +239,7 @@ jobs:
         env:
           REGION_OVERRIDE: eastus
       - name: Start RavenDB
-        if: matrix.storage == 'LocalRavenDB'
+        if: matrix.LocalRavenDB
         run: |
           $gateway = docker network inspect bridge --format '{{(index .IPAM.Config 0).Gateway}}'
           if ($LASTEXITCODE -ne 0 -or -not $gateway) { throw 'Could not find the gateway of the Docker bridge network.' }
@@ -398,8 +390,19 @@ jobs:
           $Env:SC_CONTAINER_TESTS_REGISTRY = $Env:IMAGE_REGISTRY
 
           dotnet test tools/testing-tool/TestingTool.ContainerSmokeTests --configuration Release --logger GitHubActions
+      # The test fixture logs application containers before disposal; RavenDB logs during cleanup.
+      - name: Show infrastructure container logs
+        if: failure()
+        run: |
+          $names = docker ps --all --format '{{.Names}}' 2>$null
+          foreach ($name in @($names) | Where-Object { $_ -and $_ -ne 'sc-smoke-ravendb' }) {
+            Write-Output "::group::Container log $name"
+            docker logs --tail 500 $name 2>&1
+            Write-Output '::endgroup::'
+          }
+          exit 0
       - name: Delete S3 bucket
-        if: always() && matrix.bodyStorage == 'S3'
+        if: always() && matrix.S3
         env:
           # The bucket lives in the SQS region, not the database region the job environment keeps.
           BUCKET_REGION: ${{ secrets.AWS_REGION }}
@@ -413,7 +416,7 @@ jobs:
           aws s3 rb "s3://$Env:S3_BUCKET" --force --region $Env:BUCKET_REGION
           if ($LASTEXITCODE -ne 0) { throw "Could not delete the S3 bucket $Env:S3_BUCKET." }
       - name: Remove RavenDB
-        if: always() && matrix.storage == 'LocalRavenDB'
+        if: always() && matrix.LocalRavenDB
         run: |
           $container = docker ps --all --quiet --filter 'name=^/sc-smoke-ravendb$'
           if ($LASTEXITCODE -ne 0) { throw 'Could not look for the RavenDB container.' }

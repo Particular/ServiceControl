@@ -1,10 +1,75 @@
 [
-  {"name": "NetStandardAzureServiceBus-azure-sqlserver-AzureBlob", "storage": "AzureSqlServer", "transport": "NetStandardAzureServiceBus", "bodyStorage": "AzureBlob"},
-  {"name": "RabbitMQ.QuorumConventionalRouting-azure-postgresql-FileSystem", "storage": "AzurePostgreSQL", "transport": "RabbitMQ.QuorumConventionalRouting", "bodyStorage": "FileSystem"},
-  {"name": "AmazonSQS-aurora-postgresql-FileSystem", "storage": "AuroraPostgreSQL", "transport": "AmazonSQS", "bodyStorage": "FileSystem"},
-  {"name": "SQLServer-local-sqlserver-S3", "storage": "LocalSqlServer", "transport": "LocalSqlServer", "bodyStorage": "S3"},
-  {"name": "RabbitMQ.QuorumConventionalRouting-rds-sqlserver-FileSystem", "storage": "RdsSqlServer", "transport": "RabbitMQ.QuorumConventionalRouting", "bodyStorage": "FileSystem"},
-  {"name": "SQLServer-local-sqlserver-FileSystem", "storage": "LocalSqlServer", "transport": "LocalSqlServer", "bodyStorage": "FileSystem"},
-  {"name": "PostgreSQL-local-postgresql-FileSystem", "storage": "LocalPostgreSQL", "transport": "LocalPostgreSQL", "bodyStorage": "FileSystem"},
-  {"name": "RabbitMQ.QuorumConventionalRouting-local-ravendb-RavenDB", "storage": "LocalRavenDB", "transport": "RabbitMQ.QuorumConventionalRouting", "bodyStorage": "RavenDB"}
+  {
+    "name": "Azure Service Bus transport, Azure SQL Server storage, Azure Blob bodies",
+    "storage": "AzureSqlServer",
+    "transport": "NetStandardAzureServiceBus",
+    "bodyStorage": "AzureBlob",
+    "CloudDatabaseTarget": "azure-sqlserver",
+    "AzureLogin": true,
+    "AzureServiceBus": true,
+    "AzureBlob": true
+  },
+  {
+    "name": "RabbitMQ transport, Azure PostgreSQL storage, file system bodies",
+    "storage": "AzurePostgreSQL",
+    "transport": "RabbitMQ.QuorumConventionalRouting",
+    "bodyStorage": "FileSystem",
+    "CloudDatabaseTarget": "azure-postgresql",
+    "AzureLogin": true,
+    "RequiresWsl": true,
+    "RabbitMQ": true
+  },
+  {
+    "name": "Amazon SQS transport, Aurora PostgreSQL storage, file system bodies",
+    "storage": "AuroraPostgreSQL",
+    "transport": "AmazonSQS",
+    "bodyStorage": "FileSystem",
+    "CloudDatabaseTarget": "aurora-postgresql",
+    "AwsLogin": true
+  },
+  {
+    "name": "Local SQL Server transport, local SQL Server storage, S3 bodies",
+    "storage": "LocalSqlServer",
+    "transport": "LocalSqlServer",
+    "bodyStorage": "S3",
+    "AwsLogin": true,
+    "RequiresWsl": true,
+    "LocalSqlServer": true,
+    "S3": true
+  },
+  {
+    "name": "RabbitMQ transport, RDS SQL Server storage, file system bodies",
+    "storage": "RdsSqlServer",
+    "transport": "RabbitMQ.QuorumConventionalRouting",
+    "bodyStorage": "FileSystem",
+    "CloudDatabaseTarget": "rds-sqlserver",
+    "AwsLogin": true,
+    "RequiresWsl": true,
+    "RabbitMQ": true
+  },
+  {
+    "name": "Local SQL Server transport, local SQL Server storage, file system bodies",
+    "storage": "LocalSqlServer",
+    "transport": "LocalSqlServer",
+    "bodyStorage": "FileSystem",
+    "RequiresWsl": true,
+    "LocalSqlServer": true
+  },
+  {
+    "name": "Local PostgreSQL transport, local PostgreSQL storage, file system bodies",
+    "storage": "LocalPostgreSQL",
+    "transport": "LocalPostgreSQL",
+    "bodyStorage": "FileSystem",
+    "RequiresWsl": true,
+    "LocalPostgreSql": true
+  },
+  {
+    "name": "RabbitMQ transport, local RavenDB storage, RavenDB bodies",
+    "storage": "LocalRavenDB",
+    "transport": "RabbitMQ.QuorumConventionalRouting",
+    "bodyStorage": "RavenDB",
+    "RequiresWsl": true,
+    "RabbitMQ": true,
+    "LocalRavenDB": true
+  }
 ]

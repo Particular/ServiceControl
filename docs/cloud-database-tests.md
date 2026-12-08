@@ -17,12 +17,21 @@ The release workflow waits for the application images and the RavenDB database i
 
 The scenarios are the records in [`.github/cloud-database-scenarios.json`](../.github/cloud-database-scenarios.json), the authoritative list. The plan checks out the repository, reads the file, and emits the records unchanged as the job matrix. A manual run filters them by `name`; the `target` input lists `all` and every scenario name. Each record has these fields:
 
-- `name`: the job name and the `target` input choice, unique across the file.
+- `name`: the human-readable job name and `target` input choice, unique across the file. Each `target` choice repeats a name exactly.
 - `storage`: the database kind, one of `AzureSqlServer`, `AzurePostgreSQL`, `AuroraPostgreSQL`, `RdsSqlServer`, `LocalSqlServer`, `LocalPostgreSQL`, or `LocalRavenDB`. The `Local` kinds run as containers.
 - `transport`: `NetStandardAzureServiceBus`, `RabbitMQ.QuorumConventionalRouting`, `AmazonSQS`, `LocalSqlServer`, or `LocalPostgreSQL`.
 - `bodyStorage`: `FileSystem`, `AzureBlob`, `S3`, or `RavenDB`.
+- `CloudDatabaseTarget`: present only for managed storage. One of `azure-sqlserver`, `azure-postgresql`, `aurora-postgresql`, or `rds-sqlserver`, passed unchanged to the `cloud-database` action. The `Provision database` step runs when it is set.
+- Setup flags, each either `true` or omitted. The workflow `if` conditions read them directly, so each one is precomputed from the fields above:
+  - `AzureLogin`: an `Azure*` storage, the `NetStandardAzureServiceBus` transport, or `AzureBlob` bodies.
+  - `AwsLogin`: `AuroraPostgreSQL` or `RdsSqlServer` storage, the `AmazonSQS` transport, or `S3` bodies. It sets the AWS credentials.
+  - `RequiresWsl`: a SQL Server or PostgreSQL container, or a RabbitMQ transport.
+  - `LocalSqlServer` and `LocalPostgreSql`: the container serves as storage or transport.
+  - `RabbitMQ`, `AzureServiceBus`, `AzureBlob`: the matching installer runs.
+  - `LocalRavenDB`: the RavenDB container starts and is removed afterwards.
+  - `S3`: the bucket is deleted afterwards.
 
-The workflow steps select on these values directly. The `cloud-database` action runs for the four managed storage kinds, which map to its `azure-sqlserver`, `azure-postgresql`, `aurora-postgresql`, and `rds-sqlserver` targets. The Azure login runs for an `Azure*` storage, the `NetStandardAzureServiceBus` transport, or `AzureBlob` bodies. The AWS credentials are set for `AuroraPostgreSQL` or `RdsSqlServer` storage, the `AmazonSQS` transport, or `S3` bodies. The SQL Server and PostgreSQL container installers run when either `storage` or `transport` is the matching `Local` kind. The smoke-test step translates the kinds to ServiceControl's persistence and transport identifiers (`SQLServer`, `PostgreSQL`, or `RavenDB`). The plan fails when a field is missing, a name repeats, or a `storage`, `transport`, or `bodyStorage` value is not supported.
+The smoke-test step reads `storage`, `transport`, and `bodyStorage` and translates the kinds to ServiceControl's persistence and transport identifiers (`SQLServer`, `PostgreSQL`, or `RavenDB`).
 
 The list covers the testing tool's supported transports, persistence providers, and available body stores without testing every combination. Managed resources use same-cloud combinations where possible; repeated transports use local containers. The local SQL Server container uses CI's setup action with full-text search enabled. Each SQL Server and PostgreSQL container scenario uses the same container for transport and storage. The tool does not support Azure Storage Queues, IBM MQ, or MSMQ, so those CI transport categories are outside this smoke-test list.
 
@@ -35,6 +44,10 @@ The S3 scenario needs `s3:CreateBucket`, `s3:DeleteBucket`, `s3:ListBucket`, `s3
 The Amazon SQS scenario uses the `AWS_REGION` secret and the `GHA-<run id>` queue prefix from `ci.yml`. It applies the same prefix to SNS topics for run isolation. The smoke-test step overrides its process's region; database provisioning and post-step teardown retain `AWS_DATABASE_REGION`.
 
 The workflow delegates queue deletion to the [Amazon SQS cleanup workflow](https://github.com/Particular/NServiceBus.AmazonSQS/blob/master/.github/workflows/tests-cleanup.yml). That job must target the same AWS account and region; this repository does not verify its secrets. It does not delete SNS topics. The plan warns that the scenario leaves its prefixed topics behind.
+
+## Logs on failure
+
+The test fixture prints the ServiceControl container logs when the run ends, and the start-up failure message includes them. The RavenDB container's logs print before it is removed. When any earlier step fails, the `Show infrastructure container logs` step prints the last 500 lines of every other container still on the runner, such as SQL Server, PostgreSQL, and RabbitMQ, before cleanup. It reads `docker logs` without inspecting container environment variables and ignores Docker log retrieval failures. Managed cloud databases and services have no container, so the job has no logs for them, and a container a setup action removes itself leaves none.
 
 ## AWS permissions
 
