@@ -36,6 +36,8 @@ flowchart LR
 The end goal is simple: **either all the data comes across, or you explicitly give up on a named part of it.**
 
 - **Each *category* of data is in one of five states:** Copying, Done, Failed, Abandoned, or Paused, which only an optional category can be.
+- **The copier copies one optional category at a time.** `GET /api/migration` reports `copying` for the category the copier is on and `waiting` for every other optional category that is not finished, and for all of them while the copier is not running. A waiting category accepts the same actions as a copying one. The page counts them apart as `optional.copying` and `optional.waiting`.
+- **A category that must follow another waits until the other is Done or Abandoned.** The copier stores it as Blocked, which is not an error: the category reports `waiting` with `has_error` false and no `last_error`, and the copier tries it again on its next pass.
 - **A category goes Failed when something went wrong**, for example a row it could not copy. It stays Failed. `--migration-status` shows its skip count and any error that stopped it, and the copy lists the rows it skipped as faults, by id and reason, when it ends.
 - **For a required category, `--start-data-migration` asks you what to do**, with ServiceControl stopped:
   - Retry, after fixing the cause: the run copies the category again.
@@ -390,6 +392,15 @@ A category is *Failed* when something went wrong. What it copied stays committed
 
 Some losses still leave a category Done. Nothing counts RavenDB during the copy, so a read that ends early still ends Done, and only verify finds it afterwards.
 
+### Categories that depend on another
+
+A category in `MigrationCategoryRegistry` can depend on another category in one of two ways:
+
+- **Data link** (`MustFollow` with `MustFollowIsDataLink`): the child's rows need the parent's rows. The child waits until the parent is finished, and abandoning the parent abandons the child. Endpoint settings depend on known endpoints this way, and throughput history depends on licensing endpoint records.
+- **Order only** (`MustFollow` alone): the child waits until the parent is Done or Abandoned and then copies all its rows. A child row whose parent row never reached SQL is copied anyway, and a sweep removes it after the migration finishes, see [Rows removed after the copy](#rows-removed-after-the-copy). Group comments depend on unresolved failed messages this way.
+
+Order only copies rows that the sweep later deletes, so it suits only a child with few rows. Group comments qualify: RavenDB holds at most one comment per failure group, and the number of groups grows with the number of distinct failure classifications, not with the number of failed messages. A new category whose rows depend on another category's rows must use a data link if its row count can grow with the parent's, or filter its rows against SQL while it copies. The engine has no such filter, so the change that adds such a category also adds the filter.
+
 ### Retry and abandon
 
 `--start-data-migration` offers retry and abandon for each Failed required category, in its *Failed categories* step. Without a console it takes the answer from an argument instead.
@@ -420,7 +431,7 @@ An optional category that an error left copying resumes by itself on the next st
 
 - **The run offers abandon for a Failed required category.** The run shows what is lost, and you type `ABANDON` to confirm. An `--abandon` argument does not ask.
 - **Abandon a required category only after a copy has failed and a retry did not help.** Until ServiceControl first opens on SQL, going back to RavenDB loses nothing.
-- **Abandoning cascades** to throughput history (from licensing endpoint records) and endpoint settings (from known endpoints), and the run names each before you confirm. Group comments are not abandoned with unresolved failed messages, but they stay Copying until the unresolved failed messages are Done or Abandoned.
+- **Abandoning cascades** to throughput history (from licensing endpoint records) and endpoint settings (from known endpoints), and the run names each before you confirm. Group comments are not abandoned with unresolved failed messages, but they stay Waiting until the unresolved failed messages are Done or Abandoned.
 - **Cancel in ServicePulse abandons every optional category that is not finished in one step**, including any never started, without stopping ServiceControl.
 - **A category that failed only on [skips no retry can fix](#skipped-rows) should be abandoned, not retried.** If it stopped early at the threshold, raise the threshold and retry first, because abandoning gives up every unread row too.
 
@@ -525,7 +536,7 @@ The background copy is steered from the Data migration page in ServicePulse, whi
 - **Settings are read fresh at every start**, except that a started windowed category keeps its stored window.
 - **Progress of the required copy shows on the console of `--start-data-migration` and in `--migration-status`.** Outside a container, that command logs to its own file for each run, not to `logfile.txt`.
 - **Progress of the background copy shows on the ServicePulse Data migration page, in the ServiceControl log and in `--migration-status`.** The event log, which ServicePulse shows on the Events page, records every action taken on the background copy, when a category fails and when RavenDB cannot be reached. There is no migration custom check, but the retention custom check fails while any category is unfinished, see [Retention during migration](#retention-during-migration).
-- **The page shows a percentage and the time left only when the source can estimate a category.** The estimate counts the rows from the category's copies-from date to the newest from RavenDB's indexes, without reading them, when the category first runs, and again on the next run after a date change that makes it read again. The rate is the rows per second of the current run on the category the copier is running.
+- **The page shows a percentage and the time left only when the source can estimate a category.** The estimate counts the rows from the category's copies-from date to the newest from RavenDB's indexes, without reading them, when the category is started, so a category the copier has not reached shows its total, and again in the request of a date change that makes it read again. When the source cannot give an estimate then, the copier estimates the category when it reaches it. `GET /api/migration` never queries RavenDB. The rate is the rows per second of the current run on the category the copier is running.
 - **ServicePulse controls the background copy through the ServiceControl API**, see [Controlling the background copy](#controlling-the-background-copy). The required copy has no API, because ServiceControl is closed while it runs.
 
 ## Where the copy changes data

@@ -45,7 +45,7 @@ sealed class MigrationApiHarness : IDisposable
         }
 
         Services = services.BuildServiceProvider();
-        Api = new MigrationApi(Services, Settings, new SourceFactory(sourceSupports ?? [.. MigrationCategoryRegistry.All.Select(category => category.Id)]), Coordinator, domainEvents ?? Events, Clock, NullLogger<MigrationApi>.Instance);
+        Api = new MigrationApi(Services, Settings, new SourceFactory(this, sourceSupports ?? [.. MigrationCategoryRegistry.All.Select(category => category.Id)]), Coordinator, domainEvents ?? Events, Clock, NullLogger<MigrationApi>.Instance);
     }
 
     /// <summary>
@@ -60,6 +60,17 @@ sealed class MigrationApiHarness : IDisposable
     public Func<MigrationCheckpoint, Task>? BeforeUpsert { get; set; }
 
     public int UpsertsByTheApi { get; private set; }
+
+    /// <summary>
+    /// What the source estimates for a category, by id. A category without an entry has no cheap count, so its estimate is null.
+    /// </summary>
+    public Dictionary<string, long> Estimates { get; } = [];
+
+    /// <summary>The category and copies-from date of every estimate the API asked the source for, in order.</summary>
+    public List<(string CategoryId, DateTime? CopiesFrom)> EstimateCalls { get; } = [];
+
+    /// <summary>How many times the API opened the source.</summary>
+    public int SourceOpens { get; set; }
 
     /// <summary>
     /// Runs after the API records or clears the cancel marker, so a test can cancel the request once the marker
@@ -178,15 +189,15 @@ sealed class MigrationApiHarness : IDisposable
         }
     }
 
-    sealed class SourceFactory(IReadOnlyCollection<string> supportedCategoryIds) : IMigrationSourceFactory
+    sealed class SourceFactory(MigrationApiHarness harness, IReadOnlyCollection<string> supportedCategoryIds) : IMigrationSourceFactory
     {
-        public IMigrationSource CreateSource(SettingsRootNamespace settingsRoot) => new SupportedIdsOnlySource(supportedCategoryIds);
+        public IMigrationSource CreateSource(SettingsRootNamespace settingsRoot) => new SupportedIdsOnlySource(harness, supportedCategoryIds);
     }
 
     /// <summary>
-    /// Answers the one question the API asks before Open, and refuses everything else, so a test fails loudly if the API ever reads the source.
+    /// Answers the questions the API asks: the supported ids before Open, and the estimate an action takes after it. It refuses everything else, so a test fails loudly if the API ever reads the source.
     /// </summary>
-    sealed class SupportedIdsOnlySource(IReadOnlyCollection<string> supportedCategoryIds) : IMigrationSource
+    sealed class SupportedIdsOnlySource(MigrationApiHarness harness, IReadOnlyCollection<string> supportedCategoryIds) : IMigrationSource
     {
         public IReadOnlyCollection<string> SupportedCategoryIds => supportedCategoryIds;
 
@@ -194,7 +205,11 @@ sealed class MigrationApiHarness : IDisposable
 
         public ValueTask DisposeAsync() => ValueTask.CompletedTask;
 
-        public Task Open(CancellationToken cancellationToken = default) => throw new NotSupportedException("The status API must not open the source.");
+        public Task Open(CancellationToken cancellationToken = default)
+        {
+            harness.SourceOpens++;
+            return Task.CompletedTask;
+        }
 
         public IReadOnlyList<IMigrationStartupCheck> ContributedChecks(MigrationCategoryKind copying) => throw new NotSupportedException("The status API must not open the source.");
 
@@ -208,7 +223,11 @@ sealed class MigrationApiHarness : IDisposable
 
         public IAsyncEnumerable<MigrationBatch> ReadNewestFirst(MigrationCategory category, MigrationDateCursor? resumeAfter, DateTime? copiesFrom, int batchSize, CancellationToken cancellationToken = default) => throw new NotSupportedException("The status API must not open the source.");
 
-        public Task<long?> EstimateCount(MigrationCategory category, DateTime? copiesFrom, CancellationToken cancellationToken = default) => throw new NotSupportedException("The status API must not open the source.");
+        public Task<long?> EstimateCount(MigrationCategory category, DateTime? copiesFrom, CancellationToken cancellationToken = default)
+        {
+            harness.EstimateCalls.Add((category.Id, copiesFrom));
+            return Task.FromResult(harness.Estimates.TryGetValue(category.Id, out var total) ? total : (long?)null);
+        }
 
         public Task<MigrationBody?> ReadBody(MigrationCategory category, string sourceId, CancellationToken cancellationToken = default) => throw new NotSupportedException("The status API must not open the source.");
     }

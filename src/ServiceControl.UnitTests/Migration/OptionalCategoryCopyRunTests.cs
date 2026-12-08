@@ -99,6 +99,49 @@ class OptionalCategoryCopyRunTests
     }
 
     [Test]
+    public async Task A_run_stores_the_source_total_when_it_starts_a_category_before_the_copier_reaches_it()
+    {
+        var inner = new InMemoryMigrationSource();
+        var source = new RefusingSource(inner, new InvalidOperationException("The RavenDB index EventLogItems/ByRaisedAt is missing"));
+        source.FinishDisposing();
+        using var harness = new Harness(source: source);
+        await harness.Store.Upsert(Checkpoint(MigrationCategoryIds.KnownEndpoints, MigrationCategoryState.Complete));
+        inner.Seed(MigrationCategoryIds.GroupComments, [.. Enumerable.Range(1, 2).Select(index => new MigrationRow($"GroupComment/{index}", new object(), new Dictionary<string, object?>()))]);
+
+        var outcome = await harness.Run();
+        var row = await harness.Store.Read(MigrationCategoryIds.GroupComments);
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(outcome, Is.EqualTo(OptionalCategoryCopyOutcome.Stopped));
+            Assert.That(row!.State, Is.EqualTo(MigrationCategoryState.NotStarted));
+            Assert.That(row.SourceTotal, Is.EqualTo(2));
+            Assert.That(inner.EstimateCalls.Select(call => call.CategoryId), Is.EqualTo(new[] { MigrationCategoryIds.UnresolvedFailedMessages, MigrationCategoryIds.GroupComments, MigrationCategoryIds.EventLog, MigrationCategoryIds.ArchivedAndResolvedFailedMessages }));
+            Assert.That(inner.EstimateCalls.Single(call => call.CategoryId == MigrationCategoryIds.EventLog).CopiesFrom, Is.EqualTo(MigrationCheckpointRules.CopiesFromOf((await harness.Store.Read(MigrationCategoryIds.EventLog))!)));
+        }
+    }
+
+    [Test]
+    public async Task A_run_starts_a_category_without_a_total_when_the_estimate_fails()
+    {
+        var inner = new InMemoryMigrationSource { EstimateFailure = new InvalidOperationException("The index is stale") };
+        var source = new RefusingSource(inner, new InvalidOperationException("The RavenDB index EventLogItems/ByRaisedAt is missing"));
+        source.FinishDisposing();
+        using var harness = new Harness(source: source);
+        await harness.Store.Upsert(Checkpoint(MigrationCategoryIds.KnownEndpoints, MigrationCategoryState.Complete));
+        inner.Seed(MigrationCategoryIds.GroupComments, [new MigrationRow("GroupComment/1", new object(), new Dictionary<string, object?>())]);
+
+        _ = await harness.Run();
+        var row = await harness.Store.Read(MigrationCategoryIds.GroupComments);
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(row!.State, Is.EqualTo(MigrationCategoryState.NotStarted));
+            Assert.That(row.SourceTotal, Is.Null);
+        }
+    }
+
+    [Test]
     public async Task A_run_leaves_a_category_this_build_cannot_copy_unstarted_and_the_run_waiting()
     {
         using var harness = new Harness();

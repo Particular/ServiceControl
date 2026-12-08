@@ -21,6 +21,7 @@
     "abandoned": 0,
     "failed": 0,
     "copying": 1,
+    "waiting": 0,
     "paused": 0,
     "copied_count": 187648,
     "skipped_count": 12,

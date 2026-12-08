@@ -101,7 +101,7 @@ class MigrationApiTests
             Assert.That(row.StartedAt, Is.EqualTo(harness.Now));
             Assert.That(row.CopiesFrom, Is.EqualTo(EventLogEarliest), "the start of the UTC day one event retention period ago");
             var eventLog = Category(response.Status!, MigrationCategoryIds.EventLog);
-            Assert.That(eventLog.OperatorState, Is.EqualTo(Contracts.MigrationOperatorState.Copying));
+            Assert.That(eventLog.OperatorState, Is.EqualTo(Contracts.MigrationOperatorState.Waiting));
             Assert.That(eventLog.AvailableActions, Is.EqualTo(new[] { Contracts.MigrationAction.Pause, Contracts.MigrationAction.Abandon }));
             Assert.That(eventLog.CopyRange!.CopiesFrom, Is.EqualTo(EventLogEarliest));
             var started = harness.Events.RaisedEvents.OfType<MigrationCategoryStarted>().Single();
@@ -125,6 +125,52 @@ class MigrationApiTests
             Assert.That(row!.StartedWindowSeconds, Is.EqualTo((long)(harness.Now - date).TotalSeconds));
             Assert.That(row.CopiesFrom, Is.EqualTo(date));
             Assert.That(harness.Events.RaisedEvents.OfType<MigrationCategoryStarted>().Single().CopiesFrom, Is.EqualTo(date));
+        }
+    }
+
+    [Test]
+    public async Task Starting_a_category_stores_the_estimate_for_its_date_so_it_shows_a_total_before_the_copier_reaches_it()
+    {
+        using var harness = await Migrated();
+        var date = new DateTime(2026, 11, 10, 0, 0, 0, DateTimeKind.Utc);
+        harness.Estimates[MigrationCategoryIds.EventLog] = 4200;
+
+        var response = await harness.Api.Start(MigrationCategoryIds.EventLog, date);
+        var row = await harness.Store.Read(MigrationCategoryIds.EventLog);
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(row!.SourceTotal, Is.EqualTo(4200));
+            Assert.That(harness.EstimateCalls, Is.EqualTo(new[] { (MigrationCategoryIds.EventLog, (DateTime?)date) }));
+            Assert.That(Category(response.Status!, MigrationCategoryIds.EventLog).SourceTotal, Is.EqualTo(4200));
+        }
+    }
+
+    [Test]
+    public async Task Starting_a_category_stores_no_total_when_the_source_has_no_estimate()
+    {
+        using var harness = await Migrated();
+
+        _ = await harness.Api.Start(MigrationCategoryIds.EventLog, null);
+
+        Assert.That((await harness.Store.Read(MigrationCategoryIds.EventLog))!.SourceTotal, Is.Null);
+    }
+
+    [Test]
+    public async Task Reading_the_status_does_not_open_the_source_or_estimate()
+    {
+        using var harness = await Migrated();
+        harness.Estimates[MigrationCategoryIds.EventLog] = 4200;
+        await harness.Api.Start(MigrationCategoryIds.EventLog, null);
+        harness.EstimateCalls.Clear();
+        var opensAfterStart = harness.SourceOpens;
+
+        _ = await harness.Api.GetStatus(includeErrors: true);
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(harness.EstimateCalls, Is.Empty);
+            Assert.That(harness.SourceOpens, Is.EqualTo(opensAfterStart));
         }
     }
 

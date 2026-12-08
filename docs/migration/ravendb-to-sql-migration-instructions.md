@@ -14,7 +14,7 @@ Run `--start-data-migration` with ServiceControl stopped to copy the data it nee
 > [!IMPORTANT]
 > Until ServiceControl opens, you can go back to RavenDB and lose nothing. After it opens, you cannot go back.
 
-The migration copies the data in categories, and each category is Copying, Done, Failed or Abandoned. An optional category can also be Paused. [The overview](ravendb-to-sql-migration-overview.md#when-something-goes-wrong-you-decide-what-happens-next) explains the categories and the states.
+The migration copies the data in categories, and each category is Copying, Done, Failed or Abandoned. An optional category can also be Paused. ServicePulse and `GET /api/migration` show an optional category that the copier has not reached as Waiting instead of Copying, and a category that must follow another is Waiting until the other is finished. Waiting is not an error. [The overview](ravendb-to-sql-migration-overview.md#when-something-goes-wrong-you-decide-what-happens-next) explains the categories and the states.
 
 The steps below follow this path:
 

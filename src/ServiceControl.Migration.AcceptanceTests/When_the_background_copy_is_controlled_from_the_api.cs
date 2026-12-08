@@ -54,6 +54,7 @@ class When_the_background_copy_is_controlled_from_the_api : MigrationApiAcceptan
             Assert.That(start.StatusCode, Is.EqualTo(HttpStatusCode.Accepted));
             Assert.That(start.Body.Outcome, Is.EqualTo(MigrationActionOutcome.Accepted));
             Assert.That(Category(start.Body.Status, MigrationCategoryIds.EventLog).CopyRange.CopiesFrom, Is.EqualTo(copiesFrom), "the response carries the status after the start");
+            Assert.That(Category(start.Body.Status, MigrationCategoryIds.EventLog).SourceTotal, Is.EqualTo(2), "the start estimates the category, so it shows its total before the copier reaches it");
 
             Assert.That(row.CopiesFrom, Is.EqualTo(copiesFrom), "the row keeps the date as a window back from its start");
             Assert.That(copied, Is.EquivalentTo(new[] { $"{SeededPrefix}0", $"{SeededPrefix}1" }), "an item raised on the date is copied and one a second older is not");
@@ -118,6 +119,32 @@ class When_the_background_copy_is_controlled_from_the_api : MigrationApiAcceptan
                 "The background data migration of EventLog was paused.",
                 "The background data migration of EventLog was resumed."
             }));
+        }
+    }
+
+    [Test]
+    public async Task A_category_waiting_for_the_one_it_must_follow_is_waiting_and_not_in_error()
+    {
+        await SeedRequiredCategoriesComplete();
+        await SeedCheckpoint(MigrationCategoryIds.UnresolvedFailedMessages, MigrationCategoryState.Paused);
+        await StartOptionalCategory(MigrationCategoryIds.GroupComments);
+        await RunHostUntilTheApiAnswers(builder => builder.MakeMigrationCategoriesUncopyable(MigrationCategoryIds.EventLog, MigrationCategoryIds.ArchivedAndResolvedFailedMessages));
+
+        await WaitUntil(
+            async () => (await ReadCheckpoint(MigrationCategoryIds.GroupComments)).State == MigrationCategoryState.Blocked,
+            "the copier visited the group comments and found the unresolved failed messages paused");
+
+        var status = await Status();
+        var groupComments = Category(status, MigrationCategoryIds.GroupComments);
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(groupComments.StoredState, Is.EqualTo(MigrationStoredState.Blocked));
+            Assert.That(groupComments.OperatorState, Is.EqualTo(MigrationOperatorState.Waiting));
+            Assert.That(groupComments.HasError, Is.False);
+            Assert.That(groupComments.LastError, Is.Null);
+            Assert.That(groupComments.AvailableActions, Is.EqualTo(new[] { MigrationAction.Pause, MigrationAction.Abandon }));
+            Assert.That(Category(status, MigrationCategoryIds.UnresolvedFailedMessages).OperatorState, Is.EqualTo(MigrationOperatorState.Paused));
         }
     }
 

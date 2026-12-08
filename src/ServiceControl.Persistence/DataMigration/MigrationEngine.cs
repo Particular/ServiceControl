@@ -112,7 +112,7 @@ public sealed class MigrationEngine(
                 var blocked = checkpoint with
                 {
                     State = MigrationCategoryState.Blocked,
-                    LastError = $"Blocked: {category.Id} must follow {mustFollowId}, which is {predecessorState}"
+                    LastError = null
                 };
 
                 logger.LogWarning("Category {CategoryId} did not run: it must follow {PredecessorId}, which is {PredecessorState}",
@@ -316,23 +316,8 @@ public sealed class MigrationEngine(
         return cursor;
     }
 
-    // The estimate only feeds a progress percentage, so a source that cannot give one must never stop the copy.
-    async Task<long?> Estimate(MigrationCategory category, DateTime? copiesFrom, CancellationToken cancellationToken)
-    {
-        try
-        {
-            return await source.EstimateCount(category, copiesFrom, cancellationToken);
-        }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-        {
-            throw;
-        }
-        catch (Exception ex)
-        {
-            logger.LogWarning(ex, "Could not estimate how many rows category {CategoryId} copies, so its progress shows no total until a later run estimates it", category.Id);
-            return null;
-        }
-    }
+    Task<long?> Estimate(MigrationCategory category, DateTime? copiesFrom, CancellationToken cancellationToken) =>
+        MigrationEstimate.Of(source, category, copiesFrom, logger, cancellationToken);
 
     async Task<MigrationCheckpoint> SettleExhausted(MigrationCheckpoint checkpoint, CancellationToken cancellationToken)
     {

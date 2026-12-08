@@ -96,6 +96,7 @@ static class OptionalCategoryCopyRun
         await using var source = sourceFactory.CreateSource(Settings.SettingsRootNamespace);
         var copyable = MigrationStartup.CopyableCategoryIds(source.SupportedCategoryIds, target.SupportedCategoryIds);
         var latest = MigrationCopiesFromRules.Latest(await readiness.HostOpenedAt(cancellationToken));
+        var estimator = new MigrationTotalEstimator(source, logger);
 
         foreach (var category in MigrationCheckpointRules.NotStartedOptional(rows).Where(category => copyable.Contains(category.Id)))
         {
@@ -108,7 +109,7 @@ static class OptionalCategoryCopyRun
 
             try
             {
-                started = await store.Upsert(MigrationOperatorCommands.StartRow(category.Id, now, copiesFrom), cancellationToken);
+                started = await store.Upsert(await estimator.WithTotal(category, MigrationOperatorCommands.StartRow(category.Id, now, copiesFrom), cancellationToken), cancellationToken);
             }
             catch (MigrationCheckpointConflictException)
             {

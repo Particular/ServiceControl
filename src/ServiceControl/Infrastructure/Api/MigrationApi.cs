@@ -163,7 +163,8 @@ sealed class MigrationApi(IServiceProvider services, Settings settings, IMigrati
 
             try
             {
-                after = await store.Upsert(MigrationOperatorCommands.MoveCopiesFromRow(before, requested, Now), CancellationToken.None);
+                var moved = MigrationOperatorCommands.MoveCopiesFromRow(before, requested, Now);
+                after = await store.Upsert(MigrationOperatorCommands.ReadsAgain(moved) ? await WithTotal(MigrationCategoryRegistry.Find(categoryId)!, moved, cancellationToken) : moved, CancellationToken.None);
             }
             catch (MigrationCheckpointConflictException)
             {
@@ -285,7 +286,7 @@ sealed class MigrationApi(IServiceProvider services, Settings settings, IMigrati
         var date = category.HasWindow
             ? MigrationCopiesFromRules.Normalize(copiesFrom) ?? MigrationCopiesFromRules.Earliest(RetentionFor(category.Id), now, MigrationCopiesFromRules.Latest(observed.HostOpenedAt))
             : null;
-        var started = await store.Upsert(MigrationOperatorCommands.StartRow(category.Id, now, date), cancellationToken);
+        var started = await store.Upsert(await WithTotal(category, MigrationOperatorCommands.StartRow(category.Id, now, date), cancellationToken), cancellationToken);
 
         await Raise(new MigrationCategoryStarted { StartedAt = now, CategoryId = category.Id, CopiesFrom = MigrationCheckpointRules.CopiesFromOf(started) }, cancellationToken);
 
@@ -505,6 +506,12 @@ sealed class MigrationApi(IServiceProvider services, Settings settings, IMigrati
         {
             logger.LogError(exception, "The {DomainEvent} event could not be raised. The action it reports has already taken effect.", typeof(T).Name);
         }
+    }
+
+    async Task<MigrationCheckpoint> WithTotal(MigrationCategory category, MigrationCheckpoint row, CancellationToken cancellationToken)
+    {
+        await using var source = sourceFactory.CreateSource(Settings.SettingsRootNamespace);
+        return await new MigrationTotalEstimator(source, logger).WithTotal(category, row, cancellationToken);
     }
 
     DateTime Now => timeProvider.GetUtcNow().UtcDateTime;
