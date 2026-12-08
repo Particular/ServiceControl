@@ -1,0 +1,75 @@
+[
+  {
+    "name": "Azure Service Bus transport, Azure SQL Server storage, Azure Blob bodies",
+    "storage": "AzureSqlServer",
+    "transport": "NetStandardAzureServiceBus",
+    "bodyStorage": "AzureBlob",
+    "CloudDatabaseTarget": "azure-sqlserver",
+    "AzureLogin": true,
+    "AzureServiceBus": true,
+    "AzureBlob": true
+  },
+  {
+    "name": "RabbitMQ transport, Azure PostgreSQL storage, file system bodies",
+    "storage": "AzurePostgreSQL",
+    "transport": "RabbitMQ.QuorumConventionalRouting",
+    "bodyStorage": "FileSystem",
+    "CloudDatabaseTarget": "azure-postgresql",
+    "AzureLogin": true,
+    "RequiresWsl": true,
+    "RabbitMQ": true
+  },
+  {
+    "name": "Amazon SQS transport, Aurora PostgreSQL storage, file system bodies",
+    "storage": "AuroraPostgreSQL",
+    "transport": "AmazonSQS",
+    "bodyStorage": "FileSystem",
+    "CloudDatabaseTarget": "aurora-postgresql",
+    "AwsLogin": true
+  },
+  {
+    "name": "SQL Server transport, SQL Server storage, S3 bodies",
+    "storage": "SqlServer",
+    "transport": "SqlServer",
+    "bodyStorage": "S3",
+    "AwsLogin": true,
+    "RequiresWsl": true,
+    "SqlServer": true,
+    "S3": true
+  },
+  {
+    "name": "RabbitMQ transport, RDS SQL Server storage, file system bodies",
+    "storage": "RdsSqlServer",
+    "transport": "RabbitMQ.QuorumConventionalRouting",
+    "bodyStorage": "FileSystem",
+    "CloudDatabaseTarget": "rds-sqlserver",
+    "AwsLogin": true,
+    "RequiresWsl": true,
+    "RabbitMQ": true
+  },
+  {
+    "name": "SQL Server transport, SQL Server storage, file system bodies",
+    "storage": "SqlServer",
+    "transport": "SqlServer",
+    "bodyStorage": "FileSystem",
+    "RequiresWsl": true,
+    "SqlServer": true
+  },
+  {
+    "name": "PostgreSQL transport, PostgreSQL storage, file system bodies",
+    "storage": "PostgreSQL",
+    "transport": "PostgreSQL",
+    "bodyStorage": "FileSystem",
+    "RequiresWsl": true,
+    "PostgreSQL": true
+  },
+  {
+    "name": "RabbitMQ transport, RavenDB storage, RavenDB bodies",
+    "storage": "RavenDB",
+    "transport": "RabbitMQ.QuorumConventionalRouting",
+    "bodyStorage": "RavenDB",
+    "RequiresWsl": true,
+    "RabbitMQ": true,
+    "RavenDB": true
+  }
+]

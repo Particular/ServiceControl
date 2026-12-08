@@ -38,7 +38,7 @@ public class ContainerPlatformFixture
         }
 
         // Always print the logs: a token or credential problem shows up here even when every test passed.
-        TestContext.Progress.WriteLine(await Platform.GetLogs());
+        TestContext.Error.WriteLine(await Platform.GetLogs());
         await Platform.DisposeAsync();
     }
 }
