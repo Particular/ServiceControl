@@ -112,7 +112,6 @@ public sealed class MigrationEngine(
 
         var copiesFrom = checkpoint.CopiesFrom;
 
-        var isFirstBatch = true;
         // Per run, not the persisted totals: the skips an earlier run made stay on the row, so counting them
         // again would stop a run resumed from its cursor on its first batch.
         var skippedThisRun = 0L;
@@ -127,11 +126,6 @@ public sealed class MigrationEngine(
 
             await foreach (var batch in source.Read(category, copiesFrom, checkpoint.Cursor, batchSize, cancellationToken).WithCancellation(cancellationToken))
             {
-                if (!isFirstBatch && category.Kind == MigrationCategoryKind.Optional)
-                {
-                    await Pause(options.ThrottlePause, cancellationToken);
-                }
-                isFirstBatch = false;
                 rowsReadThisRun += batch.Rows.Count;
 
                 var batchToWrite = batch;
@@ -261,11 +255,6 @@ public sealed class MigrationEngine(
     // Halts log before settling: the store shares the target's database, so a failed save would hide the cause.
     Task<MigrationCheckpoint> Settle(MigrationCheckpoint settled, CancellationToken cancellationToken) =>
         checkpointStore.Upsert(settled with { SettledAt = timeProvider.GetUtcNow().UtcDateTime }, cancellationToken);
-
-    // Zero means no throttling, and it must return without waiting: against a fake clock
-    // nobody advances, even a zero-length wait never finishes.
-    Task Pause(TimeSpan duration, CancellationToken cancellationToken) =>
-        duration <= TimeSpan.Zero ? Task.CompletedTask : Task.Delay(duration, timeProvider, cancellationToken);
 
     static MigrationCheckpoint NotStarted(MigrationCategory category) =>
         new(category.Id, MigrationCategoryState.NotStarted, null, 0, 0, null, null, null, null, null, null);

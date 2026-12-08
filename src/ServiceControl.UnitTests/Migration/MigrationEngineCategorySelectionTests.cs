@@ -16,7 +16,7 @@ class MigrationEngineCategorySelectionTests
     {
         var checkpointStore = new InMemoryMigrationCheckpointStore();
         var target = new InMemoryMigrationTarget(checkpointStore);
-        var options = new MigrationEngineOptions(TimeSpan.FromSeconds(1), 5, 100);
+        var options = new MigrationEngineOptions(5, 100);
         return new MigrationEngine(new InMemoryMigrationSource(), target, checkpointStore, new FakeTimeProvider(), options, NullLogger<MigrationEngine>.Instance);
     }
 

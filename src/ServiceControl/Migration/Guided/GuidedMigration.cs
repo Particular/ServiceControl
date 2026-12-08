@@ -45,7 +45,7 @@ static class GuidedMigration
             return 1;
         }
 
-        run.Options = MigrationEngineOptions.ForRequiredCopy(Settings.SettingsRootNamespace);
+        run.Options = MigrationEngineOptions.FromSettings(Settings.SettingsRootNamespace);
 
         var number = 0;
 

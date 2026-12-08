@@ -284,7 +284,7 @@ class StoppedCopyExplanationTests
     static MigrationCategory[] Categories(params string[] categoryIds) => [.. categoryIds.Select(categoryId => MigrationCategoryRegistry.Find(categoryId)!)];
 
     static MigrationEngine Engine(InMemoryMigrationSource source, InMemoryMigrationTarget target, IMigrationCheckpointStore store, TimeProvider clock) =>
-        new(source, target, store, clock, new MigrationEngineOptions(TimeSpan.Zero, 5, 100), NullLogger<MigrationEngine>.Instance);
+        new(source, target, store, clock, new MigrationEngineOptions(5, 100), NullLogger<MigrationEngine>.Instance);
 
     static Settings NewSettings() =>
         new(transportType: "LearningTransport", storageType: "SQLServer", errorRetentionPeriod: TimeSpan.FromDays(10));
