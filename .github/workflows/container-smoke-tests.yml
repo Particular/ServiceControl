@@ -38,11 +38,11 @@ on:
           - "Azure Service Bus transport, Azure SQL Server storage, Azure Blob bodies"
           - "RabbitMQ transport, Azure PostgreSQL storage, file system bodies"
           - "Amazon SQS transport, Aurora PostgreSQL storage, file system bodies"
-          - "Local SQL Server transport, local SQL Server storage, S3 bodies"
+          - "SQL Server transport, SQL Server storage, S3 bodies"
           - "RabbitMQ transport, RDS SQL Server storage, file system bodies"
-          - "Local SQL Server transport, local SQL Server storage, file system bodies"
-          - "Local PostgreSQL transport, local PostgreSQL storage, file system bodies"
-          - "RabbitMQ transport, local RavenDB storage, RavenDB bodies"
+          - "SQL Server transport, SQL Server storage, file system bodies"
+          - "PostgreSQL transport, PostgreSQL storage, file system bodies"
+          - "RabbitMQ transport, RavenDB storage, RavenDB bodies"
 env:
   DOTNET_NOLOGO: true
   # Its own region rather than the AWS_REGION secret the SQS tests use: that one is at its VPC
@@ -200,14 +200,14 @@ jobs:
         uses: Particular/setup-wsl-action@v1.3.0
         timeout-minutes: 5
       - name: Setup SQL Server
-        if: matrix.LocalSqlServer
+        if: matrix.SqlServer
         uses: Particular/install-sql-server-action@v3.0.0
         with:
           connection-string-env-var: ServiceControl_Persistence_SqlServer_ConnectionString
           catalog: ServiceControl
           enable-full-text-search: true
       - name: Setup PostgreSQL
-        if: matrix.LocalPostgreSql
+        if: matrix.PostgreSQL
         uses: Particular/setup-postgres-action@v3.0.0
         with:
           connection-string-name: ServiceControl_Persistence_PostgreSql_ConnectionString
@@ -239,7 +239,7 @@ jobs:
         env:
           REGION_OVERRIDE: eastus
       - name: Start RavenDB
-        if: matrix.LocalRavenDB
+        if: matrix.RavenDB
         run: |
           $gateway = docker network inspect bridge --format '{{(index .IPAM.Config 0).Gateway}}'
           if ($LASTEXITCODE -ne 0 -or -not $gateway) { throw 'Could not find the gateway of the Docker bridge network.' }
@@ -285,17 +285,16 @@ jobs:
           switch -Wildcard ($Env:STORAGE) {
             '*SqlServer' { $persistence = 'SQLServer'; $provider = 'SqlServer' }
             '*PostgreSQL' { $persistence = 'PostgreSQL'; $provider = 'PostgreSql' }
-            'LocalRavenDB' { $persistence = 'RavenDB'; $provider = 'RavenDB' }
+            'RavenDB' { $persistence = 'RavenDB'; $provider = 'RavenDB' }
             default { throw "Unsupported storage '$Env:STORAGE'." }
           }
           $transportType = switch ($Env:TRANSPORT) {
-            'LocalSqlServer' { 'SQLServer' }
-            'LocalPostgreSQL' { 'PostgreSQL' }
+            'SqlServer' { 'SQLServer' }
             default { $Env:TRANSPORT }
           }
 
           # The installers export a localhost address, which is not the runner's from inside a container.
-          if ($Env:STORAGE -eq 'LocalSqlServer' -or $Env:TRANSPORT -eq 'LocalSqlServer') {
+          if ($Env:STORAGE -eq 'SqlServer' -or $Env:TRANSPORT -eq 'SqlServer') {
             $builder = [System.Data.Common.DbConnectionStringBuilder]::new()
             $builder.set_ConnectionString($Env:ServiceControl_Persistence_SqlServer_ConnectionString)
             if ($builder['Server'] -notin 'localhost', '127.0.0.1') { throw 'The SQL Server connection string does not address the local host.' }
@@ -303,7 +302,7 @@ jobs:
             Write-Output "::add-mask::$($builder.get_ConnectionString())"
             $Env:ServiceControl_Persistence_SqlServer_ConnectionString = $builder.get_ConnectionString()
           }
-          if ($Env:STORAGE -eq 'LocalPostgreSQL' -or $Env:TRANSPORT -eq 'LocalPostgreSQL') {
+          if ($Env:STORAGE -eq 'PostgreSQL' -or $Env:TRANSPORT -eq 'PostgreSQL') {
             $builder = [System.Data.Common.DbConnectionStringBuilder]::new()
             $builder.set_ConnectionString($Env:ServiceControl_Persistence_PostgreSql_ConnectionString)
             if ($builder['Host'] -notin 'localhost', '127.0.0.1') { throw 'The PostgreSQL connection string does not address the local host.' }
@@ -324,8 +323,8 @@ jobs:
               $config['CONNECTIONSTRING'] = "amqp://guest:guest@${gateway}:5672"
             }
             'NetStandardAzureServiceBus' { $config['CONNECTIONSTRING'] = $Env:ServiceControl_TransportTests_ASBS_ConnectionString }
-            'LocalSqlServer' { $config['CONNECTIONSTRING'] = $Env:ServiceControl_Persistence_SqlServer_ConnectionString }
-            'LocalPostgreSQL' {
+            'SqlServer' { $config['CONNECTIONSTRING'] = $Env:ServiceControl_Persistence_SqlServer_ConnectionString }
+            'PostgreSQL' {
               $config['CONNECTIONSTRING'] = $Env:ServiceControl_Persistence_PostgreSql_ConnectionString
               # Transport tables are addressed by quoted name, so a dotted queue name is one table.
               $Env:TestingTool__ServiceControlInputQueue = '"Particular.ServiceControl"'
@@ -416,7 +415,7 @@ jobs:
           aws s3 rb "s3://$Env:S3_BUCKET" --force --region $Env:BUCKET_REGION
           if ($LASTEXITCODE -ne 0) { throw "Could not delete the S3 bucket $Env:S3_BUCKET." }
       - name: Remove RavenDB
-        if: always() && matrix.LocalRavenDB
+        if: always() && matrix.RavenDB
         run: |
           $container = docker ps --all --quiet --filter 'name=^/sc-smoke-ravendb$'
           if ($LASTEXITCODE -ne 0) { throw 'Could not look for the RavenDB container.' }

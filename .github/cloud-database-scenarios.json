@@ -28,13 +28,13 @@
     "AwsLogin": true
   },
   {
-    "name": "Local SQL Server transport, local SQL Server storage, S3 bodies",
-    "storage": "LocalSqlServer",
-    "transport": "LocalSqlServer",
+    "name": "SQL Server transport, SQL Server storage, S3 bodies",
+    "storage": "SqlServer",
+    "transport": "SqlServer",
     "bodyStorage": "S3",
     "AwsLogin": true,
     "RequiresWsl": true,
-    "LocalSqlServer": true,
+    "SqlServer": true,
     "S3": true
   },
   {
@@ -48,28 +48,28 @@
     "RabbitMQ": true
   },
   {
-    "name": "Local SQL Server transport, local SQL Server storage, file system bodies",
-    "storage": "LocalSqlServer",
-    "transport": "LocalSqlServer",
+    "name": "SQL Server transport, SQL Server storage, file system bodies",
+    "storage": "SqlServer",
+    "transport": "SqlServer",
     "bodyStorage": "FileSystem",
     "RequiresWsl": true,
-    "LocalSqlServer": true
+    "SqlServer": true
   },
   {
-    "name": "Local PostgreSQL transport, local PostgreSQL storage, file system bodies",
-    "storage": "LocalPostgreSQL",
-    "transport": "LocalPostgreSQL",
+    "name": "PostgreSQL transport, PostgreSQL storage, file system bodies",
+    "storage": "PostgreSQL",
+    "transport": "PostgreSQL",
     "bodyStorage": "FileSystem",
     "RequiresWsl": true,
-    "LocalPostgreSql": true
+    "PostgreSQL": true
   },
   {
-    "name": "RabbitMQ transport, local RavenDB storage, RavenDB bodies",
-    "storage": "LocalRavenDB",
+    "name": "RabbitMQ transport, RavenDB storage, RavenDB bodies",
+    "storage": "RavenDB",
     "transport": "RabbitMQ.QuorumConventionalRouting",
     "bodyStorage": "RavenDB",
     "RequiresWsl": true,
     "RabbitMQ": true,
-    "LocalRavenDB": true
+    "RavenDB": true
   }
 ]

@@ -18,22 +18,22 @@ The release workflow waits for the application images and the RavenDB database i
 The scenarios are the records in [`.github/cloud-database-scenarios.json`](../.github/cloud-database-scenarios.json), the authoritative list. The plan checks out the repository, reads the file, and emits the records unchanged as the job matrix. A manual run filters them by `name`; the `target` input lists `all` and every scenario name. Each record has these fields:
 
 - `name`: the human-readable job name and `target` input choice, unique across the file. Each `target` choice repeats a name exactly.
-- `storage`: the database kind, one of `AzureSqlServer`, `AzurePostgreSQL`, `AuroraPostgreSQL`, `RdsSqlServer`, `LocalSqlServer`, `LocalPostgreSQL`, or `LocalRavenDB`. The `Local` kinds run as containers.
-- `transport`: `NetStandardAzureServiceBus`, `RabbitMQ.QuorumConventionalRouting`, `AmazonSQS`, `LocalSqlServer`, or `LocalPostgreSQL`.
+- `storage`: the database kind, one of `AzureSqlServer`, `AzurePostgreSQL`, `AuroraPostgreSQL`, `RdsSqlServer`, `SqlServer`, `PostgreSQL`, or `RavenDB`. The `SqlServer`, `PostgreSQL`, and `RavenDB` kinds run as containers.
+- `transport`: `NetStandardAzureServiceBus`, `RabbitMQ.QuorumConventionalRouting`, `AmazonSQS`, `SqlServer`, or `PostgreSQL`.
 - `bodyStorage`: `FileSystem`, `AzureBlob`, `S3`, or `RavenDB`.
 - `CloudDatabaseTarget`: present only for managed storage. One of `azure-sqlserver`, `azure-postgresql`, `aurora-postgresql`, or `rds-sqlserver`, passed unchanged to the `cloud-database` action. The `Provision database` step runs when it is set.
 - Setup flags, each either `true` or omitted. The workflow `if` conditions read them directly, so each one is precomputed from the fields above:
   - `AzureLogin`: an `Azure*` storage, the `NetStandardAzureServiceBus` transport, or `AzureBlob` bodies.
   - `AwsLogin`: `AuroraPostgreSQL` or `RdsSqlServer` storage, the `AmazonSQS` transport, or `S3` bodies. It sets the AWS credentials.
   - `RequiresWsl`: a SQL Server or PostgreSQL container, or a RabbitMQ transport.
-  - `LocalSqlServer` and `LocalPostgreSql`: the container serves as storage or transport.
+  - `SqlServer` and `PostgreSQL`: the container serves as storage or transport.
   - `RabbitMQ`, `AzureServiceBus`, `AzureBlob`: the matching installer runs.
-  - `LocalRavenDB`: the RavenDB container starts and is removed afterwards.
+  - `RavenDB`: the RavenDB container starts and is removed afterwards.
   - `S3`: the bucket is deleted afterwards.
 
 The smoke-test step reads `storage`, `transport`, and `bodyStorage` and translates the kinds to ServiceControl's persistence and transport identifiers (`SQLServer`, `PostgreSQL`, or `RavenDB`).
 
-The list covers the testing tool's supported transports, persistence providers, and available body stores without testing every combination. Managed resources use same-cloud combinations where possible; repeated transports use local containers. The local SQL Server container uses CI's setup action with full-text search enabled. Each SQL Server and PostgreSQL container scenario uses the same container for transport and storage. The tool does not support Azure Storage Queues, IBM MQ, or MSMQ, so those CI transport categories are outside this smoke-test list.
+The list covers the testing tool's supported transports, persistence providers, and available body stores without testing every combination. Managed resources use same-cloud combinations where possible; repeated transports use local containers. The SQL Server container uses CI's setup action with full-text search enabled. Each SQL Server and PostgreSQL container scenario uses the same container for transport and storage. The tool does not support Azure Storage Queues, IBM MQ, or MSMQ, so those CI transport categories are outside this smoke-test list.
 
 Conditional installer steps provision each dependency. The SQL Server, PostgreSQL, RabbitMQ, Azure Service Bus, and Azure storage-account installers are also used by CI. The single `Run container smoke tests` step then builds the settings file and per-instance body settings from the scenario's transport, storage, and body storage, and ends with `dotnet test --logger GitHubActions`, which reports results as annotations and in the job summary. Local services expose a Docker bridge address that both the runner and the ServiceControl containers can reach. The plan maps the registry once, and the workflow logs in to the selected registry with the Docker Hub credentials or the `GITHUB_TOKEN`. It passes the registry path to the tests as `SC_CONTAINER_TESTS_REGISTRY`. The RavenDB container uses `servicecontrol-ravendb` from the same registry path, with the same tag as the application images. It keeps the image's default server URL, the container's private address, and allows unsecured access from private networks. An unsecured RavenDB server whose URL falls outside the allowed range, such as `0.0.0.0`, answers every request with 503.
 
