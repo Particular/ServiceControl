@@ -103,7 +103,7 @@
 <text x="800" y="414" font-family="Consolas, 'Cascadia Mono', monospace" font-size="12" fill="#8fb4d8" font-weight="normal" text-anchor="start">SelectCategories(kind)</text>
 <text x="800" y="432" font-family="Consolas, 'Cascadia Mono', monospace" font-size="12" fill="#8fb4d8" font-weight="normal" text-anchor="start">RunCategoryAsync(category)</text>
 <text x="800" y="450" font-family="Consolas, 'Cascadia Mono', monospace" font-size="12" fill="#8fb4d8" font-weight="normal" text-anchor="start">batch loop, halt threshold,</text>
-<text x="800" y="468" font-family="Consolas, 'Cascadia Mono', monospace" font-size="12" fill="#8fb4d8" font-weight="normal" text-anchor="start">throttle, body read attempts</text>
+<text x="800" y="468" font-family="Consolas, 'Cascadia Mono', monospace" font-size="12" fill="#8fb4d8" font-weight="normal" text-anchor="start">body read attempts</text>
 <rect x="784" y="492" width="320" height="94" rx="6" fill="#141f33" stroke="#4fbf9f" stroke-width="1.5"/>
 <text x="800" y="518" font-family="'Segoe UI', Arial, sans-serif" font-size="15" fill="#e6edf7" font-weight="bold" text-anchor="start">MigrationCategoryRegistry</text>
 <text x="800" y="540" font-family="Consolas, 'Cascadia Mono', monospace" font-size="12" fill="#8fb4d8" font-weight="normal" text-anchor="start">19 MigrationCategory records</text>
@@ -111,9 +111,8 @@
 <text x="800" y="576" font-family="Consolas, 'Cascadia Mono', monospace" font-size="12" fill="#8fb4d8" font-weight="normal" text-anchor="start">MustFollow sets the order</text>
 <rect x="784" y="600" width="320" height="94" rx="6" fill="#141f33" stroke="#4fbf9f" stroke-width="1.5"/>
 <text x="800" y="626" font-family="'Segoe UI', Arial, sans-serif" font-size="15" fill="#e6edf7" font-weight="bold" text-anchor="start">MigrationEngineOptions</text>
-<text x="800" y="648" font-family="Consolas, 'Cascadia Mono', monospace" font-size="12" fill="#8fb4d8" font-weight="normal" text-anchor="start">ThrottlePause</text>
-<text x="800" y="666" font-family="Consolas, 'Cascadia Mono', monospace" font-size="12" fill="#8fb4d8" font-weight="normal" text-anchor="start">HaltThresholdPercent</text>
-<text x="800" y="684" font-family="Consolas, 'Cascadia Mono', monospace" font-size="12" fill="#8fb4d8" font-weight="normal" text-anchor="start">HaltThresholdMinimum</text>
+<text x="800" y="648" font-family="Consolas, 'Cascadia Mono', monospace" font-size="12" fill="#8fb4d8" font-weight="normal" text-anchor="start">HaltThresholdPercent</text>
+<text x="800" y="666" font-family="Consolas, 'Cascadia Mono', monospace" font-size="12" fill="#8fb4d8" font-weight="normal" text-anchor="start">HaltThresholdMinimum</text>
 <rect x="784" y="708" width="320" height="94" rx="6" fill="#141f33" stroke="#4fbf9f" stroke-width="1.5"/>
 <text x="800" y="734" font-family="'Segoe UI', Arial, sans-serif" font-size="15" fill="#e6edf7" font-weight="bold" text-anchor="start">Reporting</text>
 <text x="800" y="756" font-family="Consolas, 'Cascadia Mono', monospace" font-size="12" fill="#8fb4d8" font-weight="normal" text-anchor="start">MigrationVerification</text>
