@@ -167,6 +167,10 @@ sealed class MigrationApiHarness : IDisposable
 
         public Task ClearCancelRequested(CancellationToken cancellationToken = default) => Written(harness.Readiness.ClearCancelRequested(cancellationToken));
 
+        public Task<DateTime?> AcknowledgedAt(CancellationToken cancellationToken = default) => harness.Readiness.AcknowledgedAt(cancellationToken);
+
+        public Task RecordAcknowledged(CancellationToken cancellationToken = default) => Written(harness.Readiness.RecordAcknowledged(cancellationToken));
+
         async Task Written(Task write)
         {
             await write;

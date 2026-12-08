@@ -105,6 +105,35 @@ class MigrationApiContractApprovals
             Copier(MigrationCopierRunState.Idle, startedAt: CopierStarted, stoppedAt: OperatorActed.AddSeconds(2)))));
 
     [Test]
+    public void Acknowledged() =>
+        Approver.Verify(Json(Status(
+            [.. RequiredDone(), .. Background(ArchivedAbandoned), FromANewerBuild],
+            Copier(MigrationCopierRunState.Idle, startedAt: CopierStarted, stoppedAt: OperatorActed.AddSeconds(2)),
+            acknowledgedAt: OperatorActed.AddSeconds(3))));
+
+    [Test]
+    public async Task AcknowledgeOutcomes()
+    {
+        using var finished = Acting();
+        await SeedMigration(finished, Background(ArchivedAbandoned));
+
+        using var copying = Acting();
+        await SeedMigration(copying, Background(ArchivedInProgress));
+
+        using var ravenDb = new MigrationApiHarness(withStore: false, start: OperatorActed);
+
+        var outcomes = new Dictionary<string, Contracts.MigrationActionResponse>
+        {
+            ["accepted"] = await finished.Api.Acknowledge(),
+            ["not_available"] = await copying.Api.Acknowledge(),
+            ["not_available_once_acknowledged"] = await finished.Api.Acknowledge(),
+            ["not_supported"] = await ravenDb.Api.Acknowledge()
+        };
+
+        Approver.Verify(Json(outcomes));
+    }
+
+    [Test]
     public async Task ActionOutcomes()
     {
         using var notStarted = Acting();
@@ -206,8 +235,9 @@ class MigrationApiContractApprovals
         DateTime? hostOpenedAt = null,
         DateTime? cancelRequestedAt = null,
         IReadOnlyCollection<string>? copyable = null,
-        bool includeErrors = true) =>
-        MigrationStatusProjection.Build(rows, hostOpenedAt ?? (rows.Count == 0 ? null : HostOpened), cancelRequestedAt, copier, copyable ?? EveryCategory, Retention, OperatorActed, includeErrors);
+        bool includeErrors = true,
+        DateTime? acknowledgedAt = null) =>
+        MigrationStatusProjection.Build(rows, hostOpenedAt ?? (rows.Count == 0 ? null : HostOpened), cancelRequestedAt, copier, copyable ?? EveryCategory, Retention, OperatorActed, includeErrors, acknowledgedAt);
 
     static TimeSpan? Retention(string categoryId) =>
         MigrationCopiesFromRules.RetentionFor(categoryId, MigrationApiHarness.Settings.EventsRetentionPeriod, MigrationApiHarness.Settings.ErrorRetentionPeriod);

@@ -9,7 +9,7 @@ using ServiceControl.Persistence.DataMigration;
 
 /// <summary>
 /// What a SQL Server or PostgreSQL database has to be before a copy writes to it, and the markers kept in it: the
-/// stamp saying a host has opened on it since, and the operator's request to cancel the background copy. Each marker
+/// stamp saying a host has opened on it since, the operator's request to cancel the background copy, and the operator's acknowledgement of the finished copy. Each marker
 /// is a row in the settings table, so it survives a restart and belongs to the database rather than to the instance.
 /// </summary>
 public class EFCoreMigrationTargetReadiness(
@@ -68,6 +68,12 @@ public class EFCoreMigrationTargetReadiness(
 
     public Task ClearCancelRequested(CancellationToken cancellationToken = default) =>
         Clear(SettingKeys.MigrationBackgroundCopyCancelRequested, cancellationToken);
+
+    public Task<DateTime?> AcknowledgedAt(CancellationToken cancellationToken = default) =>
+        StampOf(SettingKeys.MigrationAcknowledged, cancellationToken);
+
+    public Task RecordAcknowledged(CancellationToken cancellationToken = default) =>
+        Stamp(SettingKeys.MigrationAcknowledged, cancellationToken);
 
     Task<DateTime?> StampOf(string key, CancellationToken cancellationToken) =>
         ExecuteWithDbContext((dbContext, token) => dbContext.GetSetting<DateTime?>(key, token), cancellationToken);

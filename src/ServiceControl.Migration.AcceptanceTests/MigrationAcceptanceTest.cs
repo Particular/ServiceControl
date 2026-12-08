@@ -424,6 +424,23 @@ abstract class MigrationAcceptanceTest
     // Stands in for ServicePulse starting an optional category with no window, which the host copies once it opens.
     protected Task StartOptionalCategory(string categoryId) => SeedCheckpoint(categoryId, MigrationCategoryState.NotStarted);
 
+    protected Task WaitUntilEveryOptionalCategoryIsFinished(params string[] except) =>
+        WaitUntil(
+            async () =>
+            {
+                foreach (var category in MigrationCategoryRegistry.All.Where(category => category.Kind == MigrationCategoryKind.Optional && !except.Contains(category.Id)))
+                {
+                    if (await ReadCheckpoint(category.Id) is not { } row || !row.State.IsFinished())
+                    {
+                        return false;
+                    }
+                }
+
+                return true;
+            },
+            "the background copy finished every optional category",
+            TimeSpan.FromMinutes(2));
+
     protected static async Task ExpectExitCode(Task<int> migration) =>
         Assert.That(await migration, Is.Zero, "the exit code of --start-data-migration, which its verify step sets");
 

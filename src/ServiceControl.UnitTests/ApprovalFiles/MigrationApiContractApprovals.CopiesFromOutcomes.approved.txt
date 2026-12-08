@@ -1695,7 +1695,9 @@
         "skipped_count": 12,
         "already_present_count": 50
       },
-      "available_actions": [],
+      "available_actions": [
+        "acknowledge"
+      ],
       "categories": [
         {
           "category_id": "KnownEndpoints",

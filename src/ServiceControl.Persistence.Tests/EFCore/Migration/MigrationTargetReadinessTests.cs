@@ -262,6 +262,25 @@ class MigrationTargetReadinessTests : PersistenceTestBase
         Assert.That(await Readiness.CancelRequestedAt(), Is.EqualTo(Now));
     }
 
+    [Test]
+    public async Task The_acknowledged_marker_is_absent_until_recorded_and_keeps_its_first_stamp()
+    {
+        Assert.That(await Readiness.AcknowledgedAt(), Is.Null, "a copy nobody acknowledged must not read as acknowledged");
+
+        await Readiness.RecordAcknowledged();
+        var acknowledgedAt = Now;
+
+        AdvanceClock(TimeSpan.FromHours(1));
+        await Readiness.RecordAcknowledged();
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(await Readiness.AcknowledgedAt(), Is.EqualTo(acknowledgedAt));
+            Assert.That(await ReadStamp(SettingKeys.MigrationAcknowledged), Is.EqualTo(acknowledgedAt));
+            Assert.That(await Readiness.CancelRequestedAt(), Is.Null);
+        }
+    }
+
     async Task<DateTime?> ReadStamp(string key)
     {
         using var scope = ServiceProvider.CreateScope();

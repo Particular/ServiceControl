@@ -14,9 +14,9 @@ using ServiceControl.Migration.Checks;
 using ServiceControl.Persistence.DataMigration;
 
 /// <summary>
-/// One run of the background copy, from reading the checkpoint rows to the outcome the copier loop acts on. A run copies
-/// the optional categories ServicePulse has started that are neither finished, Failed nor Paused, honours the cancel
-/// marker before it creates a source, copies under the coordinator's run token so the status API can stop it, and carries
+/// One run of the background copy, from reading the checkpoint rows to the outcome the copier loop acts on. A run starts
+/// every optional category this build can copy that has no row, as a start with no date would, then copies the optional
+/// categories that are neither finished, Failed nor Paused, honours the cancel marker before it creates a source, copies under the coordinator's run token so the status API can stop it, and carries
 /// out the abandon a cancel asks for once the engine has stopped. Its decisions at the start and the end of a run hold the
 /// coordinator's rows gate, which the status API holds for every action.
 /// </summary>
@@ -54,6 +54,11 @@ static class OptionalCategoryCopyRun
                 return await Abandon(services, store, readiness, timeProvider, logger, cancellationToken);
             }
 
+            if (MigrationCheckpointRules.NotStartedOptional(rows).Count > 0)
+            {
+                rows = await StartUnstarted(services, sourceFactory, store, readiness, timeProvider, rows, logger, cancellationToken);
+            }
+
             if (MigrationCheckpointRules.OutstandingOptional(rows).Count == 0)
             {
                 return OptionalCategoryCopyOutcome.Waiting;
@@ -78,6 +83,53 @@ static class OptionalCategoryCopyRun
             logger.LogError(exception, "The online migration stopped. ServiceControl remains available. Resume the category from ServicePulse or restart ServiceControl to try again.");
             return OptionalCategoryCopyOutcome.Stopped;
         }
+    }
+
+    static async Task<IReadOnlyList<MigrationCheckpoint>> StartUnstarted(IServiceProvider services, IMigrationSourceFactory sourceFactory, IMigrationCheckpointStore store, IMigrationTargetReadiness readiness, TimeProvider timeProvider, IReadOnlyList<MigrationCheckpoint> rows, ILogger logger, CancellationToken cancellationToken)
+    {
+        await new MigrationIsReleasedCheck(services.GetService<AllowUnreleasedMigration>()).Run(cancellationToken);
+
+        var settings = services.GetRequiredService<Settings>();
+        var domainEvents = services.GetRequiredService<IDomainEvents>();
+        var target = services.GetRequiredService<IMigrationTarget>();
+
+        await using var source = sourceFactory.CreateSource(Settings.SettingsRootNamespace);
+        var copyable = MigrationStartup.CopyableCategoryIds(source.SupportedCategoryIds, target.SupportedCategoryIds);
+        var latest = MigrationCopiesFromRules.Latest(await readiness.HostOpenedAt(cancellationToken));
+
+        foreach (var category in MigrationCheckpointRules.NotStartedOptional(rows).Where(category => copyable.Contains(category.Id)))
+        {
+            var now = timeProvider.GetUtcNow().UtcDateTime;
+            var copiesFrom = category.HasWindow
+                ? MigrationCopiesFromRules.Earliest(MigrationCopiesFromRules.RetentionFor(category.Id, settings.EventsRetentionPeriod, settings.ErrorRetentionPeriod), now, latest)
+                : null;
+
+            MigrationCheckpoint started;
+
+            try
+            {
+                started = await store.Upsert(MigrationOperatorCommands.StartRow(category.Id, now, copiesFrom), cancellationToken);
+            }
+            catch (MigrationCheckpointConflictException)
+            {
+                continue;
+            }
+
+            try
+            {
+                await domainEvents.Raise(new MigrationCategoryStarted { StartedAt = now, CategoryId = category.Id, CopiesFrom = MigrationCheckpointRules.CopiesFromOf(started) }, cancellationToken);
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (Exception exception)
+            {
+                logger.LogWarning(exception, "{CategoryId} started, but the MigrationCategoryStarted event could not be raised, so the activity feed does not show it.", category.Id);
+            }
+        }
+
+        return await store.ReadAll(cancellationToken);
     }
 
     static async Task<Plan> PlanRun(IServiceProvider services, IMigrationSourceFactory sourceFactory, IMigrationCheckpointStore store, TimeProvider timeProvider, IReadOnlyList<MigrationCheckpoint> rows, CancellationToken cancellationToken)

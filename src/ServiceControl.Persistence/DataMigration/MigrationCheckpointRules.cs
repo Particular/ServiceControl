@@ -108,8 +108,9 @@ public static class MigrationCheckpointRules
     /// in this process. <paramref name="copyableCategoryIds" /> are the categories this build has a reader and a writer for.
     /// A phase that needs the operator wins over one that does not: Copying, then Failed, then Paused, then Waiting, then NotStarted.
     /// A Blocked row is not Copying here, because it copies nothing until the category it must follow finishes.
+    /// A finished copy that the operator acknowledged is None, as if no migration had touched the database.
     /// </summary>
-    public static MigrationCopyPhase Phase(IReadOnlyList<MigrationCheckpoint> checkpoints, DateTime? cancelRequestedAt, IReadOnlyCollection<string> copyableCategoryIds)
+    public static MigrationCopyPhase Phase(IReadOnlyList<MigrationCheckpoint> checkpoints, DateTime? cancelRequestedAt, IReadOnlyCollection<string> copyableCategoryIds, DateTime? acknowledgedAt = null)
     {
         if (checkpoints.Count == 0)
         {
@@ -120,7 +121,7 @@ public static class MigrationCheckpointRules
 
         if (outstanding.Count == 0 && NotStartedOptional(checkpoints).Count == 0)
         {
-            return MigrationCopyPhase.Finished;
+            return acknowledgedAt is null ? MigrationCopyPhase.Finished : MigrationCopyPhase.None;
         }
 
         if (cancelRequestedAt is not null)
@@ -148,7 +149,8 @@ public static class MigrationCheckpointRules
 
     /// <summary>
     /// The actions on the whole background copy: cancel while anything is left to copy or start, and again while a cancel
-    /// is pending and the copier stopped, because only a cancel or a restart retries an abandon that stopped.
+    /// is pending and the copier stopped, because only a cancel or a restart retries an abandon that stopped. A finished copy
+    /// offers acknowledge, which <see cref="Phase" /> no longer reports as finished once it is taken.
     /// </summary>
     /// <param name="phase">The phase from <see cref="Phase" />.</param>
     /// <param name="copierStopped">Whether the copier in this process stopped on an error and waits to be woken.</param>
@@ -156,7 +158,8 @@ public static class MigrationCheckpointRules
     {
         MigrationCopyPhase.NotStarted or MigrationCopyPhase.Copying or MigrationCopyPhase.Paused or MigrationCopyPhase.Failed or MigrationCopyPhase.Waiting => [MigrationCopyAction.Cancel],
         MigrationCopyPhase.Cancelling when copierStopped => [MigrationCopyAction.Cancel],
-        MigrationCopyPhase.None or MigrationCopyPhase.Finished or MigrationCopyPhase.Cancelling => [],
+        MigrationCopyPhase.Finished => [MigrationCopyAction.Acknowledge],
+        MigrationCopyPhase.None or MigrationCopyPhase.Cancelling => [],
         _ => throw new ArgumentOutOfRangeException(nameof(phase), phase, "This build has no actions for that phase.")
     };
 

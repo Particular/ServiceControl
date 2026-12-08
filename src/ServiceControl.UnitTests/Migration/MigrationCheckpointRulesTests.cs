@@ -147,6 +147,26 @@ class MigrationCheckpointRulesTests
     }
 
     [Test]
+    public void A_finished_copy_that_was_acknowledged_has_no_phase_and_no_action()
+    {
+        var phase = MigrationCheckpointRules.Phase([.. OptionalIds.Select(id => Row(id, MigrationCategoryState.Complete))], null, OptionalIds, acknowledgedAt: Marker);
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(phase, Is.EqualTo(MigrationCopyPhase.None));
+            Assert.That(MigrationCheckpointRules.AvailableActions(phase, copierStopped: false), Is.Empty);
+        }
+    }
+
+    [Test]
+    public void An_acknowledgement_does_not_hide_a_copy_that_is_not_finished()
+    {
+        MigrationCheckpoint[] rows = [.. OptionalIds.Select(id => Row(id, MigrationCategoryState.Complete)).SkipLast(1), Row(OptionalIds[^1], MigrationCategoryState.InProgress)];
+
+        Assert.That(MigrationCheckpointRules.Phase(rows, null, OptionalIds, acknowledgedAt: Marker), Is.EqualTo(MigrationCopyPhase.Copying));
+    }
+
+    [Test]
     public void Finished_required_rows_with_no_optional_row_wait_for_the_optional_categories_to_start()
     {
         MigrationCheckpoint[] rows =
@@ -172,7 +192,7 @@ class MigrationCheckpointRulesTests
         using (Assert.EnterMultipleScope())
         {
             Assert.That(phase, Is.EqualTo(MigrationCopyPhase.Finished), "a marker left behind must not make a finished migration read as cancelling for ever");
-            Assert.That(MigrationCheckpointRules.AvailableActions(phase, copierStopped: false), Is.Empty);
+            Assert.That(MigrationCheckpointRules.AvailableActions(phase, copierStopped: false), Is.EqualTo(new[] { MigrationCopyAction.Acknowledge }));
         }
     }
 
@@ -253,7 +273,7 @@ class MigrationCheckpointRulesTests
             "nothing runs, and the operator can only abandon or cancel it");
 
     [TestCase(MigrationCopyPhase.None, false, new MigrationCopyAction[0])]
-    [TestCase(MigrationCopyPhase.Finished, false, new MigrationCopyAction[0])]
+    [TestCase(MigrationCopyPhase.Finished, false, new[] { MigrationCopyAction.Acknowledge })]
     [TestCase(MigrationCopyPhase.Cancelling, false, new MigrationCopyAction[0])]
     [TestCase(MigrationCopyPhase.Cancelling, true, new[] { MigrationCopyAction.Cancel }, TestName = "A cancel whose abandon stopped on an error is offered again")]
     [TestCase(MigrationCopyPhase.NotStarted, false, new[] { MigrationCopyAction.Cancel })]

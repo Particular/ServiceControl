@@ -133,8 +133,17 @@ sealed class RavenMigrationSource(RavenReadOnlySourceLifecycle lifecycle, TimePr
         {
             MigrationCategoryIds.ArchivedAndResolvedFailedMessages => await CountFailedMessages(MigrationCategoryRegistry.ArchivedAndResolvedStatuses, copiesFrom, cancellationToken),
             MigrationCategoryIds.EventLog => await CountEventLog(copiesFrom, cancellationToken),
+            MigrationCategoryIds.UnresolvedFailedMessages => await CountFailedMessages(MigrationCategoryRegistry.UnresolvedStatuses, null, cancellationToken),
+            MigrationCategoryIds.GroupComments => await CountGroupComments(cancellationToken),
             _ => null
         };
+
+    async Task<long?> CountGroupComments(CancellationToken cancellationToken)
+    {
+        var statistics = await lifecycle.DocumentStore.Maintenance.ForDatabase(lifecycle.Settings.DatabaseName).SendAsync(new GetCollectionStatisticsOperation(), cancellationToken);
+
+        return statistics.Collections.GetValueOrDefault(GroupCommentCollection);
+    }
 
     async Task<long?> CountFailedMessages(IEnumerable<FailedMessageStatus> statuses, DateTime? copiesFrom, CancellationToken cancellationToken)
     {
@@ -270,6 +279,8 @@ sealed class RavenMigrationSource(RavenReadOnlySourceLifecycle lifecycle, TimePr
     const int CountBatchSize = 1024;
 
     static readonly string EventLogCollection = DocumentConventions.DefaultGetCollectionName(typeof(EventLogItem));
+
+    static readonly string GroupCommentCollection = DocumentConventions.DefaultGetCollectionName(typeof(GroupComment));
 
     enum IndexUsability
     {

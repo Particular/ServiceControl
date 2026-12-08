@@ -233,6 +233,23 @@ class MigrationEngineCopiesFromTests
     }
 
     [Test]
+    public async Task A_first_run_of_an_optional_category_without_a_window_writes_the_estimate_of_every_row()
+    {
+        source.Seed(WithoutWindow.Id, Row("a"), Row("b"), Row("c"));
+        await Seeded(MigrationOperatorCommands.StartRow(WithoutWindow.Id, StartedAt.UtcDateTime, copiesFrom: null));
+        Upserts upserts = new(store);
+
+        await new MigrationEngine(source, target, upserts, new FakeTimeProvider(StartedAt), Options(), NullLogger<MigrationEngine>.Instance).RunCategoryAsync(WithoutWindow);
+        var firstInProgress = upserts.Saved.First(saved => saved.State == MigrationCategoryState.InProgress);
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(source.EstimateCalls, Is.EqualTo(new[] { (WithoutWindow.Id, (DateTime?)null) }));
+            Assert.That(firstInProgress.SourceTotal, Is.EqualTo(3));
+        }
+    }
+
+    [Test]
     public async Task A_resumed_row_keeps_its_estimate_without_counting_again()
     {
         source.Seed(EventLog.Id, Row("a"), Row("b"));

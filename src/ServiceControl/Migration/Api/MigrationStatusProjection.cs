@@ -24,6 +24,7 @@ static class MigrationStatusProjection
     /// <param name="retentionFor">How long SQL keeps a category's rows, or null for ever, as <see cref="MigrationCopiesFromRules.RetentionFor" /> gives it.</param>
     /// <param name="now">The current time in UTC.</param>
     /// <param name="includeErrors">Whether the caller may read error text.</param>
+    /// <param name="acknowledgedAt">When the operator acknowledged the finished copy, or null.</param>
     public static Contracts.MigrationStatus Build(
         IReadOnlyList<MigrationCheckpoint> checkpoints,
         DateTime? hostOpenedAt,
@@ -32,9 +33,10 @@ static class MigrationStatusProjection
         IReadOnlyCollection<string> copyableCategoryIds,
         Func<string, TimeSpan?> retentionFor,
         DateTime now,
-        bool includeErrors)
+        bool includeErrors,
+        DateTime? acknowledgedAt = null)
     {
-        var phase = MigrationCheckpointRules.Phase(checkpoints, cancelRequestedAt, copyableCategoryIds);
+        var phase = MigrationCheckpointRules.Phase(checkpoints, cancelRequestedAt, copyableCategoryIds, acknowledgedAt);
         var copierStopped = copier.RunState == MigrationCopierRunState.Stopped;
         IEnumerable<Entry> notStarted = checkpoints.Count == 0
             ? []
@@ -209,6 +211,7 @@ static class MigrationStatusProjection
         MigrationCopyAction.Retry => Contracts.MigrationAction.Retry,
         MigrationCopyAction.Abandon => Contracts.MigrationAction.Abandon,
         MigrationCopyAction.Cancel => Contracts.MigrationAction.Cancel,
+        MigrationCopyAction.Acknowledge => Contracts.MigrationAction.Acknowledge,
         _ => throw new ArgumentOutOfRangeException(nameof(action), action, "The contract has no value for that action.")
     };
 

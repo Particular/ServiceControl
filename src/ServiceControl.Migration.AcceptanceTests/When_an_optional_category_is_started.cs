@@ -68,16 +68,16 @@ class When_an_optional_category_is_started : MigrationAcceptanceTest
     }
 
     [Test]
-    public async Task Without_a_row_no_optional_category_is_copied()
+    public async Task A_category_this_build_cannot_copy_gets_no_row_and_nothing_is_copied()
     {
         var archived = new IngestedFailure();
         await SeedEventLogItems(3);
         await SeedArchived(archived);
 
         await ExpectExitCode(MigrateCommand.Run(MigrationSettings(), AllowingAnUnreleasedMigration()));
-        // Started only so its finish shows that the host's first pass has run.
         await StartOptionalCategory(MigrationCategoryIds.UnresolvedFailedMessages);
-        await RunHostUntilTheApiAnswers();
+        await RunHostUntilTheApiAnswers(builder => builder.MakeMigrationCategoriesUncopyable(
+            MigrationCategoryIds.GroupComments, MigrationCategoryIds.EventLog, MigrationCategoryIds.ArchivedAndResolvedFailedMessages));
 
         await WaitUntil(
             async () => (await ReadCheckpoint(MigrationCategoryIds.UnresolvedFailedMessages)).State.IsFinished(),
@@ -102,19 +102,45 @@ class When_an_optional_category_is_started : MigrationAcceptanceTest
     }
 
     [Test]
-    public async Task A_category_started_while_the_host_runs_is_copied_without_a_restart()
+    public async Task Opening_the_host_starts_every_optional_category_without_an_api_call_and_the_windowed_ones_from_their_earliest_date()
     {
-        await SeedEventLogItems(3);
+        var archived = new IngestedFailure();
+        await SeedSource(EventLogItem(0, DateTime.UtcNow.AddHours(-1)), EventLogItem(1, DateTime.UtcNow.AddDays(-30)));
+        await SeedArchived(archived);
 
         await ExpectExitCode(MigrateCommand.Run(MigrationSettings(), AllowingAnUnreleasedMigration()));
-        // Started only so its finish shows that the host's first pass has run before the event log row exists.
-        await StartOptionalCategory(MigrationCategoryIds.UnresolvedFailedMessages);
         await RunHostUntilTheApiAnswers();
+        await WaitUntilEveryOptionalCategoryIsFinished();
 
-        await WaitUntil(
-            async () => (await ReadCheckpoint(MigrationCategoryIds.UnresolvedFailedMessages)).State.IsFinished(),
-            "the background copy finished the category that had a row when the host started");
+        using (Assert.EnterMultipleScope())
+        {
+            foreach (var category in MigrationCategoryRegistry.All.Where(category => category.Kind == MigrationCategoryKind.Optional))
+            {
+                var row = await ReadCheckpoint(category.Id);
+                var earliest = category.HasWindow
+                    ? MigrationCopiesFromRules.Earliest(MigrationCopiesFromRules.RetentionFor(category.Id, Settings.EventsRetentionPeriod, Settings.ErrorRetentionPeriod), row.StartedAt.Value, null)
+                    : null;
 
+                Assert.That(row.State, Is.EqualTo(MigrationCategoryState.Complete), $"{category.Id} was started by the host and copied");
+                Assert.That(row.CopiesFrom, Is.EqualTo(earliest), $"{category.Id} copies from the earliest date its retention allows, or has no date");
+            }
+
+            var eventLog = await ReadCheckpoint(MigrationCategoryIds.EventLog);
+            Assert.That(eventLog.CopiedCount, Is.EqualTo(1), "the item raised 30 days ago is before the earliest date");
+            Assert.That(await QueryTarget(db => db.EventLogItems.CountAsync(item => item.Description.StartsWith(SeededPrefix))), Is.EqualTo(1));
+            Assert.That((await GetFailedMessage(archived.UniqueMessageId)).Status, Is.EqualTo(FailedMessageStatus.Archived));
+        }
+    }
+
+    [Test]
+    public async Task A_category_started_after_the_host_opened_is_copied_without_a_restart()
+    {
+        await ExpectExitCode(MigrateCommand.Run(MigrationSettings(), AllowingAnUnreleasedMigration()));
+        await RunHostUntilTheApiAnswers(builder => builder.MakeMigrationCategoriesUncopyable(MigrationCategoryIds.GroupComments));
+        await WaitUntilEveryOptionalCategoryIsFinished(MigrationCategoryIds.GroupComments);
+
+        await SeedEventLogItems(3);
+        await DeleteCheckpoint(MigrationCategoryIds.EventLog);
         await StartCategory(MigrationCategoryIds.EventLog);
         WakeOptionalCategoryCopier();
 

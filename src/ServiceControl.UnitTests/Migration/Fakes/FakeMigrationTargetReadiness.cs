@@ -38,4 +38,8 @@ public sealed class FakeMigrationTargetReadiness : IMigrationTargetReadiness
     public Task RecordCancelRequested(CancellationToken cancellationToken = default) => throw new NotSupportedException("The guided run never cancels the background copy.");
 
     public Task ClearCancelRequested(CancellationToken cancellationToken = default) => Task.CompletedTask;
+
+    public Task<DateTime?> AcknowledgedAt(CancellationToken cancellationToken = default) => Task.FromResult<DateTime?>(null);
+
+    public Task RecordAcknowledged(CancellationToken cancellationToken = default) => throw new NotSupportedException("The guided run never acknowledges the background copy.");
 }

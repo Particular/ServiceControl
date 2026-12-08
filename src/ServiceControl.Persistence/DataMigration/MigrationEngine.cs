@@ -84,7 +84,7 @@ public sealed class MigrationEngine(
     /// <summary>
     /// Copies one category, carrying on from its saved cursor, and returns the checkpoint it ended on. A category
     /// already finished, Failed or Paused is returned untouched without reading the source, and so is a windowed one whose
-    /// walk has already passed its copies-from date, once it is settled. A run of a windowed category that finds no source
+    /// walk has already passed its copies-from date, once it is settled. A run of an optional category that finds no source
     /// total writes the source's estimate.
     /// </summary>
     public async Task<MigrationCheckpoint> RunCategoryAsync(MigrationCategory category, CancellationToken cancellationToken = default)
@@ -123,7 +123,7 @@ public sealed class MigrationEngine(
         }
 
         var startedAt = checkpoint.StartedAt ?? timeProvider.GetUtcNow().UtcDateTime;
-        var sourceTotal = walksNewestFirst && checkpoint.SourceTotal is null
+        var sourceTotal = category.Kind == MigrationCategoryKind.Optional && checkpoint.SourceTotal is null
             ? await Estimate(category, (checkpoint with { StartedAt = startedAt }).CopiesFrom, cancellationToken)
             : checkpoint.SourceTotal;
 

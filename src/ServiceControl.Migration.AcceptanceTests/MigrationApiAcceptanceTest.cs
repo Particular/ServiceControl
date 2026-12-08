@@ -89,6 +89,14 @@ abstract class MigrationApiAcceptanceTest : MigrationAcceptanceTest
         return await AnswerFrom<MigrationActionResponse>(response);
     }
 
+    protected async Task<Answer<MigrationActionResponse>> Acknowledge()
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Post, $"{StatusUrl}/acknowledge");
+
+        using var response = await HttpClient.SendAsync(request);
+        return await AnswerFrom<MigrationActionResponse>(response);
+    }
+
     protected async Task<Answer<MigrationActionResponse>> ActOn(string categoryId, MigrationAction action, string token = null, DateTime? copiesFrom = null)
     {
         using var request = new HttpRequestMessage(HttpMethod.Post, $"{StatusUrl}/categories/{categoryId}/{action.ToString().ToLowerInvariant()}");

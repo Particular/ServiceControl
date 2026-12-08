@@ -26,10 +26,12 @@ class When_the_background_copy_is_controlled_from_the_api : MigrationApiAcceptan
     public async Task A_category_started_from_the_api_copies_from_its_date_and_shows_in_the_activity_feed()
     {
         var copiesFrom = DateTime.UtcNow.Date.AddDays(-2);
-        await SeedSource(EventLogItem(0, DateTime.UtcNow.AddHours(-1)), EventLogItem(1, copiesFrom), EventLogItem(2, copiesFrom.AddSeconds(-1)));
 
         await ExpectExitCode(MigrateCommand.Run(MigrationSettings(), AllowingAnUnreleasedMigration()));
-        await RunHostUntilTheApiAnswers();
+        await RunHostUntilTheApiAnswers(builder => builder.MakeMigrationCategoriesUncopyable(MigrationCategoryIds.GroupComments));
+        await WaitUntilEveryOptionalCategoryIsFinished(MigrationCategoryIds.GroupComments);
+        await DeleteCheckpoint(MigrationCategoryIds.EventLog);
+        await SeedSource(EventLogItem(0, DateTime.UtcNow.AddHours(-1)), EventLogItem(1, copiesFrom), EventLogItem(2, copiesFrom.AddSeconds(-1)));
 
         var before = await Status();
         var start = await ActOn(MigrationCategoryIds.EventLog, MigrationAction.Start, copiesFrom: copiesFrom);
@@ -45,7 +47,7 @@ class When_the_background_copy_is_controlled_from_the_api : MigrationApiAcceptan
 
         using (Assert.EnterMultipleScope())
         {
-            Assert.That(before.Phase, Is.EqualTo(MigrationPhase.NotStarted), "the required copy finished and ServicePulse has started no background category");
+            Assert.That(before.Phase, Is.EqualTo(MigrationPhase.NotStarted), "the host started every category it can copy, and the event log has no row");
             Assert.That(Category(before, MigrationCategoryIds.EventLog).OperatorState, Is.EqualTo(MigrationOperatorState.NotStarted));
             Assert.That(Category(before, MigrationCategoryIds.EventLog).AvailableActions, Is.EqualTo(new[] { MigrationAction.Start, MigrationAction.Abandon }));
 
@@ -125,7 +127,7 @@ class When_the_background_copy_is_controlled_from_the_api : MigrationApiAcceptan
         await SeedRequiredCategoriesComplete();
         await SeedCheckpoint(FailedRow(MigrationCategoryIds.EventLog, MigrationCategoryState.Halted, copied: 40, skipped: 2));
         await SeedCheckpoint(FailedRow(MigrationCategoryIds.ArchivedAndResolvedFailedMessages, MigrationCategoryState.CompleteWithErrors, copied: 10, skipped: 1));
-        await RunHostUntilTheApiAnswers();
+        await RunHostUntilTheApiAnswers(builder => builder.MakeMigrationCategoriesUncopyable(MigrationCategoryIds.UnresolvedFailedMessages, MigrationCategoryIds.GroupComments));
 
         var cancel = await Cancel();
 
@@ -146,9 +148,9 @@ class When_the_background_copy_is_controlled_from_the_api : MigrationApiAcceptan
             Assert.That(cancel.Body.Status.AvailableActions, Is.Empty);
 
             Assert.That(status.Phase, Is.EqualTo(MigrationPhase.Finished), "abandoned rows are finished, so nothing is left to copy");
-            Assert.That(status.AvailableActions, Is.Empty);
+            Assert.That(status.AvailableActions, Is.EqualTo(new[] { MigrationAction.Acknowledge }), "a finished copy waits for the operator to acknowledge it");
             Assert.That(status.CancelRequestedAt, Is.Null);
-            Assert.That(status.Optional.Abandoned, Is.EqualTo(4), "the two categories ServicePulse never started are abandoned too");
+            Assert.That(status.Optional.Abandoned, Is.EqualTo(4), "the two categories this build cannot copy are abandoned too");
 
             Assert.That(eventLog.State, Is.EqualTo(MigrationCategoryState.Abandoned));
             Assert.That(eventLog.CopiedCount, Is.EqualTo(40), "abandoning keeps what the category copied");
@@ -164,6 +166,52 @@ class When_the_background_copy_is_controlled_from_the_api : MigrationApiAcceptan
             Assert.That(secondCancel.StatusCode, Is.EqualTo(HttpStatusCode.Conflict), "a cancel is final, so a second one finds nothing to cancel");
             Assert.That(secondCancel.Body.Outcome, Is.EqualTo(MigrationActionOutcome.NotAvailable));
             Assert.That(secondCancel.Body.Reason, Is.EqualTo("Every optional category is finished, so there is nothing to cancel."));
+        }
+    }
+
+    [Test]
+    public async Task Acknowledging_a_finished_copy_makes_the_phase_none()
+    {
+        await SeedRequiredCategoriesComplete();
+        await AbandonBackgroundCategoriesExcept();
+        await RunHostUntilTheApiAnswers();
+
+        var before = await Status();
+        var acknowledge = await Acknowledge();
+        var after = await Status();
+        var again = await Acknowledge();
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(before.Phase, Is.EqualTo(MigrationPhase.Finished));
+            Assert.That(before.AvailableActions, Is.EqualTo(new[] { MigrationAction.Acknowledge }));
+            Assert.That(acknowledge.StatusCode, Is.EqualTo(HttpStatusCode.Accepted));
+            Assert.That(acknowledge.Body.Outcome, Is.EqualTo(MigrationActionOutcome.Accepted));
+            Assert.That(acknowledge.Body.Status.Phase, Is.EqualTo(MigrationPhase.None), "the response carries the status after the acknowledge");
+            Assert.That(after.Phase, Is.EqualTo(MigrationPhase.None));
+            Assert.That(after.AvailableActions, Is.Empty);
+            Assert.That(await ReadSetting("Migration/Acknowledged"), Is.Not.Null);
+            Assert.That(again.StatusCode, Is.EqualTo(HttpStatusCode.Conflict), "an acknowledged copy has nothing left to acknowledge");
+        }
+    }
+
+    [Test]
+    public async Task Acknowledging_a_copy_that_has_not_finished_is_refused()
+    {
+        await SeedRequiredCategoriesComplete();
+        await SeedCheckpoint(FailedRow(MigrationCategoryIds.EventLog, MigrationCategoryState.Halted, copied: 40, skipped: 2));
+        await AbandonBackgroundCategoriesExcept(MigrationCategoryIds.EventLog);
+        await RunHostUntilTheApiAnswers();
+
+        var acknowledge = await Acknowledge();
+        var status = await Status();
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(acknowledge.StatusCode, Is.EqualTo(HttpStatusCode.Conflict));
+            Assert.That(acknowledge.Body.Outcome, Is.EqualTo(MigrationActionOutcome.NotAvailable));
+            Assert.That(status.Phase, Is.EqualTo(MigrationPhase.Failed), "a refused acknowledge changes nothing");
+            Assert.That(await ReadSetting("Migration/Acknowledged"), Is.Null);
         }
     }
 
