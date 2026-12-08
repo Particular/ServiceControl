@@ -1,7 +1,7 @@
 # OpenTelemetry in ServiceControl serves operations teams
 
 - Date: 2026-12-08
-- Status: Proposed
+- Status: Accepted
 - Related: [Usage report covers every customer choice](2026-10-01-usage-report-feature-coverage.md), which records the ingestion lag counts that the usage report uses.
 
 ## Context
