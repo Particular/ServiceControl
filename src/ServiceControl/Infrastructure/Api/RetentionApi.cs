@@ -17,14 +17,14 @@ class RetentionApi(IServiceProvider serviceProvider) : IRetentionApi
     public const string NotSupportedReason = "The currently configured storage has no retention sweeper.";
 
 
-    public Task<RetentionPurgeResponse> Sweep(RetentionPurgeRequest request, CancellationToken cancellationToken = default)
+    public async Task<RetentionPurgeResponse> Sweep(RetentionPurgeRequest request, CancellationToken cancellationToken = default)
     {
         // Resolve the sweeper lazily and optionally — never required via constructor injection, or
         // a RavenDB-backed instance would throw at resolve time. Absent => 501 Not Implemented.
         var sweeper = serviceProvider.GetService<IRetentionSweeper>();
         if (sweeper is null)
         {
-            return Task.FromResult((RetentionPurgeResponse)new() { Status = RetentionPurgeStatus.NotSupported, Reason = NotSupportedReason });
+            return new() { Status = RetentionPurgeStatus.NotSupported, Reason = NotSupportedReason };
         }
 
 
@@ -35,14 +35,18 @@ class RetentionApi(IServiceProvider serviceProvider) : IRetentionApi
         if (!TryValidateCutoff(request.ErrorCutoff, out var errorCutoff, out var error)
             || !TryValidateCutoff(request.EventsCutoff, out var eventsCutoff, out error))
         {
-            return Task.FromResult((RetentionPurgeResponse)new() { Status = RetentionPurgeStatus.Error, Reason = error });
+            return new() { Status = RetentionPurgeStatus.Error, Reason = error };
         }
 
-        var attempt = sweeper.TryStartManualSweep(errorCutoff, eventsCutoff, cancellationToken);
+        var attempt = await sweeper.TryStartManualSweep(errorCutoff, eventsCutoff, cancellationToken);
 
-        return Task.FromResult(attempt.Outcome == RetentionSweepStatus.Started
-            ? new RetentionPurgeResponse { Status = RetentionPurgeStatus.Started, StartedAt = attempt.StartedAt, ErrorCutoff = attempt.ErrorCutoff, EventsCutoff = attempt.EventsCutoff }
-            : new RetentionPurgeResponse { Status = RetentionPurgeStatus.AlreadyRunning, StartedAt = attempt.StartedAt });
+        return attempt.Outcome switch
+        {
+            RetentionSweepStatus.Started => new RetentionPurgeResponse { Status = RetentionPurgeStatus.Started, StartedAt = attempt.StartedAt, ErrorCutoff = attempt.ErrorCutoff, EventsCutoff = attempt.EventsCutoff },
+            RetentionSweepStatus.AlreadyRunning => new RetentionPurgeResponse { Status = RetentionPurgeStatus.AlreadyRunning, StartedAt = attempt.StartedAt },
+            RetentionSweepStatus.Error => new RetentionPurgeResponse { Status = RetentionPurgeStatus.Error, Reason = attempt.Reason },
+            _ => throw new ArgumentOutOfRangeException(nameof(attempt), attempt.Outcome, "Unknown retention sweep status.")
+        };
     }
 
     public Task<RetentionPurgeStatusResponse> GetStatus(CancellationToken cancellationToken = default)

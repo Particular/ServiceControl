@@ -19,7 +19,7 @@ public class SystemMaintenanceController(IRetentionApi retentionApi, ICurrentUse
 {
     // Starts a full retention purge with caller-supplied cutoffs. The delete work runs in the
     // background on a host-lifetime token; this returns as soon as the run is accepted (202),
-    // already running (409), unsupported by the persister (501), or the cutoff was invalid (400).
+    // already running (409), unsupported by the persister (501), or refused (400).
     [Authorize(Policy = Permissions.ErrorRetentionPurge)]
     [Route("retention/purge")]
     [HttpPost]

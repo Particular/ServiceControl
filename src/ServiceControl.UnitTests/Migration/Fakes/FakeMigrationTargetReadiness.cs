@@ -1,0 +1,32 @@
+namespace ServiceControl.UnitTests.Migration.Fakes;
+
+using System.Collections.Generic;
+using System.Threading;
+using System.Threading.Tasks;
+using ServiceControl.Persistence.DataMigration;
+
+public sealed class FakeMigrationTargetReadiness : IMigrationTargetReadiness
+{
+    /// <summary>
+    /// How many times the run asked for the target's checks.
+    /// </summary>
+    public int ChecksRequested { get; private set; }
+
+    bool hostOpened;
+
+    public IReadOnlyList<MigrationSettingValue> Configuration { get; set; } = [];
+
+    public IReadOnlyList<IMigrationStartupCheck> ContributedChecks()
+    {
+        ChecksRequested++;
+        return [];
+    }
+
+    public Task RecordHostOpened(CancellationToken cancellationToken = default)
+    {
+        hostOpened = true;
+        return Task.CompletedTask;
+    }
+
+    public Task<bool> HasHostOpened(CancellationToken cancellationToken = default) => Task.FromResult(hostOpened);
+}

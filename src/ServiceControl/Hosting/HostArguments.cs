@@ -1,6 +1,7 @@
 namespace Particular.ServiceControl.Hosting
 {
     using System;
+    using System.Collections.Generic;
     using System.IO;
     using System.Reflection;
     using global::ServiceControl.Configuration;
@@ -62,6 +63,44 @@ namespace Particular.ServiceControl.Hosting
                 }
             };
 
+            var abandon = new List<string>();
+            var retry = new List<string>();
+            Abandon = abandon;
+            Retry = retry;
+
+            var migrationOptions = new OptionSet
+            {
+                {
+                    "start-data-migration",
+                    "Copy required migration data with ServiceControl stopped",
+                    s => Command = typeof(MigrateCommand)
+                },
+                {
+                    "non-interactive",
+                    "Answer every migration prompt yes, and take every other answer from the arguments",
+                    s => NonInteractive = true
+                },
+                {
+                    "abandon=",
+                    "Abandon what a required migration category has not copied, repeatable",
+                    s => abandon.Add(s)
+                },
+                {
+                    "retry=",
+                    "Copy a Failed required migration category again, repeatable",
+                    s => retry.Add(s)
+                }
+            };
+
+            var migrationStatusOptions = new OptionSet
+            {
+                {
+                    "migration-status",
+                    "Report the state of a migration, category by category",
+                    s => Command = typeof(MigrationStatusCommand)
+                }
+            };
+
             try
             {
                 // Parsed before setup returns, so setup can refuse to provision an ingestion-only worker.
@@ -88,6 +127,24 @@ namespace Particular.ServiceControl.Hosting
                     return;
                 }
 
+                migrationOptions.Parse(args);
+
+                if (Command == typeof(MigrateCommand))
+                {
+                    if (ErrorIngestionOnly)
+                    {
+                        throw new Exception("--start-data-migration cannot run with --error-ingestion-only. Stop every instance before running the offline migration.");
+                    }
+                    return;
+                }
+
+                migrationStatusOptions.Parse(args);
+
+                if (Command == typeof(MigrationStatusCommand))
+                {
+                    return;
+                }
+
                 if (ErrorIngestionOnly)
                 {
                     Command = typeof(ErrorIngestionOnlyCommand);
@@ -110,6 +167,12 @@ namespace Particular.ServiceControl.Hosting
         public bool SkipQueueCreation { get; private set; }
 
         public bool ErrorIngestionOnly { get; private set; }
+
+        public bool NonInteractive { get; private set; }
+
+        public IReadOnlyList<string> Abandon { get; private set; }
+
+        public IReadOnlyList<string> Retry { get; private set; }
 
         public void PrintUsage()
         {

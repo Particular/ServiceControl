@@ -11,6 +11,11 @@ class RetentionSweepCustomCheck(RetentionSweepCustomCheck.State state)
 {
     public override Task<CheckResult> PerformCheck(CancellationToken cancellationToken = default)
     {
+        if (state.PausedForMigration)
+        {
+            return Task.FromResult(CheckResult.Failed("Retention is paused because there are unfinished database migration categories. The database may grow while retention is paused. Complete or Abandon these categories to resume retention."));
+        }
+
         var failures = state.GetFailures();
         var failureSummary = string.Join("; ", failures.Select(failure => $"{failure.Key}: {failure.Value}"));
 
@@ -24,6 +29,12 @@ class RetentionSweepCustomCheck(RetentionSweepCustomCheck.State state)
         readonly Dictionary<RetentionEntity, string> failures = [];
 
         public int ConsecutiveFailedSweeps { get; private set; }
+
+        public bool PausedForMigration
+        {
+            get { lock (failures) { return field; } }
+            set { lock (failures) { field = value; } }
+        }
 
         public void Clear(RetentionEntity entity)
         {
