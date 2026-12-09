@@ -217,6 +217,16 @@ class MigrationCheckpointRulesTests
             "a Failed or Paused category does not stop the others, so the copy is still running");
     }
 
+    [TestCase(MigrationCategoryState.Halted, MigrationCopyPhase.Failed)]
+    [TestCase(MigrationCategoryState.CompleteWithErrors, MigrationCopyPhase.Failed)]
+    [TestCase(MigrationCategoryState.Paused, MigrationCopyPhase.Paused)]
+    public void A_blocked_row_takes_the_phase_of_the_category_it_waits_for(MigrationCategoryState predecessorState, MigrationCopyPhase expected)
+    {
+        MigrationCheckpoint[] rows = [Row(MigrationCategoryIds.UnresolvedFailedMessages, predecessorState), Row(MigrationCategoryIds.GroupComments, MigrationCategoryState.Blocked)];
+
+        Assert.That(MigrationCheckpointRules.Phase(rows, null, OptionalIds), Is.EqualTo(expected), "nothing copies while the category the blocked one must follow is stopped");
+    }
+
     [Test]
     public void A_failed_row_outranks_a_paused_one()
     {

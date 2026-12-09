@@ -107,6 +107,7 @@ public static class MigrationCheckpointRules
     /// The phase of the background copy, judged from the rows and the cancel marker alone and never from what is running
     /// in this process. <paramref name="copyableCategoryIds" /> are the categories this build has a reader and a writer for.
     /// A phase that needs the operator wins over one that does not: Copying, then Failed, then Paused, then Waiting, then NotStarted.
+    /// A Blocked row is not Copying here, because it copies nothing until the category it must follow finishes.
     /// </summary>
     public static MigrationCopyPhase Phase(IReadOnlyList<MigrationCheckpoint> checkpoints, DateTime? cancelRequestedAt, IReadOnlyCollection<string> copyableCategoryIds)
     {
@@ -127,7 +128,7 @@ public static class MigrationCheckpointRules
             return MigrationCopyPhase.Cancelling;
         }
 
-        if (outstanding.Any(checkpoint => OperatorState(checkpoint.State) == MigrationOperatorState.Copying && copyableCategoryIds.Contains(checkpoint.CategoryId)))
+        if (outstanding.Any(checkpoint => checkpoint.State != MigrationCategoryState.Blocked && OperatorState(checkpoint.State) == MigrationOperatorState.Copying && copyableCategoryIds.Contains(checkpoint.CategoryId)))
         {
             return MigrationCopyPhase.Copying;
         }
