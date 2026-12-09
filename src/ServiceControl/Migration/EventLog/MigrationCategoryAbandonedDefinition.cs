@@ -14,7 +14,7 @@ class MigrationCategoryAbandonedDefinition : EventLogMappingDefinition<Migration
 
     static string Describe(MigrationCategoryAbandoned abandoned)
     {
-        var description = $"The background data migration of {abandoned.CategoryId} was abandoned after copying {abandoned.CopiedCount} rows. What it copied stays in SQL.";
+        var description = $"The background data migration of {abandoned.CategoryId} was abandoned after copying {abandoned.CopiedCount} rows.";
         var dependants = abandoned.AbandonedCategoryIds.Where(id => id != abandoned.CategoryId).ToArray();
 
         return dependants.Length == 0

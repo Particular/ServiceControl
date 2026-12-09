@@ -20,11 +20,11 @@ class MigrationCopiesFromChangedDefinition : EventLogMappingDefinition<Migration
 
         var description = (later, change.CopiesFrom, change.PreviousCopiesFrom) switch
         {
-            (true, { } date, { } previousDate) => $"The background data migration of {id} copies from {Format(date)} instead of {Format(previousDate)}. Rows already copied from before {Format(date)} stay in SQL.",
-            (true, { } date, null) => $"The background data migration of {id} copies from {Format(date)} instead of every row RavenDB still holds. Rows already copied from before {Format(date)} stay in SQL.",
-            (false, { } date, { } previousDate) => $"The background data migration of {id} copies from {Format(date)} instead of {Format(previousDate)}. The copy continues further back from where it reached.",
-            (false, null, { } previousDate) => $"The background data migration of {id} copies every row RavenDB still holds instead of stopping at {Format(previousDate)}. The copy continues further back from where it reached.",
-            _ => $"The background data migration of {id} copies every row RavenDB still holds."
+            (true, { } date, { } previousDate) => $"The background data migration of {id} copies from {Format(date)} instead of {Format(previousDate)}. Any rows already copied from before {Format(date)} are not removed.",
+            (true, { } date, null) => $"The background data migration of {id} copies from {Format(date)} instead of all rows. Any rows already copied from before {Format(date)} are not removed.",
+            (false, { } date, { } previousDate) => $"The background data migration of {id} copies from {Format(date)} instead of {Format(previousDate)}.",
+            (false, null, { } previousDate) => $"The background data migration of {id} copies every row instead of stopping at {Format(previousDate)}.",
+            _ => $"The background data migration of {id} copies every row."
         };
 
         if (change.Reopened)

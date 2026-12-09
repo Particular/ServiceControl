@@ -6,7 +6,7 @@ class MigrationCategoryRetriedDefinition : EventLogMappingDefinition<MigrationCa
 {
     public MigrationCategoryRetriedDefinition()
     {
-        Description(m => $"The background data migration of {m.CategoryId} was retried. It reads the whole category again.");
+        Description(m => $"The background data migration of {m.CategoryId} was retried.");
         RaisedAt(m => m.RetriedAt);
     }
 }

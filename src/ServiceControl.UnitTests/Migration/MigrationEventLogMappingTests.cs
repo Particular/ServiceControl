@@ -16,8 +16,8 @@ class MigrationEventLogMappingTests
     static readonly DateTime Midnight = new(2026, 11, 4, 0, 0, 0, DateTimeKind.Utc);
     static readonly DateTime FromWindow = new(2026, 11, 4, 1, 12, 46, DateTimeKind.Utc);
 
-    [TestCase(true, "The background data migration of EventLog started. It copies from 2026-11-04 00:00:00 UTC.")]
-    [TestCase(false, "The background data migration of EventLog started. It copies every row RavenDB still holds.")]
+    [TestCase(true, "The background data migration of EventLog started, copying from 2026-11-04 00:00:00 UTC.")]
+    [TestCase(false, "The background data migration of EventLog started.")]
     public void A_start_is_an_info_item_naming_the_date_it_copies_from(bool withDate, string description)
     {
         var item = new MigrationCategoryStartedDefinition().Apply(new MigrationCategoryStarted
@@ -48,7 +48,7 @@ class MigrationEventLogMappingTests
             Assert.That(item.EventType, Is.EqualTo(nameof(MigrationCategoryPaused)));
             Assert.That(item.Severity, Is.EqualTo(Severity.Info));
             Assert.That(item.RaisedAt, Is.EqualTo(At));
-            Assert.That(item.Description, Is.EqualTo("The background data migration of EventLog was paused. RavenDB keeps deleting data older than its retention while the copy is paused."));
+            Assert.That(item.Description, Is.EqualTo("The background data migration of EventLog was paused."));
         }
     }
 
@@ -76,7 +76,7 @@ class MigrationEventLogMappingTests
             Assert.That(item.EventType, Is.EqualTo(nameof(MigrationCategoryRetried)));
             Assert.That(item.Severity, Is.EqualTo(Severity.Info));
             Assert.That(item.RaisedAt, Is.EqualTo(At));
-            Assert.That(item.Description, Is.EqualTo("The background data migration of ArchivedAndResolvedFailedMessages was retried. It reads the whole category again."));
+            Assert.That(item.Description, Is.EqualTo("The background data migration of ArchivedAndResolvedFailedMessages was retried."));
         }
     }
 
@@ -97,7 +97,7 @@ class MigrationEventLogMappingTests
             Assert.That(item.EventType, Is.EqualTo(nameof(MigrationCategoryAbandoned)));
             Assert.That(item.Severity, Is.EqualTo(Severity.Warning));
             Assert.That(item.RaisedAt, Is.EqualTo(At));
-            Assert.That(item.Description, Is.EqualTo("The background data migration of EventLog was abandoned after copying 1200 rows. What it copied stays in SQL."));
+            Assert.That(item.Description, Is.EqualTo("The background data migration of EventLog was abandoned after copying 1200 rows."));
         }
     }
 
@@ -135,7 +135,7 @@ class MigrationEventLogMappingTests
             Assert.That(item.EventType, Is.EqualTo(nameof(MigrationCancelled)));
             Assert.That(item.Severity, Is.EqualTo(Severity.Warning));
             Assert.That(item.RaisedAt, Is.EqualTo(At));
-            Assert.That(item.Description, Is.EqualTo("The data migration was cancelled: EventLog, ArchivedAndResolvedFailedMessages abandoned after copying 184233 rows. ServiceControl stays on SQL; the activity feed does not show events from before the migration."));
+            Assert.That(item.Description, Is.EqualTo("The data migration was cancelled: EventLog, ArchivedAndResolvedFailedMessages abandoned after copying 184233 rows."));
             Assert.That(item.RelatedTo, Is.Empty);
         }
     }
@@ -151,7 +151,7 @@ class MigrationEventLogMappingTests
             Assert.That(item.EventType, Is.EqualTo(nameof(MigrationCopiesFromChanged)));
             Assert.That(item.Severity, Is.EqualTo(Severity.Info));
             Assert.That(item.RaisedAt, Is.EqualTo(At));
-            Assert.That(item.Description, Is.EqualTo("The background data migration of EventLog copies from 2026-11-12 00:00:00 UTC instead of 2026-11-04 01:12:46 UTC. Rows already copied from before 2026-11-12 00:00:00 UTC stay in SQL."));
+            Assert.That(item.Description, Is.EqualTo("The background data migration of EventLog copies from 2026-11-12 00:00:00 UTC instead of 2026-11-04 01:12:46 UTC. Any rows already copied from before 2026-11-12 00:00:00 UTC are not removed."));
             Assert.That(item.RelatedTo, Is.Empty);
         }
     }
@@ -161,7 +161,7 @@ class MigrationEventLogMappingTests
     {
         var item = new MigrationCopiesFromChangedDefinition().Apply(Change(previous: null, next: Midnight));
 
-        Assert.That(item.Description, Is.EqualTo("The background data migration of EventLog copies from 2026-11-04 00:00:00 UTC instead of every row RavenDB still holds. Rows already copied from before 2026-11-04 00:00:00 UTC stay in SQL."));
+        Assert.That(item.Description, Is.EqualTo("The background data migration of EventLog copies from 2026-11-04 00:00:00 UTC instead of all rows. Any rows already copied from before 2026-11-04 00:00:00 UTC are not removed."));
     }
 
     [Test]
@@ -172,7 +172,7 @@ class MigrationEventLogMappingTests
         using (Assert.EnterMultipleScope())
         {
             Assert.That(item.Severity, Is.EqualTo(Severity.Info));
-            Assert.That(item.Description, Is.EqualTo("The background data migration of EventLog copies from 2026-11-04 00:00:00 UTC instead of 2026-11-04 01:12:46 UTC. The copy continues further back from where it reached."));
+            Assert.That(item.Description, Is.EqualTo("The background data migration of EventLog copies from 2026-11-04 00:00:00 UTC instead of 2026-11-04 01:12:46 UTC."));
         }
     }
 
@@ -181,7 +181,7 @@ class MigrationEventLogMappingTests
     {
         var item = new MigrationCopiesFromChangedDefinition().Apply(Change(previous: FromWindow, next: Midnight, reopened: true));
 
-        Assert.That(item.Description, Is.EqualTo("The background data migration of EventLog copies from 2026-11-04 00:00:00 UTC instead of 2026-11-04 01:12:46 UTC. The copy continues further back from where it reached. EventLog was Done and copies again."));
+        Assert.That(item.Description, Is.EqualTo("The background data migration of EventLog copies from 2026-11-04 00:00:00 UTC instead of 2026-11-04 01:12:46 UTC. EventLog was Done and copies again."));
     }
 
     [Test]
@@ -189,7 +189,7 @@ class MigrationEventLogMappingTests
     {
         var item = new MigrationCopiesFromChangedDefinition().Apply(Change(previous: FromWindow, next: Midnight, waitsForRetry: true, categoryId: MigrationCategoryIds.ArchivedAndResolvedFailedMessages));
 
-        Assert.That(item.Description, Is.EqualTo("The background data migration of ArchivedAndResolvedFailedMessages copies from 2026-11-04 00:00:00 UTC instead of 2026-11-04 01:12:46 UTC. The copy continues further back from where it reached. ArchivedAndResolvedFailedMessages is Failed, so the new date applies after it is retried."));
+        Assert.That(item.Description, Is.EqualTo("The background data migration of ArchivedAndResolvedFailedMessages copies from 2026-11-04 00:00:00 UTC instead of 2026-11-04 01:12:46 UTC. ArchivedAndResolvedFailedMessages is Failed, so the new date applies after it is retried."));
     }
 
     [Test]
@@ -197,7 +197,7 @@ class MigrationEventLogMappingTests
     {
         var item = new MigrationCopiesFromChangedDefinition().Apply(Change(previous: FromWindow, next: null));
 
-        Assert.That(item.Description, Is.EqualTo("The background data migration of EventLog copies every row RavenDB still holds instead of stopping at 2026-11-04 01:12:46 UTC. The copy continues further back from where it reached."));
+        Assert.That(item.Description, Is.EqualTo("The background data migration of EventLog copies every row instead of stopping at 2026-11-04 01:12:46 UTC."));
     }
 
     [SetCulture("ar-SA")]

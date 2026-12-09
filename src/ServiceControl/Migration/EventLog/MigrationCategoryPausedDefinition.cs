@@ -6,7 +6,7 @@ class MigrationCategoryPausedDefinition : EventLogMappingDefinition<MigrationCat
 {
     public MigrationCategoryPausedDefinition()
     {
-        Description(m => $"The background data migration of {m.CategoryId} was paused. RavenDB keeps deleting data older than its retention while the copy is paused.");
+        Description(m => $"The background data migration of {m.CategoryId} was paused.");
         RaisedAt(m => m.PausedAt);
     }
 }

@@ -60,7 +60,7 @@ class When_a_background_category_date_is_changed_from_the_api : MigrationApiAcce
             Assert.That(after.ETag, Is.Not.EqualTo(before.ETag), "the row's version is part of the tag");
 
             Assert.That(items.Select(item => item.Description), Does.Contain(
-                $"The background data migration of EventLog copies from {InTheActivityFeed(laterDate)} instead of {InTheActivityFeed(storedDate)}. Rows already copied from before {InTheActivityFeed(laterDate)} stay in SQL."));
+                $"The background data migration of EventLog copies from {InTheActivityFeed(laterDate)} instead of {InTheActivityFeed(storedDate)}. Any rows already copied from before {InTheActivityFeed(laterDate)} are not removed."));
 
             Assert.That(repeat.StatusCode, Is.EqualTo(HttpStatusCode.OK));
             Assert.That(repeat.Body.Outcome, Is.EqualTo(MigrationCopiesFromOutcome.Unchanged), "sending the stored date again changes nothing");

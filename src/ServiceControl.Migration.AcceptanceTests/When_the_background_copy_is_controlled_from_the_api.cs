@@ -56,7 +56,7 @@ class When_the_background_copy_is_controlled_from_the_api : MigrationApiAcceptan
             Assert.That(row.CopiesFrom, Is.EqualTo(copiesFrom), "the row keeps the date as a window back from its start");
             Assert.That(copied, Is.EquivalentTo(new[] { $"{SeededPrefix}0", $"{SeededPrefix}1" }), "an item raised on the date is copied and one a second older is not");
             Assert.That(items.Select(item => item.Description), Does.Contain(
-                $"The background data migration of EventLog started. It copies from {copiesFrom.ToString("yyyy-MM-dd HH:mm:ss 'UTC'", CultureInfo.InvariantCulture)}."));
+                $"The background data migration of EventLog started, copying from {copiesFrom.ToString("yyyy-MM-dd HH:mm:ss 'UTC'", CultureInfo.InvariantCulture)}."));
         }
     }
 
@@ -114,7 +114,7 @@ class When_the_background_copy_is_controlled_from_the_api : MigrationApiAcceptan
             Assert.That(await QueryTarget(db => db.EventLogItems.CountAsync(item => item.Description.StartsWith(SeededPrefix))), Is.EqualTo(itemCount), "no item was copied twice");
             Assert.That(items.Select(item => item.Description), Is.SupersetOf(new[]
             {
-                "The background data migration of EventLog was paused. RavenDB keeps deleting data older than its retention while the copy is paused.",
+                "The background data migration of EventLog was paused.",
                 "The background data migration of EventLog was resumed."
             }));
         }
@@ -159,7 +159,7 @@ class When_the_background_copy_is_controlled_from_the_api : MigrationApiAcceptan
             Assert.That(unresolved.State, Is.EqualTo(MigrationCategoryState.Abandoned), "a category with no row gets an Abandoned one, so nothing starts it later");
 
             Assert.That(Single(items, nameof(MigrationCancelled)).Description, Is.EqualTo(
-                "The data migration was cancelled: UnresolvedFailedMessages, GroupComments, EventLog, ArchivedAndResolvedFailedMessages abandoned after copying 50 rows. ServiceControl stays on SQL; the activity feed does not show events from before the migration."));
+                "The data migration was cancelled: UnresolvedFailedMessages, GroupComments, EventLog, ArchivedAndResolvedFailedMessages abandoned after copying 50 rows."));
             Assert.That(Single(items, nameof(MigrationCancelled)).Severity, Is.EqualTo(Severity.Warning));
 
             Assert.That(secondCancel.StatusCode, Is.EqualTo(HttpStatusCode.Conflict), "a cancel is final, so a second one finds nothing to cancel");
@@ -234,8 +234,8 @@ class When_the_background_copy_is_controlled_from_the_api : MigrationApiAcceptan
             Assert.That(status.Phase, Is.EqualTo(MigrationPhase.Finished), "the retried category finished, and every other one was abandoned");
             Assert.That(items.Select(item => item.Description), Is.SupersetOf(new[]
             {
-                "The background data migration of EventLog was abandoned after copying 40 rows. What it copied stays in SQL.",
-                "The background data migration of ArchivedAndResolvedFailedMessages was retried. It reads the whole category again."
+                "The background data migration of EventLog was abandoned after copying 40 rows.",
+                "The background data migration of ArchivedAndResolvedFailedMessages was retried."
             }));
         }
     }
