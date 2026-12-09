@@ -66,16 +66,15 @@ class When_the_background_copy_is_controlled_from_the_api : MigrationApiAcceptan
         var itemCount = await Target.BatchSizeFor(MigrationCategoryRegistry.Find(MigrationCategoryIds.EventLog)) + 1;
         await SeedSource([.. Enumerable.Range(0, itemCount).Select(index => EventLogItem(index, DateTime.UtcNow.AddHours(-1)))]);
 
-        // Two batches and one pause, so the API pauses the event log between its batches.
-        SetSourceVariable("SERVICECONTROL_MIGRATION_THROTTLEPAUSEMILLISECONDS", "3000");
+        // Two batches, and the second write is held, so the API pauses the event log between its batches.
+        var parked = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         await ExpectExitCode(MigrateCommand.Run(MigrationSettings(), AllowingAnUnreleasedMigration()));
-        await RunHostUntilTheApiAnswers();
+        await RunHostUntilTheApiAnswers(builder => builder.ParkMigrationWrite(MigrationCategoryIds.EventLog, 2, parked, release.Task));
 
         _ = await ActOn(MigrationCategoryIds.EventLog, MigrationAction.Start);
 
-        await WaitUntil(
-            async () => (await ReadCheckpoint(MigrationCategoryIds.EventLog)).CopiedCount > 0,
-            "the background copy committed the first event log batch");
+        await parked.Task.WaitAsync(TimeSpan.FromMinutes(1));
 
         var before = await GetStatus();
         var pause = await ActOn(MigrationCategoryIds.EventLog, MigrationAction.Pause);
