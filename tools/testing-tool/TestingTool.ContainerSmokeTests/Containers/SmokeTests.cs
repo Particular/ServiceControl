@@ -5,8 +5,12 @@ using TestingTool.ContainerSmokeTests;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.TestHost;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using NUnit.Framework;
 using TestingTool.Contracts;
+using TestingTool.Smoke;
 
 /// <summary>Runs the testing tool's smoke checks, hosted in this process, against the containers.</summary>
 class SmokeTests
@@ -29,7 +33,20 @@ class SmokeTests
             ["TestingTool__RequireTransport"] = "true"
         });
 
-        await using var tool = new WebApplicationFactory<Program>();
+        await using var tool = new WebApplicationFactory<Program>().WithWebHostBuilder(host =>
+        {
+            if (SmokeCheckSelection.FindSkipReason(settings) is { } reason)
+            {
+                TestContext.Progress.WriteLine(reason);
+                TestContext.Out.WriteLine(reason);
+            }
+
+            host.ConfigureTestServices(services =>
+            {
+                services.RemoveAll<IReadOnlyList<SmokeCheck>>();
+                services.AddSingleton(sp => SmokeCheckSelection.Select(sp.GetRequiredService<SmokeChecks>().Create(), settings));
+            });
+        });
         using var client = tool.CreateClient();
         client.Timeout = TimeSpan.FromMinutes(1);
 
