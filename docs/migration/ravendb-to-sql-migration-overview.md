@@ -363,7 +363,7 @@ sequenceDiagram
 - **A second writer is caught, not merged.** Each save carries the version it read, so two hosts pointed at one database cannot interleave.
 - **A copy stopped between two categories still shows the ones it never reached.** Each start first saves a *not started* row for every category it will copy.
 - **Only the copier, `--start-data-migration` and ServicePulse write the checkpoint.** ServicePulse writes an optional category's row to start, pause, resume, retry or abandon it, or to move its copies-from date, and only after the running copy has stopped, so it never writes at the same time as the copier. A cancel from ServicePulse is written by the copier, once the running batch has stopped. `--migration-status` and `GET /api/migration` only read it.
-- **RavenDB keeps deleting expired rows while a category is paused**, so a long pause loses the oldest rows of the category's range.
+- **Unless document expiration is turned off in RavenDB, as the instructions recommend, RavenDB keeps deleting expired rows while a category is paused**, so a long pause loses the oldest rows of the category's range.
 
 ### Failed categories
 
@@ -439,9 +439,8 @@ The background copy is steered from the Data migration page in ServicePulse, whi
 - **Cancel abandons every optional category that is not finished**, in one step, including a Failed one and one never started. The request is written to SQL first. The copier then stops the running batch, writes the Abandoned rows and clears the request. After a crash in between, the next start finishes the cancel. Cancel is final, and ServiceControl stays on SQL.
 - **A date change** applies as described under [Optional data windows](#optional-data-windows). A date cannot change once the whole background copy is Finished or being cancelled. It also cannot change on a category that has not started or is Abandoned, or on a Failed event log.
 - **Every change stops a running copy before it writes, and starts it again after.** So a change reworks at most one batch. When the copy does not stop within 30 seconds, the change is refused, nothing is written, and the page asks to try again.
-- **Required categories have no actions here.** They copy while ServiceControl is closed, under `--start-data-migration`.
 - **The page shows one phase for the whole background copy**: None on an instance that never migrated, Not started when no optional category is left to copy but some were never started, Copying, Failed, Paused, Waiting when what is left cannot be copied by this build or configuration, Cancelling, or Finished when every optional category is Done or Abandoned. Each category lists the actions it accepts, so ServicePulse never offers an action the instance refuses.
-- **Every change shows in the activity feed and in the audit log.**
+- **Every action is recorded in the event log, which ServicePulse shows on the Events page, and in the audit log.** The event log entry names the action and the category. Skipped rows are not listed there. `GET /api/migration` counts them per reason on each category, and the ServiceControl log has a warning for each skipped row with its id and reason, see [Skipped rows](#skipped-rows).
 
 > [!IMPORTANT]
 > Finish or cancel the background copy before you upgrade ServiceControl. Nothing checks that the build that resumes a paused category is the build that last ran against RavenDB.
@@ -524,7 +523,7 @@ The background copy is steered from the Data migration page in ServicePulse, whi
 - **The source needs no new settings.** It reads the instance's existing RavenDB settings.
 - **Settings are read fresh at every start**, except that a started windowed category keeps its stored window.
 - **Progress of the required copy shows on the console of `--start-data-migration` and in `--migration-status`.** Outside a container, that command logs to its own file for each run, not to `logfile.txt`.
-- **Progress of the background copy shows on the ServicePulse Data migration page, in the ServiceControl log and in `--migration-status`.** The ServicePulse activity feed shows every action taken on the background copy, when a category fails and when RavenDB cannot be reached. There is no migration custom check, but the retention custom check fails while any category is unfinished, see [Retention during migration](#retention-during-migration).
+- **Progress of the background copy shows on the ServicePulse Data migration page, in the ServiceControl log and in `--migration-status`.** The event log, which ServicePulse shows on the Events page, records every action taken on the background copy, when a category fails and when RavenDB cannot be reached. There is no migration custom check, but the retention custom check fails while any category is unfinished, see [Retention during migration](#retention-during-migration).
 - **The page shows a percentage and the time left only when the source can estimate a category.** The estimate counts the rows from the category's copies-from date to the newest from RavenDB's indexes, without reading them, when the category first runs, and again on the next run after a date change that makes it read again. The rate is the rows per second of the current run on the category the copier is running.
 - **ServicePulse controls the background copy through the ServiceControl API**, see [Controlling the background copy](#controlling-the-background-copy). The required copy has no API, because ServiceControl is closed while it runs.
 

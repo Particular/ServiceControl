@@ -171,20 +171,26 @@ The other two optional categories, the event log and the archived and resolved f
 ServiceControl is open and works as usual while the optional categories copy. You can see the progress in four places:
 
 - The Data migration page in ServicePulse. It shows the phase of the background copy, each category with its state, counts and last error, and the actions you can take. The Dashboard shows a banner while the copy is outstanding.
-- The ServicePulse activity feed. It shows every action taken on the background copy, when a category fails and when RavenDB cannot be reached.
+- The Events page in ServicePulse, which shows the ServiceControl event log. It lists every action taken on the background copy, when a category fails and when RavenDB cannot be reached.
 - The ServiceControl log.
 - The output of `--migration-status`, or `GET /api/migration`. Neither opens RavenDB, so you can use them at any time.
 
 From the Data migration page, an administrator can:
 
 - Start an optional category. For the event log and the archived and resolved failed messages, pick the day to copy from.
-- Pause a category. It stops at the next batch, and the other categories carry on. The pause survives a restart of ServiceControl. RavenDB keeps deleting data older than its retention while a category is paused, so do not pause for longer than you must.
+- Pause a category. It stops at the next batch, and the other categories carry on. The pause survives a restart of ServiceControl. If document expiration is still on in RavenDB, RavenDB keeps deleting data older than its retention while a category is paused, so do not pause for longer than you must.
 - Resume a paused category. It carries on from where it stopped. Resume also starts a category again that stopped on an error, for example because RavenDB could not be reached.
 - Retry a Failed category. It copies the category again from the start. The event log cannot be retried.
 - Abandon a category. The rows it copied stay in SQL, and the rest are not copied. This is final.
 - Cancel the background copy. Every optional category that is not Done becomes Abandoned, including any you never started, and the migration is finished. This is final, and ServiceControl stays on SQL.
 
-These actions need no restart and no one-off container. ServicePulse shows the buttons to administrators only, and only for the actions the category accepts at that moment.
+These actions need no restart and no one-off container. ServicePulse shows the buttons only to users who may take the action, and only for the actions the category accepts at that moment.
+
+| Action | Permission | Roles that hold it |
+| --- | --- | --- |
+| See the Data migration page and the Dashboard banner | `error:migration:view` | `reader`, `writer`, `admin` |
+| See the error text of a stopped category | `error:migration:manage` | `admin` |
+| Start, pause, resume, retry or abandon a category, change its date, or cancel the background copy | `error:migration:manage` | `admin` |
 
 ### To change how far back a category copies
 
@@ -292,7 +298,7 @@ You can abandon an optional category at any time, for example to stop a large co
 
 The Data migration page shows one of these errors on the event log or the archived and resolved failed messages, and the category stops until you resume it:
 
-- `The RavenDB index ... is missing or was deployed by another version of ServiceControl`: RavenDB does not hold the index this version walks, or holds an older definition of it. Start this version of ServiceControl on RavenDB once and let indexing finish, as [step 1](#step-1-upgrade-servicecontrol) says, then resume the category. If you cannot do that, abandon the category.
+- `The RavenDB index ... is missing or was deployed by another version of ServiceControl`: RavenDB does not hold the index this version walks, or holds an older definition of it. This happens when this version was not started on RavenDB before the migration, as [step 1](#step-1-upgrade-servicecontrol) asks. Do not start ServiceControl on RavenDB to fix it, because ServiceControl has already written new data to SQL. Abandon the category.
 - `The RavenDB index ... holds ... of the ... documents in ...`: RavenDB could not index some documents, so the copy would leave them out. RavenDB Studio lists the documents it could not index. Fix them in RavenDB and resume the category, or abandon it.
 
 ### RavenDB cannot be reached after ServiceControl opened

@@ -50,7 +50,7 @@ Items age out on their own after `EventRetentionPeriod`, 14 days by default. An 
 
 Recording is **in-band, not best-effort**. Domain event dispatch rethrows, so if storage is unreachable the failure propagates to whatever raised the event and that operation fails. There is no retry, no queue and no buffer in front of the write.
 
-The RavenDB to SQL migration is the exception. `MigrationCategoryStarted`, `MigrationCategoryPaused`, `MigrationCategoryResumed`, `MigrationCategoryRetried`, `MigrationCategoryAbandoned`, `MigrationCancelled` and `MigrationCopiesFromChanged` are raised best-effort after their action has taken effect, so a failed write is logged and the action still succeeds. See [Controlling the background copy](migration/ravendb-to-sql-migration-overview.md#controlling-the-background-copy).
+Events raised while a database migration runs are the exception. They are raised best-effort after their action has taken effect, so a failed write is logged and the action still succeeds.
 
 ## Known limits
 
