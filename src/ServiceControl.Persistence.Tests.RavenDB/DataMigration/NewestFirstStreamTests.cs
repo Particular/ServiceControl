@@ -148,8 +148,8 @@ class NewestFirstStreamTests : RavenMigrationSourceTestBase
 
         var refusal = Assert.ThrowsAsync<InvalidOperationException>(() => WalkEventLog(resumeAfter: null, copiesFrom: null));
 
-        Assert.That(refusal.Message, Does.Contain(EventLogIndexName).And.Contain(DatabaseName).And.Contain(MigrationCategoryIds.EventLog).And.Contain("Start this version of ServiceControl on RavenDB"),
-            "the read-only source cannot deploy the index, so the operator has to start this version on RavenDB");
+        Assert.That(refusal.Message, Does.Contain(EventLogIndexName).And.Contain(DatabaseName).And.Contain(MigrationCategoryIds.EventLog).And.Contain($"abandon {MigrationCategoryIds.EventLog}"),
+            "the read-only source cannot deploy the index, and ServiceControl cannot go back to RavenDB once it has opened on SQL");
     }
 
     [Test]

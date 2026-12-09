@@ -192,7 +192,7 @@ static class RavenDocumentStream
         if (deployed is null || deployed.Compare(index.CreateIndexDefinition()).HasFlag(IndexDefinitionCompareDifferences.Maps))
         {
             throw new InvalidOperationException(
-                $"The RavenDB index {index.IndexName} in {databaseName} is missing or was deployed by another version of ServiceControl, so {categoryId} cannot be copied newest first. Start this version of ServiceControl on RavenDB once and let indexing finish, then resume the copy.");
+                $"The RavenDB index {index.IndexName} in {databaseName} is missing or was deployed by another version of ServiceControl, so {categoryId} cannot be copied newest first. ServiceControl cannot run on RavenDB again once it has opened on SQL, so abandon {categoryId}.");
         }
     }
 
@@ -257,7 +257,7 @@ static class RavenDocumentStream
 
             if (index is null)
             {
-                throw new InvalidOperationException($"The RavenDB index {indexName} in {databaseName} is missing, so {categoryId} cannot be copied newest first. Start this version of ServiceControl on RavenDB once and let indexing finish, then resume the copy.");
+                throw new InvalidOperationException($"The RavenDB index {indexName} in {databaseName} is missing, so {categoryId} cannot be copied newest first. ServiceControl cannot run on RavenDB again once it has opened on SQL, so abandon {categoryId}.");
             }
 
             if (index.State is IndexState.Error or IndexState.Disabled)
