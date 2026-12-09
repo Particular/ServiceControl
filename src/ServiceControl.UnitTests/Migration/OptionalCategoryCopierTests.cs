@@ -19,18 +19,11 @@ using ServiceControl.Persistence.DataMigration;
 using ServiceControl.UnitTests.Migration.Fakes;
 using ServiceControl.UnitTests.Operations;
 
-// The engine throttles between optional batches on the clock the run resolves, and a fake clock nobody advances would hold the second batch for ever.
 [TestFixture]
 [NonParallelizable]
 class OptionalCategoryCopierTests
 {
     static readonly TimeSpan Patience = TimeSpan.FromSeconds(10);
-
-    [SetUp]
-    public void TurnOffTheThrottle() => Environment.SetEnvironmentVariable("SERVICECONTROL_MIGRATION_THROTTLEPAUSEMILLISECONDS", "0");
-
-    [TearDown]
-    public void ClearEnvironmentVariables() => Environment.SetEnvironmentVariable("SERVICECONTROL_MIGRATION_THROTTLEPAUSEMILLISECONDS", null);
 
     [Test]
     public async Task A_persister_without_checkpoints_needs_no_source_or_target()
