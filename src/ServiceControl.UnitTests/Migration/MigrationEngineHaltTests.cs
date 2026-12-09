@@ -32,7 +32,7 @@ class MigrationEngineHaltTests
         {
             target.RejectKey($"row-{i}", MigrationSkipReason.BodyUnreadable);
         }
-        var options = new MigrationEngineOptions(TimeSpan.Zero, HaltThresholdPercent: 5, HaltThresholdMinimum: 100);
+        var options = new MigrationEngineOptions(HaltThresholdPercent: 5, HaltThresholdMinimum: 100);
         var engine = new MigrationEngine(source, target, checkpointStore, new FakeTimeProvider(), options, NullLogger<MigrationEngine>.Instance);
 
         var checkpoint = await engine.RunCategoryAsync(category);
@@ -61,7 +61,7 @@ class MigrationEngineHaltTests
         {
             target.RejectKey($"row-{i}", MigrationSkipReason.PastRetention);
         }
-        var options = new MigrationEngineOptions(TimeSpan.Zero, HaltThresholdPercent: 5, HaltThresholdMinimum: 100);
+        var options = new MigrationEngineOptions(HaltThresholdPercent: 5, HaltThresholdMinimum: 100);
         var engine = new MigrationEngine(source, target, checkpointStore, new FakeTimeProvider(), options, NullLogger<MigrationEngine>.Instance);
 
         var checkpoint = await engine.RunCategoryAsync(category);
@@ -95,7 +95,7 @@ class MigrationEngineHaltTests
         {
             target.RejectKey($"row-{i}", MigrationSkipReason.BodyUnreadable);
         }
-        var options = new MigrationEngineOptions(TimeSpan.Zero, HaltThresholdPercent: 5, HaltThresholdMinimum: 100);
+        var options = new MigrationEngineOptions(HaltThresholdPercent: 5, HaltThresholdMinimum: 100);
         var engine = new MigrationEngine(source, target, checkpointStore, new FakeTimeProvider(), options, NullLogger<MigrationEngine>.Instance);
 
         var checkpoint = await engine.RunCategoryAsync(category);
@@ -122,7 +122,7 @@ class MigrationEngineHaltTests
         {
             target.RejectKey($"row-{i}", MigrationSkipReason.BodyUnreadable);
         }
-        var options = new MigrationEngineOptions(TimeSpan.Zero, HaltThresholdPercent: 5, HaltThresholdMinimum: 100);
+        var options = new MigrationEngineOptions(HaltThresholdPercent: 5, HaltThresholdMinimum: 100);
         var engine = new MigrationEngine(source, target, checkpointStore, new FakeTimeProvider(), options, NullLogger<MigrationEngine>.Instance);
 
         var checkpoint = await engine.RunCategoryAsync(category);
@@ -147,7 +147,7 @@ class MigrationEngineHaltTests
         {
             target.SeedExistingKey($"row-{i}");
         }
-        var options = new MigrationEngineOptions(TimeSpan.Zero, HaltThresholdPercent: 5, HaltThresholdMinimum: 100);
+        var options = new MigrationEngineOptions(HaltThresholdPercent: 5, HaltThresholdMinimum: 100);
         var engine = new MigrationEngine(source, target, checkpointStore, new FakeTimeProvider(), options, NullLogger<MigrationEngine>.Instance);
 
         var checkpoint = await engine.RunCategoryAsync(category);
@@ -170,7 +170,7 @@ class MigrationEngineHaltTests
         // What a shutdown after the sixth batch leaves: 120 fault skips in 600 rows, past both the floor and 5% if counted again.
         await checkpointStore.Upsert(new MigrationCheckpoint(category.Id, MigrationCategoryState.InProgress, "row-600", 480, 120, null,
             new Dictionary<MigrationSkipReason, long> { [MigrationSkipReason.BodyUnreadable] = 120 }, DateTime.UtcNow, DateTime.UtcNow, null, null));
-        var options = new MigrationEngineOptions(TimeSpan.Zero, HaltThresholdPercent: 5, HaltThresholdMinimum: 100);
+        var options = new MigrationEngineOptions(HaltThresholdPercent: 5, HaltThresholdMinimum: 100);
         var target = new InMemoryMigrationTarget(checkpointStore) { DefaultBatchSize = 100 };
 
         var finished = await new MigrationEngine(source, target, checkpointStore, new FakeTimeProvider(), options, NullLogger<MigrationEngine>.Instance).RunCategoryAsync(category);
@@ -196,7 +196,7 @@ class MigrationEngineHaltTests
         {
             target.RejectKey($"row-{i}", MigrationSkipReason.RequiredValueMissing);
         }
-        var options = new MigrationEngineOptions(TimeSpan.Zero, HaltThresholdPercent: 5, HaltThresholdMinimum: 100);
+        var options = new MigrationEngineOptions(HaltThresholdPercent: 5, HaltThresholdMinimum: 100);
 
         var checkpoint = await new MigrationEngine(source, target, checkpointStore, new FakeTimeProvider(), options, NullLogger<MigrationEngine>.Instance).RunCategoryAsync(category);
 
@@ -219,7 +219,7 @@ class MigrationEngineHaltTests
         var halted = new MigrationCheckpoint(category.Id, MigrationCategoryState.Halted, null, 0, 0, null, null, DateTime.UtcNow, DateTime.UtcNow, DateTime.UtcNow, "Halted: the target was unreachable");
         await checkpointStore.Upsert(halted);
         var target = new InMemoryMigrationTarget(checkpointStore) { DefaultBatchSize = 30 };
-        var options = new MigrationEngineOptions(TimeSpan.Zero, HaltThresholdPercent: 5, HaltThresholdMinimum: 100);
+        var options = new MigrationEngineOptions(HaltThresholdPercent: 5, HaltThresholdMinimum: 100);
         var engine = new MigrationEngine(source, target, checkpointStore, new FakeTimeProvider(), options, NullLogger<MigrationEngine>.Instance);
 
         var checkpoint = await engine.RunCategoryAsync(category);
@@ -245,7 +245,7 @@ class MigrationEngineHaltTests
         {
             target.RejectKey($"row-{i}", MigrationSkipReason.PastRetention);
         }
-        var options = new MigrationEngineOptions(TimeSpan.Zero, HaltThresholdPercent: 5, HaltThresholdMinimum: 100);
+        var options = new MigrationEngineOptions(HaltThresholdPercent: 5, HaltThresholdMinimum: 100);
 
         var checkpoint = await new MigrationEngine(source, target, checkpointStore, new FakeTimeProvider(), options, NullLogger<MigrationEngine>.Instance).RunCategoryAsync(category);
 
@@ -261,7 +261,7 @@ class MigrationEngineHaltTests
         var checkpointStore = new InMemoryMigrationCheckpointStore();
         var target = new InMemoryMigrationTarget(checkpointStore) { DefaultBatchSize = 100 };
         target.RejectKey("row-500", MigrationSkipReason.RequiredValueMissing);
-        var options = new MigrationEngineOptions(TimeSpan.Zero, HaltThresholdPercent: 5, HaltThresholdMinimum: 100);
+        var options = new MigrationEngineOptions(HaltThresholdPercent: 5, HaltThresholdMinimum: 100);
 
         var checkpoint = await new MigrationEngine(source, target, checkpointStore, new FakeTimeProvider(), options, NullLogger<MigrationEngine>.Instance).RunCategoryAsync(category);
 
@@ -283,7 +283,7 @@ class MigrationEngineHaltTests
         target.RejectKey("a", MigrationSkipReason.PastRetention);
         target.RejectKey("b", MigrationSkipReason.PastRetention);
         target.RejectKey("c", MigrationSkipReason.BlankGroupComment);
-        var options = new MigrationEngineOptions(TimeSpan.Zero, HaltThresholdPercent: 5, HaltThresholdMinimum: 100);
+        var options = new MigrationEngineOptions(HaltThresholdPercent: 5, HaltThresholdMinimum: 100);
 
         var checkpoint = await new MigrationEngine(source, target, checkpointStore, new FakeTimeProvider(), options, NullLogger<MigrationEngine>.Instance).RunCategoryAsync(category);
 
@@ -311,7 +311,7 @@ class MigrationEngineHaltTests
         {
             target.RejectKey($"row-{i}", MigrationSkipReason.BodyUnreadable);
         }
-        var options = new MigrationEngineOptions(TimeSpan.Zero, HaltThresholdPercent: 5, HaltThresholdMinimum: 100);
+        var options = new MigrationEngineOptions(HaltThresholdPercent: 5, HaltThresholdMinimum: 100);
 
         var checkpoint = await new MigrationEngine(source, target, checkpointStore, new FakeTimeProvider(), options, NullLogger<MigrationEngine>.Instance).RunCategoryAsync(category);
 

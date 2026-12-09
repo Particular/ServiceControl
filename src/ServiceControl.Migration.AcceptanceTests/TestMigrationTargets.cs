@@ -12,7 +12,10 @@ using ServiceControl.Persistence.DataMigration;
 static class TestMigrationTargets
 {
     public static void ParkFirstMigrationWrite(this WebApplicationBuilder builder, TaskCompletionSource parked, Task release) =>
-        builder.DecorateMigrationTarget(inner => new ParkingMigrationTarget(inner, parked, release));
+        builder.DecorateMigrationTarget(inner => new ParkingMigrationTarget(inner, categoryId: null, writeNumber: 1, parked, release));
+
+    public static void ParkMigrationWrite(this WebApplicationBuilder builder, string categoryId, int writeNumber, TaskCompletionSource parked, Task release) =>
+        builder.DecorateMigrationTarget(inner => new ParkingMigrationTarget(inner, categoryId, writeNumber, parked, release));
 
     public static void FailTheSecondMigrationWrite(this WebApplicationBuilder builder) =>
         builder.DecorateMigrationTarget(inner => new FaultingMigrationTarget(inner, failingWrite: 2));
@@ -106,8 +109,9 @@ sealed class StoppingAfterTheFirstSettleCheckpointStore(IMigrationCheckpointStor
     }
 }
 
-// Holds the copy open at a moment a test can observe, which is the only way to ask what the API answers mid-copy.
-sealed class ParkingMigrationTarget(IMigrationTarget inner, TaskCompletionSource parked, Task release) : IMigrationTarget
+// Holds the copy open at a moment a test can observe, which is the only way to ask what the API answers mid-copy
+// or to act between two batches. A null categoryId counts the writes of every category.
+sealed class ParkingMigrationTarget(IMigrationTarget inner, string categoryId, int writeNumber, TaskCompletionSource parked, Task release) : IMigrationTarget
 {
     int writes;
 
@@ -117,7 +121,7 @@ sealed class ParkingMigrationTarget(IMigrationTarget inner, TaskCompletionSource
 
     public async Task<MigrationWriteResult> Write(MigrationCategory category, MigrationBatch batch, MigrationCheckpoint checkpointToExtend, CancellationToken cancellationToken = default)
     {
-        if (Interlocked.Exchange(ref writes, 1) == 0)
+        if ((categoryId is null || category.Id == categoryId) && Interlocked.Increment(ref writes) == writeNumber)
         {
             parked.SetResult();
             await release.WaitAsync(cancellationToken);

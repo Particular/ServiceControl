@@ -69,7 +69,7 @@ stateDiagram-v2
 - **Every identifier anything points at is kept.** Only the event log, historic retry operations and pending integration events get new ids, because nothing points at theirs.
 - **Refuses rather than half-migrates.** Every check runs before the first row moves.
 - **No silent loss.** Every skipped row is counted with a reason, and a migration cannot finish with a category unfinished unless someone deliberately *abandons* it.
-- **Gentle on a live instance.** The copy is streamed, so memory does not grow with the database, and there is a pause between background batches.
+- **Gentle on a live instance.** The copy is streamed, so memory does not grow with the database, and a background category can be paused in ServicePulse.
 - **Known before it starts, visible while it runs.** `--start-data-migration` counts what the outage has to copy before it asks to start, and progress shows up as it happens.
 
 ### Non-goals
@@ -325,12 +325,10 @@ flowchart LR
 - **Bodies go through `IBodyStoragePersistence`**, which handles compression and the body store. The copier keeps a body inline when it is within `ServiceControl/MaxBodySizeToStore` (102,400 bytes by default), as ingestion does.
 - **Throughput rows are written directly, and each day's count is added to the stored count**, as ServiceControl's own throughput write adds it. Endpoints whose names the SQL key treats as one have their counts for a day summed into one row: SQL Server compares names under the key column's own collation, and PostgreSQL compares them as its deterministic collations do, character for character. A resumed copy cannot double-count, because each batch and its checkpoint commit together. The copied rows also stop the collectors gathering the same days again.
 
-### Batch size and throttling
+### Batch size
 
 - **Batch size comes from the database.** SQL Server divides its parameter budget by the column count, PostgreSQL uses a flat 50 rows.
-- **Background batches have a pause between them**, 100 ms by default, set by `ServiceControl/Migration/ThrottlePauseMilliseconds`. The first batch of each category is not paused.
-- **Raise the pause if the copy competes with production.** There is no enable switch. To stop an optional category for a while, pause it in ServicePulse. To give up its data, abandon it there.
-- **The required copy is never paused**, because ServiceControl is closed and nothing competes with it.
+- **Pause an optional category in ServicePulse if the copy competes with production.** There is no enable switch. To give up its data, abandon it there.
 
 ### Progress and checkpoints
 
@@ -490,7 +488,6 @@ An optional category that an error left copying resumes by itself on the next st
 
 | Setting | Default | What it does |
 | --- | --- | --- |
-| `ServiceControl/Migration/ThrottlePauseMilliseconds` | `100` | Pause between background batches |
 | `ServiceControl/Migration/HaltThresholdPercent` | `5` | Percentage part of the early-stop threshold |
 | `ServiceControl/Migration/HaltThresholdMinimum` | `100` | Floor part of the early-stop threshold |
 

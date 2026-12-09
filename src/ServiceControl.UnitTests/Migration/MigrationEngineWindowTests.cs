@@ -25,7 +25,7 @@ class MigrationEngineWindowTests
         source.Seed(Category.Id, Row("a"));
         var store = new InMemoryMigrationCheckpointStore();
         var target = new InMemoryMigrationTarget(store);
-        var options = new MigrationEngineOptions(TimeSpan.Zero, 5, 100);
+        var options = new MigrationEngineOptions(5, 100);
         return (new MigrationEngine(source, target, store, new FakeTimeProvider(now), options, NullLogger<MigrationEngine>.Instance), source, store);
     }
 

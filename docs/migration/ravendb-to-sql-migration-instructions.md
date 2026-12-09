@@ -171,7 +171,7 @@ ServiceControl is open and works as usual while the optional categories copy. Yo
 - The ServicePulse activity feed. It shows when a category fails and when RavenDB cannot be reached.
 - The output of `--migration-status`. This command does not open RavenDB, so you can run it at any time.
 
-If the copy slows down your production work, raise `ServiceControl/Migration/ThrottlePauseMilliseconds` and restart. This is the pause between two background batches. The default is 100 milliseconds. To stop a category for a while, pause it in ServicePulse and resume it later. Abandon it only if you no longer want its data.
+If the copy slows down your production work, pause the category in ServicePulse and resume it later. Abandon it only if you no longer want its data.
 
 > [!IMPORTANT]
 > Retry or abandon a Failed optional category in ServicePulse. No command does it. Until you do, it stays Failed, and `--migration-status` shows it.
