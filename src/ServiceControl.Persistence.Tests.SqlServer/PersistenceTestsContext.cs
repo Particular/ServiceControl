@@ -13,6 +13,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using ServiceControl.Persistence.EFCore.Abstractions;
 using ServiceControl.Persistence.EFCore.Infrastructure;
+using ServiceControl.Persistence.EFCore.SqlServer.DataMigration;
 
 public partial class PersistenceTestsContext : IPersistenceTestsContext, IAsyncDisposable
 {
@@ -45,6 +46,7 @@ public partial class PersistenceTestsContext : IPersistenceTestsContext, IAsyncD
         var persistence = new SqlServerPersistenceConfiguration().Create(PersistenceSettings);
 
         persistence.AddPersistence(hostBuilder.Services);
+        new SqlServerMigrationTargetRegistration().AddMigrationTarget(hostBuilder.Services);
         persistence.AddInstaller(hostBuilder.Services);
 
         hostBuilder.Services.AddSingleton<TimeProvider>(FakeTime);

@@ -4,6 +4,8 @@
   "Description": "RavenDB ServiceControl persister",
   "AssemblyName": "ServiceControl.Persistence.RavenDB",
   "TypeName": "ServiceControl.Persistence.RavenDB.RavenPersistenceConfiguration, ServiceControl.Persistence.RavenDB",
+  "MigrationAssemblyName": "ServiceControl.Persistence.RavenDB.DataMigration",
+  "MigrationSourceTypeName": "ServiceControl.Persistence.RavenDB.DataMigration.RavenMigrationSourceFactory, ServiceControl.Persistence.RavenDB.DataMigration",
   "Settings": [
     {
       "Name": "ServiceControl/DBPath",

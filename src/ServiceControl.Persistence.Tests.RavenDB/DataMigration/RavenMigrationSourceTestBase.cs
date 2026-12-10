@@ -14,6 +14,7 @@ using ServiceControl.MessageFailures;
 using ServiceControl.Configuration;
 using ServiceControl.Persistence.DataMigration;
 using ServiceControl.Persistence.RavenDB;
+using ServiceControl.Persistence.RavenDB.DataMigration;
 
 abstract class RavenMigrationSourceTestBase : RavenPersistenceTestBase
 {
@@ -46,7 +47,7 @@ abstract class RavenMigrationSourceTestBase : RavenPersistenceTestBase
                     Environment.SetEnvironmentVariable(name, value);
                 }
 
-                source = new RavenPersistenceConfiguration().CreateSource(SettingsRoot);
+                source = new RavenMigrationSourceFactory().CreateSource(SettingsRoot);
             }
             finally
             {

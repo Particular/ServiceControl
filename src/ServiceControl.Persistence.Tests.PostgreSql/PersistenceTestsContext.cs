@@ -14,6 +14,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using ServiceControl.Persistence.EFCore.Abstractions;
 using ServiceControl.Persistence.EFCore.Infrastructure;
+using ServiceControl.Persistence.EFCore.PostgreSql.DataMigration;
 
 public partial class PersistenceTestsContext : IPersistenceTestsContext
 {
@@ -46,6 +47,7 @@ public partial class PersistenceTestsContext : IPersistenceTestsContext
         var persistence = new PostgreSqlPersistenceConfiguration().Create(PersistenceSettings);
 
         persistence.AddPersistence(hostBuilder.Services);
+        new PostgreSqlMigrationTargetRegistration().AddMigrationTarget(hostBuilder.Services);
         persistence.AddInstaller(hostBuilder.Services);
 
         hostBuilder.Services.AddSingleton<TimeProvider>(FakeTime);

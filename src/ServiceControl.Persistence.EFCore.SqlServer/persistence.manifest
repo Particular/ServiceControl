@@ -3,6 +3,8 @@
   "DisplayName": "SQL Server",
   "Description": "SQL Server ServiceControl persister",
   "AssemblyName": "ServiceControl.Persistence.EFCore.SqlServer",
+  "MigrationAssemblyName": "ServiceControl.Persistence.EFCore.SqlServer.DataMigration",
+  "MigrationTargetTypeName": "ServiceControl.Persistence.EFCore.SqlServer.DataMigration.SqlServerMigrationTargetRegistration, ServiceControl.Persistence.EFCore.SqlServer.DataMigration",
   "TypeName": "ServiceControl.Persistence.EFCore.SqlServer.SqlServerPersistenceConfiguration, ServiceControl.Persistence.EFCore.SqlServer",
   "Settings": [
     {

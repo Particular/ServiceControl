@@ -8,7 +8,6 @@ using Particular.LicensingComponent.Persistence;
 using ServiceControl.CustomChecks;
 using ServiceControl.Infrastructure.StartupChecks;
 using ServiceControl.Operations.BodyStorage;
-using ServiceControl.Persistence.EFCore.DataMigration;
 using ServiceControl.Persistence.EFCore.Implementation;
 using ServiceControl.Persistence.EFCore.Implementation.BodyStorage;
 using ServiceControl.Persistence.EFCore.Implementation.Recoverability;
@@ -44,8 +43,6 @@ public abstract class BasePersistence
         services.AddHostedService(p => p.GetRequiredService<ExternalIntegrationRequestsDataStore>());
 
         services.AddSingleton<IMigrationCheckpointStore, EFMigrationCheckpointStore>();
-        services.AddSingleton<IMigrationTargetReadiness, EFCoreMigrationTargetReadiness>();
-        services.AddSingleton<IMigrationTarget, EFCoreMigrationTarget>();
 
         if (settings.RunRetentionSweep)
         {

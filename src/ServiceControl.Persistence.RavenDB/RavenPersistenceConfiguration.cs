@@ -9,9 +9,8 @@ namespace ServiceControl.Persistence.RavenDB
     using Microsoft.Extensions.Logging;
     using Particular.LicensingComponent.Contracts;
     using ServiceControl.Infrastructure;
-    using ServiceControl.Persistence.DataMigration;
 
-    class RavenPersistenceConfiguration : PersistenceConfiguration, IPersistenceConfiguration, IMigrationSourceFactory
+    class RavenPersistenceConfiguration : PersistenceConfiguration, IPersistenceConfiguration
     {
         public const string DataSpaceRemainingThresholdKey = "DataSpaceRemainingThreshold";
         const string ErrorRetentionPeriodKey = "ErrorRetentionPeriod";
@@ -95,8 +94,5 @@ namespace ServiceControl.Persistence.RavenDB
 
             return new RavenPersistence(specificSettings);
         }
-
-        public IMigrationSource CreateSource(SettingsRootNamespace settingsRoot) =>
-            new RavenMigrationSource(new RavenReadOnlySourceLifecycle((RavenPersisterSettings)CreateSettings(settingsRoot), settingsRoot));
     }
 }

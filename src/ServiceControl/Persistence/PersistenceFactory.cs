@@ -3,8 +3,11 @@ namespace ServiceControl.Persistence
     using System;
     using System.IO;
     using System.Linq;
+    using System.Reflection;
+    using System.Runtime.Loader;
     using System.Threading;
     using System.Threading.Tasks;
+    using Microsoft.Extensions.DependencyInjection;
     using ServiceBus.Management.Infrastructure.Settings;
     using ServiceControl.Persistence.DataMigration;
 
@@ -41,9 +44,27 @@ namespace ServiceControl.Persistence
 
         public static IMigrationSource CreateMigrationSource(Settings settings)
         {
-            var sourceFactory = (IMigrationSourceFactory)CreatePersistenceConfiguration(MigrationSourcePersistenceType, settings);
+            var manifest = FindManifest(MigrationSourcePersistenceType);
+            var loadContext = settings.AssemblyLoadContextResolver(PersisterAssemblyPath(manifest));
+            var sourceFactory = (IMigrationSourceFactory)CreateMigrationEntryPoint(manifest, manifest.MigrationSourceTypeName, loadContext);
 
             return sourceFactory.CreateSource(Settings.SettingsRootNamespace);
+        }
+
+        /// <summary>
+        /// Adds the services of the target persister's migration library, which loads into the load context of the persister that was just registered.
+        /// </summary>
+        public static void AddMigrationTarget(Settings settings, IServiceCollection services)
+        {
+            var manifest = FindManifest(settings.StorageType);
+
+            if (manifest.MigrationTargetTypeName is null)
+            {
+                return;
+            }
+
+            var loadContext = AssemblyLoadContext.GetLoadContext(settings.PersisterSpecificSettings.GetType().Assembly);
+            ((IMigrationTargetRegistration)CreateMigrationEntryPoint(manifest, manifest.MigrationTargetTypeName, loadContext)).AddMigrationTarget(services);
         }
 
         public static async Task<IMigrationSource> OpenMigrationSource(Settings settings, CancellationToken cancellationToken = default)
@@ -67,7 +88,7 @@ namespace ServiceControl.Persistence
             return source;
         }
 
-        static IPersistenceConfiguration CreatePersistenceConfiguration(string persistenceType, Settings settings)
+        static PersistenceManifest FindManifest(string persistenceType)
         {
             var persistenceManifest = PersistenceManifestLibrary.Find(persistenceType)
                 ?? throw new Exception($"There is no persistence named '{persistenceType}'. Available: {string.Join(", ", PersistenceManifestLibrary.PersistenceManifests.Where(m => m.IsSupported).Select(m => m.Name))}.");
@@ -77,10 +98,52 @@ namespace ServiceControl.Persistence
                 throw new Exception($"The '{persistenceManifest.DisplayName}' persistence no longer ships an assembly and cannot be loaded.");
             }
 
+            return persistenceManifest;
+        }
+
+        static string PersisterAssemblyPath(PersistenceManifest manifest) => Path.Combine(manifest.Location, $"{manifest.AssemblyName}.dll");
+
+        // The migration library is not in the persister's deps.json, so it and the shared libraries it needs are loaded from the persister folder.
+        static object CreateMigrationEntryPoint(PersistenceManifest manifest, string typeName, AssemblyLoadContext loadContext)
+        {
+            var assemblyName = manifest.MigrationAssemblyName
+                ?? throw new Exception($"The '{manifest.DisplayName}' persistence ships no migration library.");
+
             try
             {
-                var assemblyPath = Path.Combine(persistenceManifest.Location, $"{persistenceManifest.AssemblyName}.dll");
-                var loadContext = settings.AssemblyLoadContextResolver(assemblyPath);
+                Assembly assembly;
+
+                if (loadContext == AssemblyLoadContext.Default)
+                {
+                    // A host that references the library, as the acceptance tests do, has it and its dependencies in the default context already.
+                    assembly = loadContext.LoadFromAssemblyName(new AssemblyName(assemblyName));
+                }
+                else
+                {
+                    loadContext.Resolving += (context, name) =>
+                    {
+                        var path = Path.Combine(manifest.Location, $"{name.Name}.dll");
+                        return File.Exists(path) ? context.LoadFromAssemblyPath(path) : null;
+                    };
+
+                    assembly = loadContext.LoadFromAssemblyPath(Path.Combine(manifest.Location, $"{assemblyName}.dll"));
+                }
+
+                return Activator.CreateInstance(Type.GetType(typeName, _ => assembly, null, true));
+            }
+            catch (Exception e)
+            {
+                throw new Exception($"Could not load the migration library {assemblyName} of the {manifest.DisplayName} persistence.", e);
+            }
+        }
+
+        static IPersistenceConfiguration CreatePersistenceConfiguration(string persistenceType, Settings settings)
+        {
+            var persistenceManifest = FindManifest(persistenceType);
+
+            try
+            {
+                var loadContext = settings.AssemblyLoadContextResolver(PersisterAssemblyPath(persistenceManifest));
                 var customizationType = Type.GetType(persistenceManifest.TypeName, loadContext.LoadFromAssemblyName, null, true);
 
                 return (IPersistenceConfiguration)Activator.CreateInstance(customizationType);

@@ -12,6 +12,8 @@
   <ItemGroup>
     <ProjectReference Include="..\ServiceControl.AcceptanceTesting\ServiceControl.AcceptanceTesting.csproj" />
     <ProjectReference Include="..\ServiceControl.Persistence.EFCore.PostgreSql\ServiceControl.Persistence.EFCore.PostgreSql.csproj" />
+    <ProjectReference Include="..\ServiceControl.Persistence.EFCore.PostgreSql.DataMigration\ServiceControl.Persistence.EFCore.PostgreSql.DataMigration.csproj" />
+    <ProjectReference Include="..\ServiceControl.Persistence.EFCore.DataMigration\ServiceControl.Persistence.EFCore.DataMigration.csproj" />
     <!-- Built so its manifest is where DevelopmentPersistenceLocations looks; not copied, or its persistence.manifest would collide with this project's own. -->
     <ProjectReference Include="..\ServiceControl.Persistence.RavenDB\ServiceControl.Persistence.RavenDB.csproj" ReferenceOutputAssembly="false" Private="false" />
     <ProjectReference Include="..\ServiceControl.RavenDB\ServiceControl.RavenDB.csproj" />

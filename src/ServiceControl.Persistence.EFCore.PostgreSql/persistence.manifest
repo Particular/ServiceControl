@@ -3,6 +3,8 @@
   "DisplayName": "PostgreSQL",
   "Description": "PostgreSQL ServiceControl persister",
   "AssemblyName": "ServiceControl.Persistence.EFCore.PostgreSql",
+  "MigrationAssemblyName": "ServiceControl.Persistence.EFCore.PostgreSql.DataMigration",
+  "MigrationTargetTypeName": "ServiceControl.Persistence.EFCore.PostgreSql.DataMigration.PostgreSqlMigrationTargetRegistration, ServiceControl.Persistence.EFCore.PostgreSql.DataMigration",
   "TypeName": "ServiceControl.Persistence.EFCore.PostgreSql.PostgreSqlPersistenceConfiguration, ServiceControl.Persistence.EFCore.PostgreSql",
   "Settings": [
     {
