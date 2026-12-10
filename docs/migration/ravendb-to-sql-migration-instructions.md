@@ -85,7 +85,7 @@ Get the data ready:
 Keep these settings as they are:
 
 - Keep `ServiceControl/RetryHistoryDepth` above 0. If it is 0 or less, the migration refuses to start. At that value, the first completed retry after the move deletes all the copied retry history.
-- Do not change `ServiceControl/ErrorRetentionPeriod` or `ServiceControl/EventRetentionPeriod` until the migration is finished. The migration uses them for the default copies-from date and to rebuild `StatusChangedAt` for archived and resolved messages. A change does not move the date that a started category copies from, but it changes how long SQL keeps the rows, so SQL can delete copied rows soon after the copy writes them.
+- Do not change `ServiceControl/ErrorRetentionPeriod` or `ServiceControl/EventRetentionPeriod` until the migration is finished. The migration uses them for the default copies-from date and to rebuild `StatusChangedAt` for archived and resolved messages. A change does not move the date that a started category copies from, but it changes how long SQL keeps the rows. A lower value makes the first retention sweep after the migration delete more of the copied rows.
 
 ## Keep the RavenDB settings
 
