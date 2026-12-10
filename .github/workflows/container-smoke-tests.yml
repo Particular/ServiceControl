@@ -43,6 +43,7 @@ on:
           - "SQL Server transport, SQL Server storage, file system bodies"
           - "PostgreSQL transport, PostgreSQL storage, file system bodies"
           - "RabbitMQ transport, RavenDB storage, RavenDB bodies"
+          - "Google Cloud Pub/Sub transport, PostgreSQL storage, file system bodies"
 env:
   DOTNET_NOLOGO: true
   # Its own region rather than the AWS_REGION secret the SQS tests use: that one is at its VPC
@@ -122,6 +123,12 @@ jobs:
     runs-on: ubuntu-latest
     # Bound a hung smoke run so its database and runner are not retained for six hours.
     timeout-minutes: 90
+    permissions:
+      contents: read
+      # Log in to the GitHub container registry with the GITHUB_TOKEN
+      packages: read
+      # Google Cloud workload identity federation for the Google Pub/Sub scenario
+      id-token: write
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.plan.outputs.targets) }}
@@ -130,6 +137,8 @@ jobs:
       IMAGE_REGISTRY: ${{ needs.plan.outputs.registry }}
       # One bucket per attempt, created by the container setup and deleted by the cleanup step.
       S3_BUCKET: sc-ct-bodies-${{ github.run_id }}-${{ github.run_attempt }}
+      # Prefixes every Pub/Sub topic and subscription of the attempt, and scopes the cleanup step to them.
+      PUBSUB_PREFIX: gha-sct-${{ github.run_id }}-${{ github.run_attempt }}-
     steps:
       - name: Check for secrets
         env:
@@ -171,6 +180,17 @@ jobs:
           echo "AWS_REGION=${{ env.AWS_DATABASE_REGION }}" | Out-File -FilePath $Env:GITHUB_ENV -Encoding utf-8 -Append
           echo "AWS_ACCESS_KEY_ID=${{ secrets.AWS_ACCESS_KEY_ID }}" | Out-File -FilePath $Env:GITHUB_ENV -Encoding utf-8 -Append
           echo "AWS_SECRET_ACCESS_KEY=${{ secrets.AWS_SECRET_ACCESS_KEY }}" | Out-File -FilePath $Env:GITHUB_ENV -Encoding utf-8 -Append
+      # Signs in after checkout, which would otherwise remove the credentials file from the workspace.
+      - name: Authenticate to Google Cloud
+        id: gcp-auth
+        if: matrix.GoogleCloudLogin
+        uses: google-github-actions/auth@v3.0.0
+        with:
+          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.GCP_SERVICE_ACCOUNT }}
+      - name: Setup Google Cloud SDK
+        if: matrix.GoogleCloudLogin
+        uses: google-github-actions/setup-gcloud@v3.0.1
       # Provision after login so teardown runs before azure/login's post step signs out.
       - name: Provision database
         if: matrix.CloudDatabaseTarget != ''
@@ -276,6 +296,7 @@ jobs:
           AWS_REGION: ${{ secrets.AWS_REGION }}
           # Match CI's queue cleanup prefix: https://github.com/Particular/NServiceBus.AmazonSQS/blob/master/.github/workflows/tests-cleanup.yml
           SQS_PREFIX: GHA-${{ github.run_id }}
+          GOOGLE_CLOUD_PROJECT: ${{ vars.GOOGLE_CLOUD_PROJECT }}
         run: |
           $gateway = docker network inspect bridge --format '{{(index .IPAM.Config 0).Gateway}}'
           if ($LASTEXITCODE -ne 0 -or -not $gateway) { throw 'Could not find the gateway of the Docker bridge network.' }
@@ -311,6 +332,7 @@ jobs:
             $Env:ServiceControl_Persistence_PostgreSql_ConnectionString = $builder.get_ConnectionString()
           }
 
+          $mounts = @()
           $config = @{
             PARTICULARSOFTWARE_LICENSE = $Env:PARTICULARSOFTWARE_LICENSE
             TRANSPORTTYPE              = $transportType
@@ -339,6 +361,20 @@ jobs:
               $config['AWS_ACCESS_KEY_ID'] = $Env:AWS_ACCESS_KEY_ID
               $config['AWS_SECRET_ACCESS_KEY'] = $Env:AWS_SECRET_ACCESS_KEY
             }
+            'GooglePubSub' {
+              if ([string]::IsNullOrWhiteSpace($Env:GOOGLE_CLOUD_PROJECT)) { throw 'The GOOGLE_CLOUD_PROJECT variable is required for the Google Pub/Sub scenario.' }
+              if ([string]::IsNullOrWhiteSpace($Env:GOOGLE_APPLICATION_CREDENTIALS)) { throw 'The Google Cloud sign-in did not export GOOGLE_APPLICATION_CREDENTIALS.' }
+              # Credentials come only from Application Default Credentials. The tool reads the sign-in's file
+              # directly; the containers run as a non-root user and read a mounted copy that every user can read.
+              $gcp = Join-Path $Env:RUNNER_TEMP 'gcp'
+              New-Item -ItemType Directory -Force $gcp | Out-Null
+              Copy-Item $Env:GOOGLE_APPLICATION_CREDENTIALS (Join-Path $gcp 'credentials.json')
+              chmod -R a+rX $gcp
+              if ($LASTEXITCODE -ne 0) { throw "Could not make $gcp readable for the containers." }
+              $config['CONNECTIONSTRING'] = "ProjectId=$Env:GOOGLE_CLOUD_PROJECT;ResourceNamePrefix=$Env:PUBSUB_PREFIX"
+              $config['GOOGLE_APPLICATION_CREDENTIALS'] = '/gcp/credentials.json'
+              $mounts += "${gcp}:/gcp:ro"
+            }
             default { throw "Unsupported transport '$Env:TRANSPORT'." }
           }
 
@@ -357,7 +393,7 @@ jobs:
               if ($LASTEXITCODE -ne 0) { throw "Could not make $bodies writable for the containers." }
 
               $config['MESSAGEBODY_STORAGETYPE'] = 'FileSystem'
-              $Env:SC_CONTAINER_TESTS_MOUNTS = "${bodies}:/bodies"
+              $mounts += "${bodies}:/bodies"
               $Env:SC_CONTAINER_TESTS_PRIMARY_MESSAGEBODY_FILESYSTEM_STORAGEPATH = '/bodies/primary'
               $Env:SC_CONTAINER_TESTS_AUDIT_MESSAGEBODY_FILESYSTEM_STORAGEPATH = '/bodies/audit'
             }
@@ -382,6 +418,10 @@ jobs:
             default { throw "Unsupported message body storage '$Env:BODYSTORAGE'." }
           }
 
+          if ($mounts.Count -gt 0) {
+            $Env:SC_CONTAINER_TESTS_MOUNTS = $mounts -join ';'
+          }
+
           $configPath = Join-Path $Env:RUNNER_TEMP 'containers.json'
           $config | ConvertTo-Json | Set-Content $configPath
           $Env:SC_CONTAINER_TESTS_CONFIG = $configPath
@@ -400,6 +440,25 @@ jobs:
             Write-Output '::endgroup::'
           }
           exit 0
+      - name: Clean up Google Pub/Sub resources
+        if: always() && matrix.GoogleCloudLogin && steps.gcp-auth.outcome == 'success'
+        env:
+          GOOGLE_CLOUD_PROJECT: ${{ vars.GOOGLE_CLOUD_PROJECT }}
+        run: |
+          $filter = "name:$Env:PUBSUB_PREFIX"
+          $subscriptions = @(gcloud pubsub subscriptions list --project=$Env:GOOGLE_CLOUD_PROJECT --filter=$filter --format="value(name.basename())" --verbosity=error)
+          if ($LASTEXITCODE -ne 0) { throw 'Could not list the Pub/Sub subscriptions.' }
+          if ($subscriptions.Count -gt 0) {
+            gcloud pubsub subscriptions delete @subscriptions --project=$Env:GOOGLE_CLOUD_PROJECT --quiet --verbosity=error
+            if ($LASTEXITCODE -ne 0) { throw 'Could not delete the Pub/Sub subscriptions.' }
+          }
+          $topics = @(gcloud pubsub topics list --project=$Env:GOOGLE_CLOUD_PROJECT --filter=$filter --format="value(name.basename())" --verbosity=error)
+          if ($LASTEXITCODE -ne 0) { throw 'Could not list the Pub/Sub topics.' }
+          if ($topics.Count -gt 0) {
+            gcloud pubsub topics delete @topics --project=$Env:GOOGLE_CLOUD_PROJECT --quiet --verbosity=error
+            if ($LASTEXITCODE -ne 0) { throw 'Could not delete the Pub/Sub topics.' }
+          }
+          Write-Output "Deleted $($subscriptions.Count) subscriptions and $($topics.Count) topics with prefix $Env:PUBSUB_PREFIX"
       - name: Delete S3 bucket
         if: always() && matrix.S3
         env:
