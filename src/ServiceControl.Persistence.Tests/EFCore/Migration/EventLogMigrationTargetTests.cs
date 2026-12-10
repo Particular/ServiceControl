@@ -33,32 +33,6 @@ class EventLogMigrationTargetTests : ErrorIngestionTestBase
     static readonly MigrationCategory Category = MigrationCategoryRegistry.Find(MigrationCategoryIds.EventLog)!;
 
     [Test]
-    public async Task An_item_the_sweeper_would_delete_is_skipped_as_benign_and_the_sweeper_deletes_nothing_that_was_copied()
-    {
-        EFSettings.EventsRetentionPeriod = TimeSpan.FromDays(14);
-
-        var result = await Write(
-            ("EventLogItem/MessageFailures/MessageFailed/1", Item("expired", Now.AddDays(-15))),
-            ("EventLogItem/MessageFailures/MessageFailed/2", Item("on the cutoff", Now.AddDays(-14))),
-            ("EventLogItem/MessageFailures/MessageFailed/3", Item("fresh", Now.AddDays(-1))));
-
-        await EventLogDataStore.Add(Item("swept by the sweeper", Now.AddDays(-14).AddMinutes(-1)));
-        await SetCheckpoint(Category.Id, MigrationCategoryState.Complete);
-        await RunRetentionSweep();
-
-        using (Assert.EnterMultipleScope())
-        {
-            Assert.That(result.Copied, Is.EqualTo(2));
-            Assert.That(result.SkippedRows.Select(row => row.SourceId), Is.EqualTo(new[] { "EventLogItem/MessageFailures/MessageFailed/1" }));
-            Assert.That(result.SkipReasons[MigrationSkipReason.PastRetention], Is.EqualTo(1));
-            Assert.That(MigrationSkipReason.PastRetention.IsBenign(), Is.True, "an expired item is a row the sweeper would delete anyway, so it is counted but never a fault");
-            Assert.That(await Descriptions(), Does.Not.Contain("swept by the sweeper"), "the sweep deleted nothing, so the copied items surviving proves nothing");
-            Assert.That(await Descriptions(), Is.EquivalentTo(new[] { "on the cutoff", "fresh" }), "the sweeper deleted a row the copy wrote, so the copy and the sweeper disagree on the cutoff");
-            Assert.That(await Target.Count(Category), Is.EqualTo(2), "the target's count has to see what was copied");
-        }
-    }
-
-    [Test]
     public async Task An_item_with_no_category_or_no_event_type_is_skipped_as_a_required_value_missing()
     {
         var result = await Write(
@@ -75,32 +49,21 @@ class EventLogMigrationTargetTests : ErrorIngestionTestBase
     }
 
     [Test]
-    public async Task An_expired_item_with_no_category_is_skipped_as_past_retention_not_as_a_missing_value()
+    public async Task An_item_whose_category_is_longer_than_its_column_is_skipped_as_value_too_long_and_the_rest_copy()
     {
         EFSettings.EventsRetentionPeriod = TimeSpan.FromDays(14);
 
-        var result = await Write(("EventLogItem/MessageFailures/MessageFailed/1", Item("expired and no category", Now.AddDays(-15), category: null)));
-
-        using (Assert.EnterMultipleScope())
-        {
-            Assert.That(result.SkipReasons[MigrationSkipReason.PastRetention], Is.EqualTo(1));
-            Assert.That(result.SkipReasons.GetValueOrDefault(MigrationSkipReason.RequiredValueMissing), Is.Zero, "a missing value on an item the sweeper would delete is not a fault");
-        }
-    }
-
-    [Test]
-    public async Task An_item_whose_category_is_longer_than_its_column_is_skipped_as_value_too_long_and_the_rest_copy()
-    {
         var result = await Write(
             ("EventLogItem/MessageFailures/MessageFailed/1", Item("too long", Now, category: new string('c', 451))),
-            ("EventLogItem/MessageFailures/MessageFailed/2", Item("fresh", Now)));
+            ("EventLogItem/MessageFailures/MessageFailed/2", Item("past retention", Now.AddDays(-30))));
 
         using (Assert.EnterMultipleScope())
         {
             Assert.That(result.Copied, Is.EqualTo(1));
             Assert.That(result.SkippedRows.Select(row => row.SourceId), Is.EqualTo(new[] { "EventLogItem/MessageFailures/MessageFailed/1" }));
             Assert.That(result.SkipReasons[MigrationSkipReason.ValueTooLong], Is.EqualTo(1), "one value longer than its column fails the whole statement, so it is skipped instead");
-            Assert.That(await Descriptions(), Is.EqualTo(new[] { "fresh" }));
+            Assert.That(await Descriptions(), Is.EqualTo(new[] { "past retention" }), "an item past the retention period is copied, and the sweep removes it later");
+            Assert.That(await Target.Count(Category), Is.EqualTo(result.Copied));
         }
     }
 

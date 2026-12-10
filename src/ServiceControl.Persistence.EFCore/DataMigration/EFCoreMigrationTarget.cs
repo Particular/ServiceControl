@@ -43,7 +43,7 @@ sealed class EFCoreMigrationTarget(
         new CustomChecksWriter(migrationDialect),
         new FailedErrorImportsWriter(migrationDialect, storagePersistence, settings),
         new GroupCommentsWriter(migrationDialect),
-        new EventLogWriter(migrationDialect, settings, timeProvider)
+        new EventLogWriter(migrationDialect)
     }.ToFrozenDictionary(writer => writer.CategoryId, StringComparer.Ordinal);
 
     public Task Open(CancellationToken cancellationToken = default) =>
