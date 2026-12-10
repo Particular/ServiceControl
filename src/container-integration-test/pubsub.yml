@@ -1,0 +1,35 @@
+services:
+
+  pubsub:
+    # The Pub/Sub emulator, so the test needs no Google Cloud project or credentials
+    image: gcr.io/google.com/cloudsdktool/google-cloud-cli:emulators
+    command: gcloud beta emulators pubsub start --host-port=0.0.0.0:8085 --project=sc-container-test
+    ports:
+      - "8085:8085"
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf http://localhost:8085 || exit 1"]
+      interval: 10s
+      timeout: 3s
+      start_period: 30s
+      retries: 6
+
+  # Point ServiceControl instances at the emulator and add service health dependencies
+  servicecontrol:
+    environment:
+      PUBSUB_EMULATOR_HOST: pubsub:8085
+    depends_on:
+      pubsub:
+        condition: service_healthy
+  servicecontrol-audit:
+    environment:
+      PUBSUB_EMULATOR_HOST: pubsub:8085
+    depends_on:
+      pubsub:
+        condition: service_healthy
+  servicecontrol-monitoring:
+    environment:
+      PUBSUB_EMULATOR_HOST: pubsub:8085
+    depends_on:
+      pubsub:
+        condition: service_healthy
