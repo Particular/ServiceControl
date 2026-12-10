@@ -310,7 +310,6 @@ static class MigrationStartup
     /// </summary>
     internal static readonly IReadOnlyDictionary<MigrationSkipReason, string> HarmlessSkipExplanations = new Dictionary<MigrationSkipReason, string>
     {
-        [MigrationSkipReason.PastRetention] = "PastRetention rows were past the retention period, so ServiceControl would have deleted them soon anyway.",
         [MigrationSkipReason.BlankGroupComment] = "BlankGroupComment rows are blank group comments, and ServiceControl keeps no row for a blank comment.",
         [MigrationSkipReason.SourceStorageCheck] = "SourceStorageCheck rows are results of the checks the source's own storage runs about itself, such as the RavenDB persister's checks on its database. Nothing reports those checks once the primary instance runs on SQL, so a copied result would never change."
     };

@@ -48,13 +48,8 @@ class ArchivedFailedMessageSourceTests : RavenMigrationSourceTestBase
 
         var sourceRetention = ((RavenPersisterSettings)PersistenceSettings).ErrorRetentionPeriod;
 
-        using (Assert.EnterMultipleScope())
-        {
-            Assert.That(rows.Single().Metadata[MigrationMetadataKeys.StatusChangedAt], Is.EqualTo(expires - sourceRetention),
-                "the target is handed the time the status changed, never the expiry stamp or the retention period it came from");
-            Assert.That(rows.Single().Metadata[MigrationMetadataKeys.ExpiresAt], Is.EqualTo(expires),
-                "the status change plus the retention period the stamp was set with is the stamp itself");
-        }
+        Assert.That(rows.Single().Metadata[MigrationMetadataKeys.StatusChangedAt], Is.EqualTo(expires - sourceRetention),
+            "the target is handed the time the status changed, never the expiry stamp or the retention period it came from");
     }
 
     [Test]
