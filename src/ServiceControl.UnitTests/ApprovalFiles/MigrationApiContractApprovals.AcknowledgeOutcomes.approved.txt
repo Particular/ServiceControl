@@ -373,9 +373,8 @@
             "lower_bound": "date",
             "copies_from": "2026-11-04T00:00:00Z",
             "copied_back_to": "2026-11-04T00:00:20Z",
-            "changeable": true,
-            "earliest": "2026-11-04T00:00:00Z",
-            "latest": "2026-11-18T01:12:40Z",
+            "changeable": false,
+            "lock_reason": "copyFinished",
             "accepts_no_lower_bound": false
           },
           "available_actions": [],
@@ -402,7 +401,7 @@
             "copies_from": "2026-11-08T00:00:00Z",
             "copied_back_to": "2026-11-15T09:27:51Z",
             "changeable": false,
-            "lock_reason": "categoryAbandoned",
+            "lock_reason": "copyFinished",
             "accepts_no_lower_bound": false
           },
           "available_actions": [],
@@ -1204,9 +1203,8 @@
             "lower_bound": "date",
             "copies_from": "2026-11-04T00:00:00Z",
             "copied_back_to": "2026-11-04T00:00:20Z",
-            "changeable": true,
-            "earliest": "2026-11-04T00:00:00Z",
-            "latest": "2026-11-18T01:12:40Z",
+            "changeable": false,
+            "lock_reason": "copyFinished",
             "accepts_no_lower_bound": false
           },
           "available_actions": [],
@@ -1233,7 +1231,7 @@
             "copies_from": "2026-11-08T00:00:00Z",
             "copied_back_to": "2026-11-15T09:27:51Z",
             "changeable": false,
-            "lock_reason": "categoryAbandoned",
+            "lock_reason": "copyFinished",
             "accepts_no_lower_bound": false
           },
           "available_actions": [],

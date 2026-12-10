@@ -69,6 +69,14 @@ class MigrationCopiesFromRulesTests
     }
 
     [Test]
+    public void An_acknowledged_copy_locks_every_row_it_left()
+    {
+        var row = Row(MigrationCategoryIds.EventLog, MigrationCategoryState.Complete, HostOpened, Earliest);
+
+        Assert.That(MigrationCopiesFromRules.Lock(MigrationCopyPhase.None, row), Is.EqualTo(MigrationCopiesFromLock.CopyFinished));
+    }
+
+    [Test]
     public void The_earliest_date_is_the_start_of_the_utc_day_one_retention_period_ago()
     {
         Assert.That(MigrationCopiesFromRules.Earliest(EventRetention, Now, MigrationCopiesFromRules.Latest(HostOpened)), Is.EqualTo(Earliest));

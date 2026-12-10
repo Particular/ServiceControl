@@ -61,7 +61,7 @@ A date change moves a started windowed category's copies-from date. It rewrites 
 - An earlier date continues the walk from its cursor and reopens a Done category.
 - A Failed category keeps its state, and the date applies after a retry.
 
-A date cannot change once the whole background copy is Finished or being cancelled. It also cannot change on a category that has not started, because the start takes the date, on an Abandoned category, or on a Failed event log. The status gives each windowed category a `copy_range`: the date, how far back the walk has got, whether the date can change and why not, and the earliest and latest dates a change accepts.
+A date cannot change once the whole background copy is Finished, acknowledged or being cancelled. It also cannot change on a category that has not started, because the start takes the date, on an Abandoned category, or on a Failed event log. The status gives each windowed category a `copy_range`: the date, how far back the walk has got, whether the date can change and why not, and the earliest and latest dates a change accepts.
 
 A reader sees `has_error`, and only a caller with `error:migration:manage` sees `last_error`. Each action raises an event into the activity feed after it has taken effect: `MigrationCategoryStarted`, `MigrationCategoryPaused`, `MigrationCategoryResumed`, `MigrationCategoryRetried`, `MigrationCategoryAbandoned`, `MigrationCancelled` or `MigrationCopiesFromChanged`. Each action also writes an audit log entry, with `success` false on a refusal.
 

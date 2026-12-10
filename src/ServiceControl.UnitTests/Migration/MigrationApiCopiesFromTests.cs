@@ -74,6 +74,24 @@ class MigrationApiCopiesFromTests
     }
 
     [Test]
+    public async Task Moving_a_done_category_earlier_once_the_copy_is_acknowledged_is_refused()
+    {
+        using var harness = await Harness();
+        var row = await Seed(harness, EventLog(MigrationCategoryState.Complete));
+        await Seed(harness, Archived(MigrationCategoryState.Abandoned));
+        harness.Readiness.AcknowledgedMarker = StartedAt.AddHours(2);
+
+        var response = await harness.Api.ChangeCopiesFrom(row.CategoryId, new DateTime(2026, 11, 4, 0, 0, 0, DateTimeKind.Utc));
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(response.Outcome, Is.EqualTo(Contracts.MigrationCopiesFromOutcome.CopyFinished));
+            Assert.That(response.Status!.Phase, Is.EqualTo(Contracts.MigrationPhase.None));
+            Assert.That(await harness.Store.Read(row.CategoryId), Is.EqualTo(row), "a reopened category would pause SQL retention with no copier to finish it");
+        }
+    }
+
+    [Test]
     public async Task A_date_without_a_utc_kind_is_invalid()
     {
         using var harness = await Harness();
