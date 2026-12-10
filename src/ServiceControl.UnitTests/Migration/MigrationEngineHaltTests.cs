@@ -77,7 +77,7 @@ class MigrationEngineHaltTests
     [TestCase(10, MigrationCategoryState.Halted, TestName = "A_mix_of_benign_and_fault_skips_halts_once_the_faults_alone_pass_the_threshold")]
     public async Task A_batch_mixing_benign_and_fault_skips_is_judged_on_the_faults_alone(int everyNthIsAFault, MigrationCategoryState expected)
     {
-        // A copy can lose rows both ways at once: harmless skips and unreadable bodies.
+        // A batch can lose rows both ways at once: harmless skips and faults.
         // This is the only shape where the sum has to leave some reasons out.
         var category = MigrationCategoryRegistry.Find("ArchivedAndResolvedFailedMessages")!;
         var source = new InMemoryMigrationSource();

@@ -1,7 +1,6 @@
 namespace ServiceControl.Migration.AcceptanceTests;
 
 using System;
-using System.Collections.Generic;
 using System.Threading.Tasks;
 using NUnit.Framework;
 using ServiceControl.MessageFailures;
@@ -15,7 +14,7 @@ class ArchivedFailedMessageMigrationTests : MigrationAcceptanceTest
 {
     const string CategoryId = MigrationCategoryIds.ArchivedAndResolvedFailedMessages;
 
-    // The product stamps an expiry on every archived message.
+    // A future expiry keeps RavenDB's own expiration from deleting the message before the copy reads it.
     static readonly DateTime NotYetExpired = DateTime.UtcNow.Date.AddDays(30);
 
     [Test]
