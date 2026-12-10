@@ -44,7 +44,6 @@ class MigrationCategoryStateExtensionsTests
     static readonly Dictionary<MigrationSkipReason, SkipKind> Kinds = new()
     {
         [MigrationSkipReason.BodyUnreadable] = SkipKind.Retryable,
-        [MigrationSkipReason.PastRetention] = SkipKind.Harmless,
         [MigrationSkipReason.RequiredValueMissing] = SkipKind.Permanent,
         [MigrationSkipReason.BlankGroupComment] = SkipKind.Harmless,
         [MigrationSkipReason.SourceStorageCheck] = SkipKind.Harmless,

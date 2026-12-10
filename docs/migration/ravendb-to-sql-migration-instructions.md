@@ -70,7 +70,7 @@ Get the data ready:
 Keep these settings as they are:
 
 - Keep `ServiceControl/RetryHistoryDepth` above 0. If it is 0 or less, the migration refuses to start, because the first completed retry after the move would delete all the copied retry history.
-- Do not change `ServiceControl/ErrorRetentionPeriod` or `ServiceControl/EventRetentionPeriod` until the migration is finished. The migration uses them to decide which rows are too old to copy. A change does not move the date that a started category copies from, but it changes how long SQL keeps the rows, so SQL can delete copied rows soon after the copy writes them.
+- Do not change `ServiceControl/ErrorRetentionPeriod` or `ServiceControl/EventRetentionPeriod` until the migration is finished. The migration uses them for the default copies-from date and to rebuild `StatusChangedAt` for archived and resolved messages. A change does not move the date that a started category copies from, but it changes how long SQL keeps the rows, so SQL can delete copied rows soon after the copy writes them.
 
 ## Keep the RavenDB settings
 
@@ -147,7 +147,7 @@ If ServiceControl or a worker refuses to start, see [ServiceControl or a worker 
 
 ServiceControl is open and works as usual while the optional categories copy. It starts every optional category by itself, so you start nothing. A started category carries on after a restart. A restart starts no category twice, and never starts one you abandoned.
 
-The unresolved failed messages and the group comments have no date, so every unresolved message is copied however old. Group comments wait until the unresolved failed messages are Done or Abandoned, see [A category shows Waiting](#a-category-shows-waiting). The event log and the archived and resolved failed messages copy from a date, which defaults to one retention period ago, so everything RavenDB still holds is copied. The overview explains the [copy windows](ravendb-to-sql-migration-overview.md#optional-data-windows). If you do not want a category, abandon it in ServicePulse. It keeps any rows it copied before you did.
+The unresolved failed messages and the group comments have no date, so every unresolved message is copied however old. Group comments wait until the unresolved failed messages are Done or Abandoned, see [A category shows Waiting](#a-category-shows-waiting). The event log and the archived and resolved failed messages copy from a date, which defaults to one retention period ago, so everything RavenDB still holds is copied. Rows past the retention period are copied too, and show in ServicePulse until the retention sweep removes them after every category is Done or Abandoned. The overview explains the [copy windows](ravendb-to-sql-migration-overview.md#optional-data-windows). If you do not want a category, abandon it in ServicePulse. It keeps any rows it copied before you did.
 
 You can see the progress in four places:
 
