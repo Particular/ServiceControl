@@ -24,6 +24,7 @@ static class MigrationStatusProjection
     /// <param name="retentionFor">How long SQL keeps a category's rows, or null for ever, as <see cref="MigrationCopiesFromRules.RetentionFor" /> gives it.</param>
     /// <param name="now">The current time in UTC.</param>
     /// <param name="includeErrors">Whether the caller may read error text.</param>
+    /// <param name="acknowledgedAt">When the operator acknowledged the finished copy, or null.</param>
     public static Contracts.MigrationStatus Build(
         IReadOnlyList<MigrationCheckpoint> checkpoints,
         DateTime? hostOpenedAt,
@@ -32,9 +33,10 @@ static class MigrationStatusProjection
         IReadOnlyCollection<string> copyableCategoryIds,
         Func<string, TimeSpan?> retentionFor,
         DateTime now,
-        bool includeErrors)
+        bool includeErrors,
+        DateTime? acknowledgedAt = null)
     {
-        var phase = MigrationCheckpointRules.Phase(checkpoints, cancelRequestedAt, copyableCategoryIds);
+        var phase = MigrationCheckpointRules.Phase(checkpoints, cancelRequestedAt, copyableCategoryIds, acknowledgedAt);
         var copierStopped = copier.RunState == MigrationCopierRunState.Stopped;
         IEnumerable<Entry> notStarted = checkpoints.Count == 0
             ? []
@@ -53,12 +55,12 @@ static class MigrationStatusProjection
             HostOpenedAt = hostOpenedAt,
             Copier = Copier(copier, includeErrors),
             Required = RequiredCounts([.. views.Where(view => view.Kind != MigrationCategoryKind.Optional)]),
-            Optional = OptionalCounts([.. views.Where(view => view.Kind == MigrationCategoryKind.Optional)]),
+            Optional = OptionalCounts([.. views.Where(view => view.Kind == MigrationCategoryKind.Optional)], copier),
             AvailableActions = [.. MigrationCheckpointRules.AvailableActions(phase, copierStopped).Select(Action)],
             Categories =
             [
                 .. entries
-                    .Select(entry => Category(entry, phase, copierStopped, includeErrors, RowsPerSecond(entry.View, copier, now), CopyRange(entry, phase, copierStopped, retentionFor, hostOpenedAt, now)))
+                    .Select(entry => Category(entry, phase, copier, includeErrors, RowsPerSecond(entry.View, copier, now), CopyRange(entry, phase, copierStopped, retentionFor, hostOpenedAt, now)))
                     .InContractOrder()
             ]
         };
@@ -81,20 +83,27 @@ static class MigrationStatusProjection
         Copying = Count(views, MigrationOperatorState.Copying)
     };
 
-    static Contracts.MigrationOptionalCategoryCounts OptionalCounts(MigrationCategoryView[] views) => new()
+    static Contracts.MigrationOptionalCategoryCounts OptionalCounts(MigrationCategoryView[] views, MigrationCopierSnapshot copier) => new()
     {
         Total = views.Length,
         NotStarted = Count(views, MigrationOperatorState.NotStarted),
         Done = Count(views, MigrationOperatorState.Done),
         Abandoned = Count(views, MigrationOperatorState.Abandoned),
         Failed = Count(views, MigrationOperatorState.Failed),
-        Copying = Count(views, MigrationOperatorState.Copying),
+        Copying = views.Count(view => Shown(view, copier) == Contracts.MigrationOperatorState.Copying),
+        Waiting = views.Count(view => Shown(view, copier) == Contracts.MigrationOperatorState.Waiting),
         Paused = Count(views, MigrationOperatorState.Paused),
         CopiedCount = views.Sum(view => view.CopiedCount),
         SkippedCount = views.Sum(view => view.SkippedCount),
         AlreadyPresentCount = views.Sum(view => view.AlreadyPresentCount),
         SourceTotal = views.Length > 0 && views.All(view => view.SourceTotal is not null) ? views.Sum(view => view.SourceTotal) : null
     };
+
+    static Contracts.MigrationOperatorState Shown(MigrationCategoryView view, MigrationCopierSnapshot copier) =>
+        view is { OperatorState: MigrationOperatorState.Copying, Kind: MigrationCategoryKind.Optional }
+        && !(copier.RunState == MigrationCopierRunState.Running && copier.CurrentCategoryId == view.CategoryId)
+            ? Contracts.MigrationOperatorState.Waiting
+            : OperatorState(view.OperatorState);
 
     static int Count(MigrationCategoryView[] views, MigrationOperatorState state) => views.Count(view => view.OperatorState == state);
 
@@ -108,9 +117,10 @@ static class MigrationStatusProjection
         LastError = includeErrors ? snapshot.LastError : null
     };
 
-    static Contracts.MigrationCategoryStatus Category(Entry entry, MigrationCopyPhase phase, bool copierStopped, bool includeErrors, double? rowsPerSecond, Contracts.MigrationCopyRange? copyRange)
+    static Contracts.MigrationCategoryStatus Category(Entry entry, MigrationCopyPhase phase, MigrationCopierSnapshot copier, bool includeErrors, double? rowsPerSecond, Contracts.MigrationCopyRange? copyRange)
     {
         var view = entry.View;
+        var copierStopped = copier.RunState == MigrationCopierRunState.Stopped;
 
         return new()
         {
@@ -118,7 +128,7 @@ static class MigrationStatusProjection
             Kind = Kind(view.Kind),
             Order = view.Order,
             MustFollow = view.MustFollow,
-            OperatorState = OperatorState(view.OperatorState),
+            OperatorState = Shown(view, copier),
             StoredState = view.StoredState is { } stored ? StoredState(stored) : null,
             Copyable = view.Copyable,
             CopiedCount = view.CopiedCount,
@@ -209,6 +219,7 @@ static class MigrationStatusProjection
         MigrationCopyAction.Retry => Contracts.MigrationAction.Retry,
         MigrationCopyAction.Abandon => Contracts.MigrationAction.Abandon,
         MigrationCopyAction.Cancel => Contracts.MigrationAction.Cancel,
+        MigrationCopyAction.Acknowledge => Contracts.MigrationAction.Acknowledge,
         _ => throw new ArgumentOutOfRangeException(nameof(action), action, "The contract has no value for that action.")
     };
 

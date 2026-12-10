@@ -151,7 +151,7 @@ static class MigrationStartup
     {
         var outstanding = finished
             .Where(checkpoint => !checkpoint.State.IsFinished())
-            .Select(checkpoint => checkpoint.State.IsFailed() ? FailedDetail(checkpoint) : CopyingDetail(checkpoint))
+            .Select(checkpoint => checkpoint.State.IsFailed() ? FailedDetail(checkpoint) : CopyingDetail(checkpoint, finished))
             .ToList();
 
         var reported = finished.Select(checkpoint => checkpoint.CategoryId).ToHashSet(StringComparer.Ordinal);
@@ -228,8 +228,22 @@ static class MigrationStartup
         return $"{FailedState(checkpoint)}; {whatToRun}";
     }
 
-    static string CopyingDetail(MigrationCheckpoint checkpoint) =>
-        $"{checkpoint.CategoryId} is {checkpoint.State} after copying {checkpoint.CopiedCount} and skipping {checkpoint.SkippedCount}{AlreadyInTheTarget(checkpoint, "with")}{LastErrorClause(checkpoint)}";
+    static string CopyingDetail(MigrationCheckpoint checkpoint, IReadOnlyList<MigrationCheckpoint> checkpoints) =>
+        $"{checkpoint.CategoryId} is {checkpoint.State} after copying {checkpoint.CopiedCount} and skipping {checkpoint.SkippedCount}{AlreadyInTheTarget(checkpoint, "with")}{BlockedClause(checkpoint, checkpoints)}{LastErrorClause(checkpoint)}";
+
+    // The engine stores a Blocked row without a LastError, so the category it waits for comes from the registry.
+    static string BlockedClause(MigrationCheckpoint checkpoint, IReadOnlyList<MigrationCheckpoint> checkpoints)
+    {
+        if (checkpoint.State != MigrationCategoryState.Blocked || MigrationCategoryRegistry.Find(checkpoint.CategoryId)?.MustFollow is not { } mustFollowId)
+        {
+            return "";
+        }
+
+        var predecessor = checkpoints.FirstOrDefault(candidate => candidate.CategoryId == mustFollowId);
+        return predecessor is null
+            ? $": it must follow {mustFollowId}"
+            : $": it must follow {mustFollowId}, which is {predecessor.State}";
+    }
 
     // Trimmed because the refusal punctuates each category's sentence itself.
     static string LastErrorClause(MigrationCheckpoint checkpoint) =>

@@ -17,6 +17,8 @@ using ServiceControl.Persistence.RavenDB;
 class EstimateCountTests : RavenMigrationSourceTestBase
 {
     static readonly MigrationCategory ArchivedAndResolved = MigrationCategoryRegistry.Find(MigrationCategoryIds.ArchivedAndResolvedFailedMessages);
+    static readonly MigrationCategory Unresolved = MigrationCategoryRegistry.Find(MigrationCategoryIds.UnresolvedFailedMessages);
+    static readonly MigrationCategory GroupComments = MigrationCategoryRegistry.Find(MigrationCategoryIds.GroupComments);
     static readonly MigrationCategory EventLog = MigrationCategoryRegistry.Find(MigrationCategoryIds.EventLog);
     static readonly string EventLogIndexName = new EventLogItems_ByRaisedAt().IndexName;
     static readonly string FailedMessageIndexName = new FailedMessageViewIndex().IndexName;
@@ -107,7 +109,53 @@ class EstimateCountTests : RavenMigrationSourceTestBase
     }
 
     [Test]
-    public async Task A_category_with_no_window_has_no_estimate()
+    public async Task Estimates_the_unresolved_messages_whatever_their_age()
+    {
+        await SeedFailedMessage(new IngestedFailure().ToFailedMessage(FailedMessageStatus.Unresolved));
+        await SeedFailedMessage(new IngestedFailure().ToFailedMessage(FailedMessageStatus.Unresolved));
+        await SeedFailedMessage(new IngestedFailure().ToFailedMessage(FailedMessageStatus.RetryIssued));
+        await SeedFailedMessage(new IngestedFailure().ToFailedMessage(FailedMessageStatus.Archived));
+        await CompleteDatabaseOperation();
+
+        await using var source = await OpenMigrationSource();
+
+        Assert.That(await source.EstimateCount(Unresolved, null), Is.EqualTo(2), "the other statuses share the collection but belong to other categories");
+    }
+
+    [Test]
+    public async Task Estimates_the_group_comments_from_the_collection()
+    {
+        await GroupsStore.EditComment("group-1", "Known issue");
+        await GroupsStore.EditComment("group-2", "");
+        await CompleteDatabaseOperation();
+
+        await using var source = await OpenMigrationSource();
+
+        Assert.That(await source.EstimateCount(GroupComments, null), Is.EqualTo(2));
+    }
+
+    [Test]
+    public async Task A_database_with_no_group_comments_estimates_zero()
+    {
+        await using var source = await OpenMigrationSource();
+
+        Assert.That(await source.EstimateCount(GroupComments, null), Is.Zero);
+    }
+
+    [Test]
+    public async Task A_stale_or_disabled_index_gives_no_estimate_for_the_unresolved_messages()
+    {
+        await SeedFailedMessage(new IngestedFailure().ToFailedMessage(FailedMessageStatus.Unresolved));
+        await CompleteDatabaseOperation();
+        await DocumentStore.Maintenance.SendAsync(new DisableIndexOperation(FailedMessageIndexName), TestContext.CurrentContext.CancellationToken);
+
+        await using var source = await OpenMigrationSource();
+
+        Assert.That(await source.EstimateCount(Unresolved, null), Is.Null);
+    }
+
+    [Test]
+    public async Task A_category_without_a_cheap_count_has_no_estimate()
     {
         await SeedFailedMessage(new IngestedFailure().ToFailedMessage(FailedMessageStatus.Unresolved));
         await CompleteDatabaseOperation();
@@ -116,7 +164,6 @@ class EstimateCountTests : RavenMigrationSourceTestBase
 
         using (Assert.EnterMultipleScope())
         {
-            Assert.That(await source.EstimateCount(MigrationCategoryRegistry.Find(MigrationCategoryIds.UnresolvedFailedMessages), null), Is.Null, "the estimate feeds the progress of a walk newest first only");
             Assert.That(await source.EstimateCount(MigrationCategoryRegistry.Find(MigrationCategoryIds.RecentAndRetriedFailedMessages), null), Is.Null);
             Assert.That(await source.EstimateCount(MigrationCategoryRegistry.Find(MigrationCategoryIds.KnownEndpoints), null), Is.Null);
         }

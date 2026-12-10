@@ -21,12 +21,15 @@
     "abandoned": 1,
     "failed": 0,
     "copying": 0,
+    "waiting": 0,
     "paused": 0,
     "copied_count": 187648,
     "skipped_count": 12,
     "already_present_count": 50
   },
-  "available_actions": [],
+  "available_actions": [
+    "acknowledge"
+  ],
   "categories": [
     {
       "category_id": "KnownEndpoints",

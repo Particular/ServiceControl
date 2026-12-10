@@ -74,6 +74,24 @@ class MigrationApiCopiesFromTests
     }
 
     [Test]
+    public async Task Moving_a_done_category_earlier_once_the_copy_is_acknowledged_is_refused()
+    {
+        using var harness = await Harness();
+        var row = await Seed(harness, EventLog(MigrationCategoryState.Complete));
+        await Seed(harness, Archived(MigrationCategoryState.Abandoned));
+        harness.Readiness.AcknowledgedMarker = StartedAt.AddHours(2);
+
+        var response = await harness.Api.ChangeCopiesFrom(row.CategoryId, new DateTime(2026, 11, 4, 0, 0, 0, DateTimeKind.Utc));
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(response.Outcome, Is.EqualTo(Contracts.MigrationCopiesFromOutcome.CopyFinished));
+            Assert.That(response.Status!.Phase, Is.EqualTo(Contracts.MigrationPhase.None));
+            Assert.That(await harness.Store.Read(row.CategoryId), Is.EqualTo(row), "a reopened category would pause SQL retention with no copier to finish it");
+        }
+    }
+
+    [Test]
     public async Task A_date_without_a_utc_kind_is_invalid()
     {
         using var harness = await Harness();
@@ -202,6 +220,24 @@ class MigrationApiCopiesFromTests
     }
 
     [Test]
+    public async Task Moving_the_date_leaves_the_total_to_the_copier_without_opening_the_source()
+    {
+        using var harness = await Harness();
+        var reading = await Seed(harness, Archived(MigrationCategoryState.InProgress));
+        var settled = await Seed(harness, EventLog(MigrationCategoryState.Complete));
+
+        _ = await harness.Api.ChangeCopiesFrom(reading.CategoryId, Later);
+        _ = await harness.Api.ChangeCopiesFrom(settled.CategoryId, Later);
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That((await harness.Store.Read(settled.CategoryId))!.SourceTotal, Is.EqualTo(settled.SourceTotal), "a category that stays settled reads nothing again, so it keeps its total");
+            Assert.That(harness.SourceOpens, Is.Zero);
+            Assert.That(harness.EstimateCalls, Is.Empty);
+        }
+    }
+
+    [Test]
     public async Task Moving_a_done_category_earlier_reopens_it_wakes_the_loop_and_raises_a_reopened_event_with_both_dates()
     {
         using var harness = await Harness();
@@ -220,7 +256,7 @@ class MigrationApiCopiesFromTests
             Assert.That(saved, Is.EqualTo(row with { State = MigrationCategoryState.InProgress, SettledAt = null, StartedWindowSeconds = WindowBackTo(midnight), SourceTotal = null, Version = row.Version + 1 }),
                 "the walk continues from its cursor, so nothing is read again");
             var eventLog = response.Status!.Categories.Single(category => category.CategoryId == row.CategoryId);
-            Assert.That(eventLog.OperatorState, Is.EqualTo(Contracts.MigrationOperatorState.Copying));
+            Assert.That(eventLog.OperatorState, Is.EqualTo(Contracts.MigrationOperatorState.Waiting));
             Assert.That(response.Status.Optional.Done, Is.EqualTo(2), "only the two categories that read forward are still done");
             Assert.That(changed.ChangedAt, Is.EqualTo(harness.Now));
             Assert.That(changed.CategoryId, Is.EqualTo(MigrationCategoryIds.EventLog));

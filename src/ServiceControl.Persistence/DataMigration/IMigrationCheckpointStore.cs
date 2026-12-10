@@ -101,8 +101,7 @@ public sealed record MigrationCheckpoint(
     public DateTime? SettledAt { get; init; } = SettledAt;
 
     /// <summary>
-    /// Why the category stopped or did not run, in the words the operator is shown: a halt, a category it must follow that
-    /// is not finished, an error that left an optional category copying, or a source that would not open. It stays until a start runs the category again.
+    /// Why the category stopped, in the words the operator is shown: a halt, an error that left an optional category copying, or a source that would not open. A Blocked category stores none, because waiting for the category it must follow is not an error. It stays until a start runs the category again.
     /// </summary>
     public string? LastError { get; init; } = LastError;
 

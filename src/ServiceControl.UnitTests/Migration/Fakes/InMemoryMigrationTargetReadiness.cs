@@ -14,6 +14,8 @@ public sealed class InMemoryMigrationTargetReadiness(TimeProvider timeProvider) 
 
     public DateTime? CancelRequestedMarker { get; set; }
 
+    public DateTime? AcknowledgedMarker { get; set; }
+
     public IReadOnlyList<IMigrationStartupCheck> ContributedChecks() => [];
 
     public IReadOnlyList<MigrationSettingValue> Configuration => [];
@@ -50,6 +52,19 @@ public sealed class InMemoryMigrationTargetReadiness(TimeProvider timeProvider) 
     {
         cancellationToken.ThrowIfCancellationRequested();
         CancelRequestedMarker = null;
+        return Task.CompletedTask;
+    }
+
+    public Task<DateTime?> AcknowledgedAt(CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        return Task.FromResult(AcknowledgedMarker);
+    }
+
+    public Task RecordAcknowledged(CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        AcknowledgedMarker ??= Now;
         return Task.CompletedTask;
     }
 

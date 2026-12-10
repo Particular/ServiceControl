@@ -18,6 +18,7 @@
     "abandoned": 0,
     "failed": 0,
     "copying": 0,
+    "waiting": 0,
     "paused": 0,
     "copied_count": 0,
     "skipped_count": 0,

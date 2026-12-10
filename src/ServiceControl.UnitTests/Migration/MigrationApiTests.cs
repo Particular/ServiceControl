@@ -50,7 +50,8 @@ class MigrationApiTests
             await harness.Api.Resume(MigrationCategoryIds.EventLog),
             await harness.Api.Retry(MigrationCategoryIds.EventLog),
             await harness.Api.Abandon(MigrationCategoryIds.EventLog),
-            await harness.Api.Cancel()
+            await harness.Api.Cancel(),
+            await harness.Api.Acknowledge()
         };
 
         using (Assert.EnterMultipleScope())
@@ -100,7 +101,7 @@ class MigrationApiTests
             Assert.That(row.StartedAt, Is.EqualTo(harness.Now));
             Assert.That(row.CopiesFrom, Is.EqualTo(EventLogEarliest), "the start of the UTC day one event retention period ago");
             var eventLog = Category(response.Status!, MigrationCategoryIds.EventLog);
-            Assert.That(eventLog.OperatorState, Is.EqualTo(Contracts.MigrationOperatorState.Copying));
+            Assert.That(eventLog.OperatorState, Is.EqualTo(Contracts.MigrationOperatorState.Waiting));
             Assert.That(eventLog.AvailableActions, Is.EqualTo(new[] { Contracts.MigrationAction.Pause, Contracts.MigrationAction.Abandon }));
             Assert.That(eventLog.CopyRange!.CopiesFrom, Is.EqualTo(EventLogEarliest));
             var started = harness.Events.RaisedEvents.OfType<MigrationCategoryStarted>().Single();
@@ -124,6 +125,22 @@ class MigrationApiTests
             Assert.That(row!.StartedWindowSeconds, Is.EqualTo((long)(harness.Now - date).TotalSeconds));
             Assert.That(row.CopiesFrom, Is.EqualTo(date));
             Assert.That(harness.Events.RaisedEvents.OfType<MigrationCategoryStarted>().Single().CopiesFrom, Is.EqualTo(date));
+        }
+    }
+
+    [Test]
+    public async Task Starting_a_category_and_reading_the_status_leave_the_total_to_the_copier_without_opening_the_source()
+    {
+        using var harness = await Migrated();
+
+        _ = await harness.Api.Start(MigrationCategoryIds.EventLog, null);
+        _ = await harness.Api.GetStatus(includeErrors: true);
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That((await harness.Store.Read(MigrationCategoryIds.EventLog))!.SourceTotal, Is.Null);
+            Assert.That(harness.SourceOpens, Is.Zero, "an embedded RavenDB server runs once per process, and the copier may still hold it");
+            Assert.That(harness.EstimateCalls, Is.Empty);
         }
     }
 
@@ -556,6 +573,84 @@ class MigrationApiTests
             Assert.That(response.Outcome, Is.EqualTo(Contracts.MigrationActionOutcome.NotAvailable));
             Assert.That(response.Reason, Is.EqualTo("Every optional category is finished, so there is nothing to cancel."));
             Assert.That(harness.Readiness.CancelRequestedMarker, Is.Null);
+        }
+    }
+
+    [Test]
+    public async Task Acknowledging_a_finished_copy_stores_the_marker_raises_the_event_and_reports_none()
+    {
+        using var harness = await Migrated();
+        await harness.AbandonOptionalCategoriesExcept(MigrationCategoryIds.EventLog);
+        await harness.SeedStarted(MigrationCategoryIds.EventLog, MigrationCategoryState.Complete, EventLogEarliest);
+        var before = await harness.Api.GetStatus(includeErrors: true);
+
+        var response = await harness.Api.Acknowledge();
+        var status = await harness.Api.GetStatus(includeErrors: true);
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(before.Phase, Is.EqualTo(Contracts.MigrationPhase.Finished));
+            Assert.That(before.AvailableActions, Is.EqualTo(new[] { Contracts.MigrationAction.Acknowledge }));
+            Assert.That(response.Outcome, Is.EqualTo(Contracts.MigrationActionOutcome.Accepted));
+            Assert.That(response.Status!.Phase, Is.EqualTo(Contracts.MigrationPhase.None));
+            Assert.That(response.Status.AvailableActions, Is.Empty);
+            Assert.That(status.Phase, Is.EqualTo(Contracts.MigrationPhase.None));
+            Assert.That(status.AvailableActions, Is.Empty);
+            Assert.That(harness.Readiness.AcknowledgedMarker, Is.EqualTo(harness.Now));
+            Assert.That(harness.Events.RaisedEvents.OfType<MigrationAcknowledged>().Single().AcknowledgedAt, Is.EqualTo(harness.Now));
+            Assert.That(await harness.Store.ReadAll(), Is.Not.Empty, "the rows stay, so verify and the instructions can still read what the copy did");
+        }
+    }
+
+    [Test]
+    public async Task Acknowledging_twice_is_refused_the_second_time_and_raises_one_event()
+    {
+        using var harness = await Migrated();
+        await harness.AbandonOptionalCategoriesExcept(MigrationCategoryIds.EventLog);
+        await harness.SeedStarted(MigrationCategoryIds.EventLog, MigrationCategoryState.Complete, EventLogEarliest);
+        await harness.Api.Acknowledge();
+        harness.Clock.Advance(TimeSpan.FromMinutes(5));
+
+        var second = await harness.Api.Acknowledge();
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(second.Outcome, Is.EqualTo(Contracts.MigrationActionOutcome.NotAvailable));
+            Assert.That(harness.Readiness.AcknowledgedMarker, Is.EqualTo(MigrationApiHarness.Start), "the first stamp stands");
+            Assert.That(harness.Events.RaisedEvents.OfType<MigrationAcknowledged>(), Has.Exactly(1).Items);
+        }
+    }
+
+    [TestCase(MigrationCategoryState.InProgress, "The background copy is not finished, so there is nothing to acknowledge yet.")]
+    [TestCase(MigrationCategoryState.Paused, "The background copy is not finished, so there is nothing to acknowledge yet.")]
+    public async Task Acknowledging_a_copy_that_is_not_finished_is_refused(MigrationCategoryState state, string reason)
+    {
+        using var harness = await Migrated();
+        await harness.SeedStarted(MigrationCategoryIds.EventLog, state, EventLogEarliest);
+
+        var response = await harness.Api.Acknowledge();
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(response.Outcome, Is.EqualTo(Contracts.MigrationActionOutcome.NotAvailable));
+            Assert.That(response.Reason, Is.EqualTo(reason));
+            Assert.That(harness.Readiness.AcknowledgedMarker, Is.Null);
+            Assert.That(harness.Events.RaisedEvents, Is.Empty);
+        }
+    }
+
+    [Test]
+    public async Task Acknowledging_with_no_rows_is_refused()
+    {
+        using var harness = new MigrationApiHarness();
+
+        var response = await harness.Api.Acknowledge();
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(response.Outcome, Is.EqualTo(Contracts.MigrationActionOutcome.NotAvailable));
+            Assert.That(response.Reason, Is.EqualTo("No finished data migration is waiting to be acknowledged."));
+            Assert.That(harness.Readiness.AcknowledgedMarker, Is.Null);
         }
     }
 
