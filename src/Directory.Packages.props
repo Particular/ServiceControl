@@ -106,7 +106,7 @@
     <PackageVersion Include="Azure.Core" Version="1.65.0" />
     <PackageVersion Include="Microsoft.Bcl.AsyncInterfaces" Version="$(RuntimeFrameworkVersion)" />
     <PackageVersion Include="Microsoft.Bcl.Cryptography" Version="$(RuntimeFrameworkVersion)" />
-    <PackageVersion Include="Microsoft.Data.SqlClient" Version="7.1.2" />
+    <PackageVersion Include="Microsoft.Data.SqlClient" Version="8.0.0" />
     <!-- Enforced by DeploymentPackageTests.DuplicateAssembliesInDeploymentUnitsShouldHaveMatchingVersions -->
     <PackageVersion Include="Microsoft.Data.SqlClient.Extensions.Abstractions" Version="7.1.2" />
     <PackageVersion Include="Microsoft.Data.SqlClient.Internal.Logging" Version="7.1.2" />
