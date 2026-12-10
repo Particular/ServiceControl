@@ -301,6 +301,7 @@ A setting that identifies and is also security configuration is listed as Identi
 | `ASPNETCORE_ENVIRONMENT=Development` | Not a choice | A development mode. |
 | `DOTNET_RUNNING_IN_CONTAINER` | Not a choice | Already covered by `Host.Model`. |
 | Retry, archive, unarchive, resolve, edit and group comment operations | Not a choice | These are actions. Their on/off switch, where one exists, is reported. |
+| Data migration controls in ServicePulse | Not a choice | These are actions. |
 | Custom checks | Not a choice | Endpoints report them and ServiceControl stores them. Deleting one does not keep a muted state. |
 | Email notification details: whether a filter is set, port, number of recipients and mail provider | Out of scope | Only `Features.EmailNotifications` is reported. |
 | Whether licensed endpoint details are uploaded, and whether they match the license | Out of scope | They only apply to Endpoint Size licenses with endpoint metadata. |

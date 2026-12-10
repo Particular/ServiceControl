@@ -3,17 +3,11 @@ namespace ServiceControl.Persistence.Tests.RavenDB.DataMigration;
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Threading;
 using System.Threading.Tasks;
-using Microsoft.Extensions.Logging;
 using NUnit.Framework;
-using Raven.Client.Documents.Operations.Indexes;
-using ServiceControl.Configuration;
 using ServiceControl.MessageFailures;
 using ServiceControl.MessageFailures.Api;
 using ServiceControl.Persistence.DataMigration;
-using ServiceControl.Persistence.RavenDB.DataMigration;
-using ServiceControl.Persistence.RavenDB.DataMigration.Readers;
 
 [TestFixture]
 class ArchivedFailedMessageSourceTests : RavenMigrationSourceTestBase
@@ -81,62 +75,25 @@ class ArchivedFailedMessageSourceTests : RavenMigrationSourceTestBase
     }
 
     [Test]
-    public async Task The_window_count_equals_the_rows_the_windowed_read_returns([Values] bool indexDisabled)
+    public async Task Counts_every_archived_and_resolved_message_and_reads_and_estimates_only_those_from_copies_from()
     {
         var expected = await SeedEitherSideOfTheWindow();
 
-        if (indexDisabled)
-        {
-            await DocumentStore.Maintenance.SendAsync(new DisableIndexOperation(new FailedMessageViewIndex().IndexName), TestContext.CurrentContext.CancellationToken);
-        }
-
-        await using var lifecycle = await OpenLifecycle();
         await using var source = await OpenMigrationSource();
-        var queries = 0;
-        lifecycle.DocumentStore.GetRequestExecutor(((RavenPersisterSettings)PersistenceSettings).DatabaseName).OnBeforeRequest += (_, request) =>
-        {
-            if (new Uri(request.Url).AbsolutePath.EndsWith("/queries", StringComparison.OrdinalIgnoreCase))
-            {
-                Interlocked.Increment(ref queries);
-            }
-        };
-
-        var count = await new ArchivedAndResolvedFailedMessagesReader(lifecycle, new CapturingLogger()).Count(WindowStart, TestContext.CurrentContext.CancellationToken).WaitAsync(TimeSpan.FromSeconds(30), TestContext.CurrentContext.CancellationToken);
         var read = (await CollectBatches(source, Registered, WindowStart)).SelectMany(batch => batch.Rows).Select(row => row.SourceId).ToArray();
 
         using (Assert.EnterMultipleScope())
         {
-            Assert.That(count, Is.EqualTo(read.Length), "a total the copy never reaches leaves progress short of 100%, and one it passes goes over");
-            Assert.That(read, Is.EquivalentTo(expected), "the count and the read have to agree on the window and the statuses, not just on each other");
-            Assert.That(queries, indexDisabled ? Is.Zero : Is.GreaterThanOrEqualTo(2), indexDisabled
-                ? "a disabled index cannot be trusted, so the count walks the documents and queries nothing"
-                : "the trust check queries the index once and a trusted count queries it once more, while a walk after a passing trust check gives 1");
+            Assert.That(await source.Count(Registered), Is.EqualTo(4), "the unresolved message is not this category's");
+            Assert.That(read, Is.EquivalentTo(expected), "a message last modified on the date is in range, and the unresolved one inside it is not this category's");
+            Assert.That(await source.EstimateCount(Registered, WindowStart), Is.EqualTo(read.Length), "a total the copy never reaches leaves progress short of 100%, and one it passes goes over");
         }
     }
 
     [Test]
-    public async Task The_source_counts_every_archived_and_resolved_message_with_no_window_and_only_the_window_with_one()
+    public async Task Resumes_past_a_cursor_whose_message_has_been_deleted()
     {
         await SeedEitherSideOfTheWindow();
-
-        await using var source = await OpenMigrationSource();
-
-        using (Assert.EnterMultipleScope())
-        {
-            Assert.That(await source.Count(Registered, null), Is.EqualTo(4), "a row with no saved window counts everything it copies, and the unresolved message is not this category's");
-            Assert.That(await source.Count(Registered, WindowStart), Is.EqualTo(2));
-        }
-    }
-
-    [Test]
-    public async Task Resumes_after_a_cursor_whose_message_has_been_deleted([Values] bool indexDisabled)
-    {
-        await SeedEitherSideOfTheWindow();
-
-        if (indexDisabled)
-        {
-            await DocumentStore.Maintenance.SendAsync(new DisableIndexOperation(new FailedMessageViewIndex().IndexName), TestContext.CurrentContext.CancellationToken);
-        }
 
         await using var source = await OpenMigrationSource();
         var ids = (await CollectBatches(source, Registered)).SelectMany(batch => batch.Rows).Select(row => row.SourceId).ToArray();
@@ -144,25 +101,15 @@ class ArchivedFailedMessageSourceTests : RavenMigrationSourceTestBase
 
         using (var session = DocumentStore.OpenAsyncSession())
         {
-            session.Delete(cursor);
+            session.Delete(MigrationDateCursor.Parse(cursor).SourceId);
             await session.SaveChangesAsync(TestContext.CurrentContext.CancellationToken);
         }
 
-        var logger = new CapturingLogger();
-        await using var lifecycle = await OpenLifecycle();
-        var resumed = new List<string>();
+        await CompleteDatabaseOperation();
 
-        await foreach (var batch in new ArchivedAndResolvedFailedMessagesReader(lifecycle, logger).Read(cursor, 100, TestContext.CurrentContext.CancellationToken))
-        {
-            resumed.AddRange(batch.Rows.Select(row => row.SourceId));
-        }
+        var resumed = (await CollectBatches(source, Registered, resumeAfter: cursor)).SelectMany(batch => batch.Rows).Select(row => row.SourceId);
 
-        using (Assert.EnterMultipleScope())
-        {
-            Assert.That(resumed, Is.EqualTo(ids.Skip(2)), "RavenDB expires archived and resolved messages and a row read twice counts as present, so refusing would strand an interrupted copy");
-            Assert.That(logger.Warnings, Has.Exactly(1).Contains(MigrationCategoryIds.ArchivedAndResolvedFailedMessages).And.Contains(cursor), "the warning is the only trace that the copy carried on past a missing message");
-            Assert.That(logger.Warnings, Has.Count.EqualTo(1));
-        }
+        Assert.That(resumed, Is.EqualTo(ids.Skip(2)), "RavenDB expires archived and resolved messages, so a copy paused long enough loses its cursor message, and stopping would strand it");
     }
 
     // An unresolved message inside the window is there to show the window narrows the statuses rather than adding to them.
@@ -185,35 +132,11 @@ class ArchivedFailedMessageSourceTests : RavenMigrationSourceTestBase
         return (await CollectBatches(source, Registered)).SelectMany(batch => batch.Rows).ToDictionary(row => row.SourceId);
     }
 
-    async Task<RavenReadOnlySourceLifecycle> OpenLifecycle()
-    {
-        var lifecycle = new RavenReadOnlySourceLifecycle((RavenPersisterSettings)PersistenceSettings, new SettingsRootNamespace("ServiceControl"));
-        await lifecycle.Open(TestContext.CurrentContext.CancellationToken);
-        return lifecycle;
-    }
-
     async Task StampExpiry(string documentId, DateTime expires)
     {
         using var session = await SessionProvider.OpenSession();
         var document = await session.LoadAsync<FailedMessage>(documentId);
         session.Advanced.GetMetadataFor(document)[Raven.Client.Constants.Documents.Metadata.Expires] = expires;
         await session.SaveChangesAsync();
-    }
-
-    sealed class CapturingLogger : ILogger<ArchivedAndResolvedFailedMessagesReader>
-    {
-        public List<string> Warnings { get; } = [];
-
-        public IDisposable BeginScope<TState>(TState state) where TState : notnull => null;
-
-        public bool IsEnabled(LogLevel logLevel) => true;
-
-        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception exception, Func<TState, Exception, string> formatter)
-        {
-            if (logLevel == LogLevel.Warning)
-            {
-                Warnings.Add(formatter(state, exception));
-            }
-        }
     }
 }

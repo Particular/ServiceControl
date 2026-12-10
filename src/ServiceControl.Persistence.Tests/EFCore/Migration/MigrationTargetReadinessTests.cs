@@ -200,7 +200,11 @@ class MigrationTargetReadinessTests : PersistenceTestBase
     {
         var readiness = ServiceProvider.GetRequiredService<IMigrationTargetReadiness>();
 
-        Assert.That(await readiness.HasHostOpened(), Is.False, "a target nothing has opened on must not claim otherwise");
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(await readiness.HasHostOpened(), Is.False, "a target nothing has opened on must not claim otherwise");
+            Assert.That(await readiness.HostOpenedAt(), Is.Null);
+        }
 
         await readiness.RecordHostOpened();
         var firstOpened = Now;
@@ -212,15 +216,57 @@ class MigrationTargetReadinessTests : PersistenceTestBase
         {
             Assert.That(await readiness.HasHostOpened(), Is.True);
             // The stored instant is what tells an operator the clean abort is over, so a later start must not move it forward.
-            Assert.That(await ReadHostOpenedAt(), Is.EqualTo(firstOpened));
+            Assert.That(await readiness.HostOpenedAt(), Is.EqualTo(firstOpened));
+            Assert.That(await ReadStamp(SettingKeys.MigrationHostOpenedOnTarget), Is.EqualTo(firstOpened));
         }
     }
 
-    async Task<DateTime?> ReadHostOpenedAt()
+    [Test]
+    public async Task The_cancel_marker_is_absent_until_recorded_and_keeps_its_first_stamp()
+    {
+        Assert.That(await Readiness.CancelRequestedAt(), Is.Null, "a copy nobody cancelled must not read as cancelling");
+
+        await Readiness.RecordCancelRequested();
+        var requestedAt = Now;
+
+        AdvanceClock(TimeSpan.FromHours(1));
+        await Readiness.RecordCancelRequested();
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(await Readiness.CancelRequestedAt(), Is.EqualTo(requestedAt), "a second cancel request must not move the time the operator is shown");
+            Assert.That(await ReadStamp(SettingKeys.MigrationBackgroundCopyCancelRequested), Is.EqualTo(requestedAt));
+            Assert.That(await Readiness.HostOpenedAt(), Is.Null);
+        }
+    }
+
+    [Test]
+    public async Task Clearing_the_cancel_marker_keeps_the_host_opened_stamp_and_a_later_cancel_stamps_afresh()
+    {
+        await Readiness.RecordHostOpened();
+        await Readiness.RecordCancelRequested();
+        var stamped = Now;
+        AdvanceClock(TimeSpan.FromHours(1));
+
+        await Readiness.ClearCancelRequested();
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(await Readiness.CancelRequestedAt(), Is.Null);
+            Assert.That(await Readiness.HostOpenedAt(), Is.EqualTo(stamped), "nothing clears the stamp that says the clean abort is over");
+        }
+
+        await Readiness.ClearCancelRequested();
+        await Readiness.RecordCancelRequested();
+
+        Assert.That(await Readiness.CancelRequestedAt(), Is.EqualTo(Now));
+    }
+
+    async Task<DateTime?> ReadStamp(string key)
     {
         using var scope = ServiceProvider.CreateScope();
         var dbContext = scope.ServiceProvider.GetRequiredService<ServiceControlDbContext>();
 
-        return await dbContext.GetSetting<DateTime?>(SettingKeys.MigrationHostOpenedOnTarget);
+        return await dbContext.GetSetting<DateTime?>(key);
     }
 }

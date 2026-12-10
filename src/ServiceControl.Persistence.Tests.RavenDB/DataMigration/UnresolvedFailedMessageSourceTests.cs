@@ -57,7 +57,7 @@ class UnresolvedFailedMessageSourceTests : RavenMigrationSourceTestBase
 
         await using var source = await OpenMigrationSource();
 
-        Assert.That(await source.Count(Category, null), Is.EqualTo(2), "the archived message shares the collection but belongs to another category");
+        Assert.That(await source.Count(Category), Is.EqualTo(2), "the archived message shares the collection but belongs to another category");
     }
 
     [Test]
@@ -313,7 +313,7 @@ class UnresolvedFailedMessageSourceTests : RavenMigrationSourceTestBase
 
         await using var source = await OpenMigrationSource();
 
-        var count = await source.Count(Category, null);
+        var count = await source.Count(Category);
         var batches = await CollectBatches(source, Category).WaitAsync(TimeSpan.FromSeconds(30), TestContext.CurrentContext.CancellationToken);
 
         using (Assert.EnterMultipleScope())

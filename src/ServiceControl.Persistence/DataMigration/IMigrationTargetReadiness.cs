@@ -1,11 +1,14 @@
 namespace ServiceControl.Persistence.DataMigration;
 
+using System;
 using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
 
 /// <summary>
-/// The target's own startup checks, plus a marker kept in the target database saying a host has already started on it.
+/// The target's own startup checks, plus the markers kept in the target database: that a host has already started
+/// on it, and that an operator asked to cancel the background copy. The markers belong to the database rather than
+/// to the instance, so they survive a restart and a crash.
 /// </summary>
 public interface IMigrationTargetReadiness
 {
@@ -28,4 +31,25 @@ public interface IMigrationTargetReadiness
     /// Whether a host has already opened on the target, which is what makes discarding a partial copy a loss rather than a clean abort.
     /// </summary>
     Task<bool> HasHostOpened(CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// When a host first opened on the target, or null when none has.
+    /// </summary>
+    Task<DateTime?> HostOpenedAt(CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// When a cancel of the background copy was requested, or null when none is pending. The copier clears it once
+    /// every outstanding optional category is abandoned, or when it finds none outstanding.
+    /// </summary>
+    Task<DateTime?> CancelRequestedAt(CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Stamps the cancel marker, and leaves the first stamp alone when it is already set.
+    /// </summary>
+    Task RecordCancelRequested(CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Removes the cancel marker. Does nothing when it is not set.
+    /// </summary>
+    Task ClearCancelRequested(CancellationToken cancellationToken = default);
 }

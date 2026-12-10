@@ -6,12 +6,20 @@ using System;
 using System.Collections.Frozen;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Particular.LicensingComponent.Contracts;
+using Raven.Client.Documents.Conventions;
+using Raven.Client.Documents.Indexes;
+using Raven.Client.Documents.Operations;
+using Raven.Client.Documents.Operations.Indexes;
 using Raven.Client.ServerWide.Operations;
 using ServiceControl.Configuration;
+using ServiceControl.EventLog;
 using ServiceControl.Infrastructure;
+using ServiceControl.MessageFailures;
+using ServiceControl.MessageFailures.Api;
 using ServiceControl.Operations.BodyStorage.RavenAttachments;
 using ServiceControl.Persistence.DataMigration;
 using ServiceControl.Persistence.RavenDB.DataMigration.Readers;
@@ -19,9 +27,9 @@ using ServiceControl.Persistence.RavenDB.DataMigration.Readers;
 /// <summary>
 /// Reads a migration out of RavenDB. It holds one reader per category and knows nothing about any of them
 /// beyond that, so a category this build cannot read is simply absent from <see cref="SupportedCategoryIds" />
-/// and never reaches the engine.
+/// and never reaches the engine. A category's reader reads in id order, except a windowed category's, which walks newest first.
 /// </summary>
-sealed class RavenMigrationSource(RavenReadOnlySourceLifecycle lifecycle) : IMigrationSource
+sealed class RavenMigrationSource(RavenReadOnlySourceLifecycle lifecycle, TimeProvider? timeProvider = null) : IMigrationSource
 {
     readonly FrozenDictionary<string, IMigrationCategoryReader> readers = new IMigrationCategoryReader[]
     {
@@ -41,13 +49,20 @@ sealed class RavenMigrationSource(RavenReadOnlySourceLifecycle lifecycle) : IMig
         new PendingIntegrationEventsReader(lifecycle),
         new CustomChecksReader(lifecycle),
         new FailedErrorImportsReader(lifecycle),
-        new GroupCommentsReader(lifecycle),
-        new EventLogReader(lifecycle, LoggerUtil.CreateStaticLogger<EventLogReader>()),
-        new ArchivedAndResolvedFailedMessagesReader(lifecycle, LoggerUtil.CreateStaticLogger<ArchivedAndResolvedFailedMessagesReader>())
+        new GroupCommentsReader(lifecycle)
     }.ToFrozenDictionary(reader => reader.CategoryId, StringComparer.Ordinal);
+
+    readonly FrozenDictionary<string, IWindowedMigrationCategoryReader> windowedReaders = new IWindowedMigrationCategoryReader[]
+    {
+        new EventLogReader(lifecycle),
+        new ArchivedAndResolvedFailedMessagesReader(lifecycle)
+    }.ToFrozenDictionary(reader => reader.CategoryId, StringComparer.Ordinal);
+
+    readonly TimeProvider clock = timeProvider ?? TimeProvider.System;
 
     public Task Open(CancellationToken cancellationToken = default) => lifecycle.Open(cancellationToken);
 
+    // The index check guards the offline command, because the read-only source cannot deploy an index once ServiceControl has opened on SQL.
     public IReadOnlyList<IMigrationStartupCheck> ContributedChecks(MigrationCategoryKind copying) =>
         copying == MigrationCategoryKind.Required ? [new UnfinishedOperationsCheck(lifecycle)] : [];
 
@@ -57,32 +72,144 @@ sealed class RavenMigrationSource(RavenReadOnlySourceLifecycle lifecycle) : IMig
     public async Task<string> Version(CancellationToken cancellationToken = default) =>
         (await lifecycle.DocumentStore.Maintenance.Server.SendAsync(new GetBuildNumberOperation(), cancellationToken)).ProductVersion;
 
-    public Task<long> Count(MigrationCategory category, DateTime? copiesFrom, CancellationToken cancellationToken = default) =>
-        (readers.GetValueOrDefault(category.Id), copiesFrom) switch
+    public async Task<long> Count(MigrationCategory category, CancellationToken cancellationToken = default)
+    {
+        if (readers.TryGetValue(category.Id, out var reader))
         {
-            (null, _) => throw new NotSupportedException($"The migration source cannot yet read the '{category.Id}' category."),
-            (IWindowedMigrationCategoryReader reader, { } start) => reader.Count(start, cancellationToken),
-            ({ } reader, null) => reader.Count(cancellationToken),
-            _ => throw CannotApplyWindow(category, copiesFrom)
-        };
+            return await reader.Count(cancellationToken);
+        }
+
+        if (!windowedReaders.ContainsKey(category.Id))
+        {
+            throw new NotSupportedException($"The migration source cannot yet read the '{category.Id}' category.");
+        }
+
+        var total = 0L;
+
+        await foreach (var batch in ReadNewestFirst(category, resumeAfter: null, copiesFrom: null, batchSize: CountBatchSize, cancellationToken))
+        {
+            total += batch.Rows.Count;
+        }
+
+        return total;
+    }
 
     public IAsyncEnumerable<MigrationBatch> Read(
         MigrationCategory category,
-        DateTime? copiesFrom,
         string? resumeAfter,
         int batchSize,
-        CancellationToken cancellationToken = default) =>
-        (readers.GetValueOrDefault(category.Id), copiesFrom) switch
+        CancellationToken cancellationToken = default)
+    {
+        if (readers.TryGetValue(category.Id, out var reader))
         {
-            (null, _) => throw new NotSupportedException($"The migration source cannot yet read the '{category.Id}' category."),
-            (IWindowedMigrationCategoryReader reader, { } start) => reader.Read(start, resumeAfter, batchSize, cancellationToken),
-            ({ } reader, null) => reader.Read(resumeAfter, batchSize, cancellationToken),
-            _ => throw CannotApplyWindow(category, copiesFrom)
+            return reader.Read(resumeAfter, batchSize, cancellationToken);
+        }
+
+        throw new NotSupportedException(windowedReaders.ContainsKey(category.Id)
+            ? $"The migration source reads the '{category.Id}' category newest first, not in id order."
+            : $"The migration source cannot yet read the '{category.Id}' category.");
+    }
+
+    public IAsyncEnumerable<MigrationBatch> ReadNewestFirst(
+        MigrationCategory category,
+        MigrationDateCursor? resumeAfter,
+        DateTime? copiesFrom,
+        int batchSize,
+        CancellationToken cancellationToken = default)
+    {
+        if (windowedReaders.TryGetValue(category.Id, out var reader))
+        {
+            return reader.ReadNewestFirst(resumeAfter, copiesFrom, batchSize, cancellationToken);
+        }
+
+        throw new NotSupportedException(readers.ContainsKey(category.Id)
+            ? $"The migration source reads the '{category.Id}' category in id order, not newest first."
+            : $"The migration source cannot yet read the '{category.Id}' category.");
+    }
+
+    // One count on an index or the collection statistics, never a read, so a large category costs the same as a small one.
+    public async Task<long?> EstimateCount(MigrationCategory category, DateTime? copiesFrom, CancellationToken cancellationToken = default) =>
+        category.Id switch
+        {
+            MigrationCategoryIds.ArchivedAndResolvedFailedMessages => await CountFailedMessages(MigrationCategoryRegistry.ArchivedAndResolvedStatuses, copiesFrom, cancellationToken),
+            MigrationCategoryIds.EventLog => await CountEventLog(copiesFrom, cancellationToken),
+            _ => null
         };
 
-    // Refused rather than ignored, because a reader that cannot apply the window would copy or count every row.
-    static NotSupportedException CannotApplyWindow(MigrationCategory category, DateTime? copiesFrom) =>
-        new($"The migration source was asked for the '{category.Id}' category from {copiesFrom:O}, and its reader cannot apply a window, so it would read every row instead.");
+    async Task<long?> CountFailedMessages(IEnumerable<FailedMessageStatus> statuses, DateTime? copiesFrom, CancellationToken cancellationToken)
+    {
+        var databaseName = lifecycle.Settings.DatabaseName;
+
+        if (await Usability(new FailedMessageViewIndex(), databaseName, cancellationToken) != IndexUsability.Usable)
+        {
+            return null;
+        }
+
+        using var session = lifecycle.OpenSession(databaseName);
+
+        var query = session.Advanced.AsyncDocumentQuery<FailedMessageViewIndex.SortAndFilterOptions, FailedMessageViewIndex>()
+            .Statistics(out var statistics)
+            .WhereIn(nameof(FailedMessageViewIndex.SortAndFilterOptions.Status), statuses.Select(status => (object)(int)status).ToArray());
+
+        if (copiesFrom is { } bound)
+        {
+            query = query.WhereGreaterThanOrEqual(nameof(FailedMessageViewIndex.SortAndFilterOptions.LastModified), bound.Ticks);
+        }
+
+        var count = await query.CountAsync(cancellationToken);
+
+        return statistics.IsStale ? null : count;
+    }
+
+    async Task<long?> CountEventLog(DateTime? copiesFrom, CancellationToken cancellationToken)
+    {
+        var databaseName = lifecycle.Settings.DatabaseName;
+        var usability = await Usability(new EventLogItems_ByRaisedAt(), databaseName, cancellationToken);
+
+        if (usability == IndexUsability.Usable)
+        {
+            using var session = lifecycle.OpenSession(databaseName);
+
+            var query = session.Advanced.AsyncDocumentQuery<EventLogItem, EventLogItems_ByRaisedAt>().Statistics(out var statistics);
+
+            if (copiesFrom is { } bound)
+            {
+                query = query.WhereGreaterThanOrEqual(nameof(EventLogItem.RaisedAt), bound);
+            }
+
+            var count = await query.CountAsync(cancellationToken);
+
+            return statistics.IsStale ? null : count;
+        }
+
+        // RavenDB expires event log items older than the retention period, so a date at or before it cuts none of what the collection holds.
+        if (usability == IndexUsability.Missing && (copiesFrom is null || copiesFrom <= clock.GetUtcNow().UtcDateTime - lifecycle.Settings.EventsRetentionPeriod))
+        {
+            var statistics = await lifecycle.DocumentStore.Maintenance.ForDatabase(databaseName).SendAsync(new GetCollectionStatisticsOperation(), cancellationToken);
+
+            return statistics.Collections.GetValueOrDefault(EventLogCollection);
+        }
+
+        return null;
+    }
+
+    // A rebuilding, errored or disabled index can count near zero, so only an index as this build defines it and caught up gives a number.
+    async Task<IndexUsability> Usability(AbstractIndexCreationTask index, string databaseName, CancellationToken cancellationToken)
+    {
+        var maintenance = lifecycle.DocumentStore.Maintenance.ForDatabase(databaseName);
+        var deployed = await maintenance.SendAsync(new GetIndexOperation(index.IndexName), cancellationToken);
+
+        index.Conventions ??= lifecycle.DocumentStore.Conventions;
+
+        if (deployed is null || deployed.Compare(index.CreateIndexDefinition()).HasFlag(IndexDefinitionCompareDifferences.Maps))
+        {
+            return IndexUsability.Missing;
+        }
+
+        var state = (await maintenance.SendAsync(new GetStatisticsOperation(), cancellationToken)).Indexes.SingleOrDefault(candidate => candidate.Name == index.IndexName);
+
+        return state is null || state.IsStale || state.State is IndexState.Error or IndexState.Disabled ? IndexUsability.NotUsable : IndexUsability.Usable;
+    }
 
     public async Task<MigrationBody?> ReadBody(MigrationCategory category, string sourceId, CancellationToken cancellationToken = default)
     {
@@ -109,9 +236,12 @@ sealed class RavenMigrationSource(RavenReadOnlySourceLifecycle lifecycle) : IMig
         return new MigrationBody(content.ToArray(), attachment.Details.ContentType);
     }
 
-    public IReadOnlyCollection<string> SupportedCategoryIds => readers.Keys;
+    public IReadOnlyCollection<string> SupportedCategoryIds => [.. readers.Keys, .. windowedReaders.Keys];
 
-    public IReadOnlyDictionary<string, Type> DocumentTypes => readers.ToFrozenDictionary(pair => pair.Key, pair => pair.Value.DocumentType, StringComparer.Ordinal);
+    public IReadOnlyDictionary<string, Type> DocumentTypes =>
+        readers.Select(pair => KeyValuePair.Create(pair.Key, pair.Value.DocumentType))
+            .Concat(windowedReaders.Select(pair => KeyValuePair.Create(pair.Key, pair.Value.DocumentType)))
+            .ToFrozenDictionary(StringComparer.Ordinal);
 
     public ValueTask DisposeAsync() => lifecycle.DisposeAsync();
 
@@ -134,5 +264,17 @@ sealed class RavenMigrationSource(RavenReadOnlySourceLifecycle lifecycle) : IMig
         values.Add(new("Throughput database", settings.ThroughputDatabaseName, MigrationSettingValue.OriginOf(ThroughputSettings.SettingsNamespace, ThroughputSettings.DatabaseNameKey)));
 
         return values;
+    }
+
+    // Counting only adds up row counts, so this size changes nothing but how often the stream stops to hand one back.
+    const int CountBatchSize = 1024;
+
+    static readonly string EventLogCollection = DocumentConventions.DefaultGetCollectionName(typeof(EventLogItem));
+
+    enum IndexUsability
+    {
+        Usable,
+        Missing,
+        NotUsable
     }
 }

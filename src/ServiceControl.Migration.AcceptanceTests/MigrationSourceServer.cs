@@ -76,6 +76,13 @@ static class MigrationSourceServer
         return (instance.ServerUrl, primary, throughput);
     }
 
+    public static async Task DeleteDatabases(params string[] names)
+    {
+        var instance = await GetInstance();
+        using var store = await instance.Connect();
+        await store.Maintenance.Server.SendAsync(new DeleteDatabasesOperation(new DeleteDatabasesOperation.Parameters { DatabaseNames = names, HardDelete = true, TimeToWaitForConfirmation = TimeSpan.FromSeconds(30) }));
+    }
+
     static EmbeddedDatabase server;
     static readonly ApplicationLifetime lifetime = new(new NullLogger<ApplicationLifetime>());
     static readonly SemaphoreSlim startLock = new(1, 1);

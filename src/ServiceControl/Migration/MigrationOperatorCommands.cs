@@ -10,10 +10,71 @@ using Microsoft.Extensions.Logging;
 using ServiceControl.Persistence.DataMigration;
 
 /// <summary>
-/// What the operator commands do to one category's checkpoint, run with ServiceControl stopped.
+/// What the operator's actions do to one category's checkpoint: retry and abandon, which the guided run takes for a
+/// required category with ServiceControl stopped and ServicePulse takes for an optional one, and the start, pause, resume
+/// and copies-from date change that only ServicePulse takes.
 /// </summary>
 static class MigrationOperatorCommands
 {
+    /// <summary>
+    /// The row a start writes for an optional category that has no row: NotStarted, with StartedAt at
+    /// <paramref name="utcNow" /> and, for a windowed category, the window that copies from <paramref name="copiesFrom" />.
+    /// </summary>
+    public static MigrationCheckpoint StartRow(string categoryId, DateTime utcNow, DateTime? copiesFrom)
+    {
+        var (startedAt, windowSeconds) = MigrationCopiesFromRules.WindowFor(utcNow, copiesFrom);
+        return new MigrationCheckpoint(categoryId, MigrationCategoryState.NotStarted, null, 0, 0, null, null, startedAt, null, null, null) { StartedWindowSeconds = windowSeconds };
+    }
+
+    /// <summary>
+    /// The row a pause saves: Paused, with everything else kept, so a resume carries on from the cursor.
+    /// </summary>
+    public static MigrationCheckpoint PauseRow(MigrationCheckpoint row) =>
+        row with { State = MigrationCategoryState.Paused };
+
+    /// <summary>
+    /// The row a resume saves: InProgress from a Paused row, and a copying row unchanged.
+    /// </summary>
+    public static MigrationCheckpoint ResumeRow(MigrationCheckpoint row) =>
+        row.State == MigrationCategoryState.Paused ? row with { State = MigrationCategoryState.InProgress } : row;
+
+    /// <summary>
+    /// The row a copies-from date change saves. Every state keeps its cursor, counts, skip reasons and LastProgressAt, so
+    /// nothing is read again; the date is stored as the window back from StartedAt, which a row no run has stamped takes
+    /// from <paramref name="utcNow" />. A Complete row moved to an earlier date, or to no lower bound, is reopened as
+    /// InProgress with SettledAt and LastError cleared, unless its cursor is already older than the new date. A Failed row
+    /// keeps its state and takes the date after a retry. The source total is cleared only when the row will read again,
+    /// because a row that stays settled is never estimated again.
+    /// </summary>
+    /// <param name="row">The stored row. Never an Abandoned row, or a Failed row whose category cannot be retried.</param>
+    /// <param name="copiesFrom">The new date, in UTC at whole seconds, or null for no lower bound.</param>
+    /// <exception cref="ArgumentException"><paramref name="row" /> is Abandoned, or Failed in a category that cannot be retried, so no date can take effect.</exception>
+    public static MigrationCheckpoint MoveCopiesFromRow(MigrationCheckpoint row, DateTime? copiesFrom, DateTime utcNow)
+    {
+        if (row.State == MigrationCategoryState.Abandoned || (row.State.IsFailed() && !MigrationCheckpointRules.CanBeRetriedOnceOpen(row.CategoryId)))
+        {
+            throw new ArgumentException($"{row.CategoryId} is {row.State}, so a new copies-from date would never take effect.", nameof(row));
+        }
+
+        var (startedAt, windowSeconds) = MigrationCopiesFromRules.WindowFor(row.StartedAt ?? utcNow, copiesFrom);
+        var moved = row with { StartedAt = startedAt, StartedWindowSeconds = windowSeconds };
+
+        if (row.State == MigrationCategoryState.Complete && IsEarlier(copiesFrom, MigrationCheckpointRules.CopiesFromOf(row)) && !CursorIsOlderThan(row, copiesFrom))
+        {
+            moved = moved with { State = MigrationCategoryState.InProgress, SettledAt = null, LastError = null };
+        }
+
+        var readsAgain = moved.State is MigrationCategoryState.NotStarted or MigrationCategoryState.InProgress or MigrationCategoryState.Paused
+            && !MigrationCheckpointRules.RangeIsExhausted(moved with { State = MigrationCategoryState.InProgress });
+        return readsAgain ? moved with { SourceTotal = null } : moved;
+    }
+
+    static bool IsEarlier(DateTime? requested, DateTime? stored) =>
+        stored is { } current && (requested is not { } date || date < current);
+
+    static bool CursorIsOlderThan(MigrationCheckpoint row, DateTime? copiesFrom) =>
+        copiesFrom is { } date && MigrationDateCursor.TryParse(row.Cursor, out var cursor) && cursor.At < date;
+
     /// <summary>
     /// The reset a retry saves: back to NotStarted with the cursor, counts, skip reasons, settle time and error
     /// cleared, so the next copy reads the whole category again. It keeps StartedAt and LastProgressAt, and throws InvalidOperationException for a category that cannot be retried.
@@ -118,6 +179,6 @@ static class MigrationOperatorCommands
     static string StateBefore(MigrationCheckpoint? checkpoint) => checkpoint?.State.ToString() ?? "never started";
 
     // A category with no row gets an Abandoned one of its own, so no later copy seeds and copies it.
-    static MigrationCheckpoint AbandonedRow(string categoryId, DateTime utcNow) =>
+    public static MigrationCheckpoint AbandonedRow(string categoryId, DateTime utcNow) =>
         new(categoryId, MigrationCategoryState.Abandoned, null, 0, 0, null, null, null, null, utcNow, null);
 }

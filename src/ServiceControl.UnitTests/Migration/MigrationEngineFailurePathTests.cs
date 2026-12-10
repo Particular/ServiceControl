@@ -269,7 +269,7 @@ class MigrationEngineFailurePathTests
             foreach (var row in new[] { checkpoint, stored! })
             {
                 Assert.That(row.State, Is.EqualTo(MigrationCategoryState.InProgress));
-                Assert.That(row.Cursor, Is.EqualTo("b"));
+                Assert.That(MigrationDateCursor.Parse(row.Cursor!).SourceId, Is.EqualTo("b"));
                 Assert.That(row.CopiedCount, Is.EqualTo(2));
                 Assert.That(row.SettledAt, Is.Null);
                 Assert.That(row.LastError, Does.Contain("Simulated failure"));

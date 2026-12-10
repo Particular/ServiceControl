@@ -89,7 +89,9 @@ public sealed record MigrationCheckpoint(
 
     /// <summary>
     /// The source's row count that --start-data-migration took before the copy, or null when nothing counted the category.
-    /// The copy's progress lines and the Done column of --migration-status show the rows done as a share of it.
+    /// The copy's progress lines and the Done column of --migration-status show the rows done as a share of it. For a
+    /// category walked newest first it is instead an estimate of the rows from its copies-from date to the newest, read
+    /// from the source's indexes when a run finds it null, and a date change that makes the row read again clears it.
     /// </summary>
     public long? SourceTotal { get; init; } = SourceTotal;
 

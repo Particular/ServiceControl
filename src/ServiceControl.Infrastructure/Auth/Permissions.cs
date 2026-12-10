@@ -61,6 +61,11 @@ public static class Permissions
     /// <summary>Retention area — manually triggering a data retention purge.</summary>
     public const string ErrorRetentionPurge = "error:retention:purge";
 
+    /// <summary>Migration area: viewing the data migration's progress, and pausing, resuming or cancelling its background copy, or changing how far back a category copies.</summary>
+    public const string ErrorMigrationView = "error:migration:view";
+    /// <inheritdoc cref="ErrorMigrationView"/>
+    public const string ErrorMigrationManage = "error:migration:manage";
+
     /// <summary>Licensing area — viewing and managing license configuration.</summary>
     public const string ErrorLicensingView = "error:licensing:view";
     /// <inheritdoc cref="ErrorLicensingView"/>

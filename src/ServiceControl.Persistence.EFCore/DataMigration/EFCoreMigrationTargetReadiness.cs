@@ -8,9 +8,9 @@ using ServiceControl.Configuration;
 using ServiceControl.Persistence.DataMigration;
 
 /// <summary>
-/// What a SQL Server or PostgreSQL database has to be before a copy writes to it, and the stamp saying a host
-/// has opened on it since. The stamp is a row in the settings table, so it survives a restart and belongs to
-/// the database rather than to the instance.
+/// What a SQL Server or PostgreSQL database has to be before a copy writes to it, and the markers kept in it: the
+/// stamp saying a host has opened on it since, and the operator's request to cancel the background copy. Each marker
+/// is a row in the settings table, so it survives a restart and belongs to the database rather than to the instance.
 /// </summary>
 public class EFCoreMigrationTargetReadiness(
     IServiceScopeFactory scopeFactory,
@@ -52,17 +52,37 @@ public class EFCoreMigrationTargetReadiness(
     }
 
     public Task RecordHostOpened(CancellationToken cancellationToken = default) =>
+        Stamp(SettingKeys.MigrationHostOpenedOnTarget, cancellationToken);
+
+    public async Task<bool> HasHostOpened(CancellationToken cancellationToken = default) =>
+        await HostOpenedAt(cancellationToken) is not null;
+
+    public Task<DateTime?> HostOpenedAt(CancellationToken cancellationToken = default) =>
+        StampOf(SettingKeys.MigrationHostOpenedOnTarget, cancellationToken);
+
+    public Task<DateTime?> CancelRequestedAt(CancellationToken cancellationToken = default) =>
+        StampOf(SettingKeys.MigrationBackgroundCopyCancelRequested, cancellationToken);
+
+    public Task RecordCancelRequested(CancellationToken cancellationToken = default) =>
+        Stamp(SettingKeys.MigrationBackgroundCopyCancelRequested, cancellationToken);
+
+    public Task ClearCancelRequested(CancellationToken cancellationToken = default) =>
+        Clear(SettingKeys.MigrationBackgroundCopyCancelRequested, cancellationToken);
+
+    Task<DateTime?> StampOf(string key, CancellationToken cancellationToken) =>
+        ExecuteWithDbContext((dbContext, token) => dbContext.GetSetting<DateTime?>(key, token), cancellationToken);
+
+    Task Stamp(string key, CancellationToken cancellationToken) =>
         ExecuteWithDbContext(async (dbContext, token) =>
         {
-            if (await dbContext.GetSetting<DateTime?>(SettingKeys.MigrationHostOpenedOnTarget, token) is null)
+            if (await dbContext.GetSetting<DateTime?>(key, token) is null)
             {
-                await dbContext.StoreSetting(SettingKeys.MigrationHostOpenedOnTarget, timeProvider.GetUtcNow().UtcDateTime, token);
+                await dbContext.StoreSetting(key, timeProvider.GetUtcNow().UtcDateTime, token);
             }
         }, cancellationToken);
 
-    public Task<bool> HasHostOpened(CancellationToken cancellationToken = default) =>
-        ExecuteWithDbContext(async (dbContext, token) =>
-            await dbContext.GetSetting<DateTime?>(SettingKeys.MigrationHostOpenedOnTarget, token) is not null, cancellationToken);
+    Task Clear(string key, CancellationToken cancellationToken) =>
+        ExecuteWithDbContext((dbContext, token) => dbContext.DeleteSetting(key, token), cancellationToken);
 
     static string Origin(string key) => MigrationSettingValue.OriginOf(SettingsRoot, key);
 }

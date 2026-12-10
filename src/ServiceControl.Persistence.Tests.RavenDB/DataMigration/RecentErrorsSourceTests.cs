@@ -243,6 +243,6 @@ class RecentErrorsSourceTests : RavenMigrationSourceTestBase
     {
         await using var source = await OpenMigrationSource();
 
-        return await source.Count(Category, null);
+        return await source.Count(Category);
     }
 }
