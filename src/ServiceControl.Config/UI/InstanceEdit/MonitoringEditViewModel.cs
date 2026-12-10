@@ -63,7 +63,7 @@
 
         public string SampleConnectionString => SelectedTransport?.SampleConnectionString;
 
-        public bool ShowConnectionString => !string.IsNullOrEmpty(SelectedTransport?.SampleConnectionString);
+        public bool ShowConnectionString => SelectedTransport is { UsesConnectionString: true };
 
 
         public void UpdateInstanceFromViewModel(MonitoringInstance instance)

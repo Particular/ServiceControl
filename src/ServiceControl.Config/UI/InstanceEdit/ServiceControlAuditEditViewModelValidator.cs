@@ -57,7 +57,7 @@ namespace ServiceControl.Config.UI.InstanceEdit
             RuleFor(x => x.ConnectionString)
                 .NotEmpty()
                     .WithMessage(Validation.Validations.MSG_THIS_TRANSPORT_REQUIRES_A_CONNECTION_STRING)
-                .When(x => !string.IsNullOrWhiteSpace(x.SelectedTransport?.SampleConnectionString) && x.SubmitAttempted);
+                .When(x => x.SelectedTransport is { RequiresConnectionString: true } && x.SubmitAttempted);
 
             RuleFor(x => x.AuditForwarding)
                 .NotNull()
