@@ -14,7 +14,7 @@ class ArchivedFailedMessageMigrationTests : MigrationAcceptanceTest
 {
     const string CategoryId = MigrationCategoryIds.ArchivedAndResolvedFailedMessages;
 
-    // A future expiry keeps RavenDB's own expiration from deleting the message before the copy reads it.
+    // The product stamps an expiry on every archived message, and the copy dates the message from that stamp.
     static readonly DateTime NotYetExpired = DateTime.UtcNow.Date.AddDays(30);
 
     [Test]

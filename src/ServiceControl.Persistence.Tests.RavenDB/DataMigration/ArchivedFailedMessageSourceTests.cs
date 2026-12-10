@@ -35,7 +35,7 @@ class ArchivedFailedMessageSourceTests : RavenMigrationSourceTestBase
     }
 
     [Test]
-    public async Task Resolves_status_changed_at_and_expiry_from_the_expiry_stamp()
+    public async Task Resolves_status_changed_at_from_the_expiry_stamp()
     {
         var expires = new DateTime(2026, 10, 1, 12, 0, 0, DateTimeKind.Utc);
         var message = await SeedFailedMessage(new IngestedFailure().ToFailedMessage(FailedMessageStatus.Archived));
