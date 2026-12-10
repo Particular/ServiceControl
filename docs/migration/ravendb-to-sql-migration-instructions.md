@@ -55,7 +55,7 @@ Check the customer's setup against the [supported locations and requirements](ra
 
 Get the data ready:
 
-- Let retries finish where you can. The outage copies every retry-issued message, every message that holds a retry claim, and every failed message that changed at or after one hour before the newest unresolved message changed. A retry, archive or resolve after the newest failure lands in that set, so it makes the outage longer. The overview explains [how the cutoff is found](ravendb-to-sql-migration-overview.md#recent-errors), and the one case where a large archive makes the outage longer.
+- Let retries finish where you can. The outage copies every retry-issued message, every message that holds a retry claim, and the last hour of failed messages. A retry, archive or resolve after the newest failure lands in that set, and if it is large it will extend the required outage window. The overview explains [how the cutoff is found](ravendb-to-sql-migration-overview.md#recent-errors), and the one case where a large archive makes the outage longer.
 - Run `--import-failed-errors` while the instance is still on RavenDB. These are messages that ServiceControl took off the error queue but could not store. The migration copies them either way, but imported ones arrive as ordinary failed messages.
 - Let retry, archive and unarchive operations finish on RavenDB before you stop ServiceControl. The offline command refuses to copy while any is unfinished, and stopping ServiceControl does not finish it. See [RavenDB holds unfinished operations](#ravendb-holds-unfinished-operations).
 - Turn off document expiration on the primary RavenDB database. This is recommended, not mandatory, because it gives a steadier copy. Expiration keeps deleting old messages and event log items during the copy, which can skip a message or stop a category until you retry it. A normal start on RavenDB turns expiration back on, so do this after ServiceControl last runs on RavenDB, which is after step 3 if you run it:
@@ -136,7 +136,7 @@ Outside a container, the command logs to its own file for each run, named `migra
 
 ## Step 5: Start ServiceControl
 
-After the offline command exits with 0, start the ServiceControl service or container. ServiceControl detects the migration from SQL checkpoints, starts every optional category it can copy, and copies them in the background.
+After the offline command completes successfully, start the ServiceControl service or container. ServiceControl detects the migration from SQL checkpoints, starts every remaining category it can copy, and copies them in the background.
 
 > [!IMPORTANT]
 > Do not start any `--error-ingestion-only` worker until the offline command succeeds and the main ServiceControl instance opens. A worker cannot detect a migration before its first checkpoint exists.
