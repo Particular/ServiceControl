@@ -99,7 +99,7 @@ class OptionalCategoryCopyRunTests
     }
 
     [Test]
-    public async Task A_run_stores_the_source_total_when_it_starts_a_category_before_the_copier_reaches_it()
+    public async Task A_run_stores_the_source_total_of_every_planned_category_before_it_copies_any()
     {
         var inner = new InMemoryMigrationSource();
         var source = new RefusingSource(inner, new InvalidOperationException("The RavenDB index EventLogItems/ByRaisedAt is missing"));
@@ -122,7 +122,7 @@ class OptionalCategoryCopyRunTests
     }
 
     [Test]
-    public async Task A_run_starts_a_category_without_a_total_when_the_estimate_fails()
+    public async Task A_category_whose_estimate_fails_has_no_total_before_it_copies()
     {
         var inner = new InMemoryMigrationSource { EstimateFailure = new InvalidOperationException("The index is stale") };
         var source = new RefusingSource(inner, new InvalidOperationException("The RavenDB index EventLogItems/ByRaisedAt is missing"));

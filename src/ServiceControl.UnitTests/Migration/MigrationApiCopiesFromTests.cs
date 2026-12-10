@@ -202,47 +202,19 @@ class MigrationApiCopiesFromTests
     }
 
     [Test]
-    public async Task Moving_the_date_of_a_category_that_reads_again_stores_the_estimate_for_the_new_date()
+    public async Task Moving_the_date_leaves_the_total_to_the_copier_without_opening_the_source()
     {
         using var harness = await Harness();
-        var row = await Seed(harness, Archived(MigrationCategoryState.InProgress));
-        harness.Estimates[row.CategoryId] = 777;
+        var reading = await Seed(harness, Archived(MigrationCategoryState.InProgress));
+        var settled = await Seed(harness, EventLog(MigrationCategoryState.Complete));
 
-        var response = await harness.Api.ChangeCopiesFrom(row.CategoryId, Later);
-        var saved = await harness.Store.Read(row.CategoryId);
+        _ = await harness.Api.ChangeCopiesFrom(reading.CategoryId, Later);
+        _ = await harness.Api.ChangeCopiesFrom(settled.CategoryId, Later);
 
         using (Assert.EnterMultipleScope())
         {
-            Assert.That(response.Outcome, Is.EqualTo(Contracts.MigrationCopiesFromOutcome.Changed));
-            Assert.That(saved!.SourceTotal, Is.EqualTo(777));
-            Assert.That(harness.EstimateCalls, Is.EqualTo(new[] { (row.CategoryId, (DateTime?)Later) }));
-            Assert.That(response.Status!.Categories.Single(category => category.CategoryId == row.CategoryId).SourceTotal, Is.EqualTo(777));
-        }
-    }
-
-    [Test]
-    public async Task Moving_the_date_stores_no_total_when_the_source_has_no_estimate()
-    {
-        using var harness = await Harness();
-        var row = await Seed(harness, Archived(MigrationCategoryState.InProgress));
-
-        _ = await harness.Api.ChangeCopiesFrom(row.CategoryId, Later);
-
-        Assert.That((await harness.Store.Read(row.CategoryId))!.SourceTotal, Is.Null);
-    }
-
-    [Test]
-    public async Task Moving_the_date_of_a_category_that_stays_settled_keeps_its_total_and_estimates_nothing()
-    {
-        using var harness = await Harness();
-        var row = await Seed(harness, EventLog(MigrationCategoryState.Complete));
-        harness.Estimates[row.CategoryId] = 777;
-
-        _ = await harness.Api.ChangeCopiesFrom(row.CategoryId, Later);
-
-        using (Assert.EnterMultipleScope())
-        {
-            Assert.That((await harness.Store.Read(row.CategoryId))!.SourceTotal, Is.EqualTo(row.SourceTotal));
+            Assert.That((await harness.Store.Read(settled.CategoryId))!.SourceTotal, Is.EqualTo(settled.SourceTotal), "a category that stays settled reads nothing again, so it keeps its total");
+            Assert.That(harness.SourceOpens, Is.Zero);
             Assert.That(harness.EstimateCalls, Is.Empty);
         }
     }

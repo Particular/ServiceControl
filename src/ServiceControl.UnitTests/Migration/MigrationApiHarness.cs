@@ -61,11 +61,6 @@ sealed class MigrationApiHarness : IDisposable
 
     public int UpsertsByTheApi { get; private set; }
 
-    /// <summary>
-    /// What the source estimates for a category, by id. A category without an entry has no cheap count, so its estimate is null.
-    /// </summary>
-    public Dictionary<string, long> Estimates { get; } = [];
-
     /// <summary>The category and copies-from date of every estimate the API asked the source for, in order.</summary>
     public List<(string CategoryId, DateTime? CopiesFrom)> EstimateCalls { get; } = [];
 
@@ -226,7 +221,7 @@ sealed class MigrationApiHarness : IDisposable
         public Task<long?> EstimateCount(MigrationCategory category, DateTime? copiesFrom, CancellationToken cancellationToken = default)
         {
             harness.EstimateCalls.Add((category.Id, copiesFrom));
-            return Task.FromResult(harness.Estimates.TryGetValue(category.Id, out var total) ? total : (long?)null);
+            return Task.FromResult<long?>(null);
         }
 
         public Task<MigrationBody?> ReadBody(MigrationCategory category, string sourceId, CancellationToken cancellationToken = default) => throw new NotSupportedException("The status API must not open the source.");

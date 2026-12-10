@@ -54,9 +54,9 @@ class When_the_background_copy_is_controlled_from_the_api : MigrationApiAcceptan
             Assert.That(start.StatusCode, Is.EqualTo(HttpStatusCode.Accepted));
             Assert.That(start.Body.Outcome, Is.EqualTo(MigrationActionOutcome.Accepted));
             Assert.That(Category(start.Body.Status, MigrationCategoryIds.EventLog).CopyRange.CopiesFrom, Is.EqualTo(copiesFrom), "the response carries the status after the start");
-            Assert.That(Category(start.Body.Status, MigrationCategoryIds.EventLog).SourceTotal, Is.EqualTo(2), "the start estimates the category, so it shows its total before the copier reaches it");
 
             Assert.That(row.CopiesFrom, Is.EqualTo(copiesFrom), "the row keeps the date as a window back from its start");
+            Assert.That(row.SourceTotal, Is.EqualTo(2), "the copier estimates the range the date bounds");
             Assert.That(copied, Is.EquivalentTo(new[] { $"{SeededPrefix}0", $"{SeededPrefix}1" }), "an item raised on the date is copied and one a second older is not");
             Assert.That(items.Select(item => item.Description), Does.Contain(
                 $"The background data migration of EventLog started, copying from {copiesFrom.ToString("yyyy-MM-dd HH:mm:ss 'UTC'", CultureInfo.InvariantCulture)}."));

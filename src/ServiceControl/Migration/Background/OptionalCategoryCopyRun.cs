@@ -96,7 +96,6 @@ static class OptionalCategoryCopyRun
         await using var source = sourceFactory.CreateSource(Settings.SettingsRootNamespace);
         var copyable = MigrationStartup.CopyableCategoryIds(source.SupportedCategoryIds, target.SupportedCategoryIds);
         var latest = MigrationCopiesFromRules.Latest(await readiness.HostOpenedAt(cancellationToken));
-        var estimator = new MigrationTotalEstimator(source, logger);
 
         foreach (var category in MigrationCheckpointRules.NotStartedOptional(rows).Where(category => copyable.Contains(category.Id)))
         {
@@ -109,7 +108,7 @@ static class OptionalCategoryCopyRun
 
             try
             {
-                started = await store.Upsert(await estimator.WithTotal(category, MigrationOperatorCommands.StartRow(category.Id, now, copiesFrom), cancellationToken), cancellationToken);
+                started = await store.Upsert(MigrationOperatorCommands.StartRow(category.Id, now, copiesFrom), cancellationToken);
             }
             catch (MigrationCheckpointConflictException)
             {
@@ -214,6 +213,7 @@ static class OptionalCategoryCopyRun
                     return OptionalCategoryCopyOutcome.Stopped;
                 }
 
+                await EstimateTotals(source, store, categories, logger, runToken);
                 await MigrationStartupCheckRunner.Run(source.ContributedChecks(MigrationCategoryKind.Optional), runToken);
 
                 foreach (var category in categories)
@@ -256,6 +256,35 @@ static class OptionalCategoryCopyRun
         using (await coordinator.Exclusive(cancellationToken))
         {
             return await FinishedOrWaiting(await store.ReadAll(cancellationToken), readiness, cancellationToken);
+        }
+    }
+
+    /// <summary>
+    /// Stores the source total of every planned category that has none before the first one copies, so a waiting category
+    /// already shows how many rows it has. A total the source cannot give stays empty, and the engine estimates it again when
+    /// it reaches the category.
+    /// </summary>
+    static async Task EstimateTotals(IMigrationSource source, IMigrationCheckpointStore store, MigrationCategory[] categories, ILogger logger, CancellationToken cancellationToken)
+    {
+        foreach (var category in categories)
+        {
+            if (await store.Read(category.Id, cancellationToken) is not { SourceTotal: null } row || (category.HasWindow && row.StartedAt is null))
+            {
+                continue;
+            }
+
+            if (await MigrationEstimate.Of(source, category, row.CopiesFrom, logger, cancellationToken) is not { } total)
+            {
+                continue;
+            }
+
+            try
+            {
+                await store.Upsert(row with { SourceTotal = total }, cancellationToken);
+            }
+            catch (MigrationCheckpointConflictException)
+            {
+            }
         }
     }
 

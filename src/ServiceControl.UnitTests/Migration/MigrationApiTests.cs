@@ -129,48 +129,18 @@ class MigrationApiTests
     }
 
     [Test]
-    public async Task Starting_a_category_stores_the_estimate_for_its_date_so_it_shows_a_total_before_the_copier_reaches_it()
-    {
-        using var harness = await Migrated();
-        var date = new DateTime(2026, 11, 10, 0, 0, 0, DateTimeKind.Utc);
-        harness.Estimates[MigrationCategoryIds.EventLog] = 4200;
-
-        var response = await harness.Api.Start(MigrationCategoryIds.EventLog, date);
-        var row = await harness.Store.Read(MigrationCategoryIds.EventLog);
-
-        using (Assert.EnterMultipleScope())
-        {
-            Assert.That(row!.SourceTotal, Is.EqualTo(4200));
-            Assert.That(harness.EstimateCalls, Is.EqualTo(new[] { (MigrationCategoryIds.EventLog, (DateTime?)date) }));
-            Assert.That(Category(response.Status!, MigrationCategoryIds.EventLog).SourceTotal, Is.EqualTo(4200));
-        }
-    }
-
-    [Test]
-    public async Task Starting_a_category_stores_no_total_when_the_source_has_no_estimate()
+    public async Task Starting_a_category_and_reading_the_status_leave_the_total_to_the_copier_without_opening_the_source()
     {
         using var harness = await Migrated();
 
         _ = await harness.Api.Start(MigrationCategoryIds.EventLog, null);
-
-        Assert.That((await harness.Store.Read(MigrationCategoryIds.EventLog))!.SourceTotal, Is.Null);
-    }
-
-    [Test]
-    public async Task Reading_the_status_does_not_open_the_source_or_estimate()
-    {
-        using var harness = await Migrated();
-        harness.Estimates[MigrationCategoryIds.EventLog] = 4200;
-        await harness.Api.Start(MigrationCategoryIds.EventLog, null);
-        harness.EstimateCalls.Clear();
-        var opensAfterStart = harness.SourceOpens;
-
         _ = await harness.Api.GetStatus(includeErrors: true);
 
         using (Assert.EnterMultipleScope())
         {
+            Assert.That((await harness.Store.Read(MigrationCategoryIds.EventLog))!.SourceTotal, Is.Null);
+            Assert.That(harness.SourceOpens, Is.Zero, "an embedded RavenDB server runs once per process, and the copier may still hold it");
             Assert.That(harness.EstimateCalls, Is.Empty);
-            Assert.That(harness.SourceOpens, Is.EqualTo(opensAfterStart));
         }
     }
 
