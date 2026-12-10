@@ -1,7 +1,6 @@
 namespace ServiceControl.Migration.AcceptanceTests;
 
 using System;
-using System.Collections.Generic;
 using System.Threading.Tasks;
 using NUnit.Framework;
 using ServiceControl.MessageFailures;
@@ -15,8 +14,7 @@ class ArchivedFailedMessageMigrationTests : MigrationAcceptanceTest
 {
     const string CategoryId = MigrationCategoryIds.ArchivedAndResolvedFailedMessages;
 
-    // The product stamps an expiry on every archived message. Without one the source falls back to the attempt time,
-    // which IngestedFailure sets months back, so the message would already be past retention.
+    // The product stamps an expiry on every archived message, and the copy dates the message from that stamp.
     static readonly DateTime NotYetExpired = DateTime.UtcNow.Date.AddDays(30);
 
     [Test]
@@ -99,12 +97,12 @@ class ArchivedFailedMessageMigrationTests : MigrationAcceptanceTest
     }
 
     [Test]
-    public async Task An_expired_archived_message_with_no_body_is_skipped_as_past_retention_and_the_category_is_done()
+    public async Task An_archived_message_past_retention_is_copied_and_the_category_is_done()
     {
         var failure = new IngestedFailure();
 
-        // No @expires and no attachment, so the source dates it from its attempt, which is months past the source's retention.
-        await SeedSource(($"FailedMessages/{failure.UniqueMessageIdString}", failure.ToFailedMessage(FailedMessageStatus.Archived)));
+        // There is no @expires stamp, so the source dates the message from its attempt, months back.
+        await SeedSourceWithBody(failure.ToFailedMessage(FailedMessageStatus.Archived), failure.Body, failure.ContentType);
         await SeedCheckpoint(new MigrationCheckpoint(CategoryId, MigrationCategoryState.NotStarted, null, 0, 0, null, null, null, null, null, null)
         {
             StartedWindowSeconds = (long)TimeSpan.FromDays(1).TotalSeconds
@@ -114,10 +112,10 @@ class ArchivedFailedMessageMigrationTests : MigrationAcceptanceTest
 
         using (Assert.EnterMultipleScope())
         {
-            Assert.That(result.Saved.State, Is.EqualTo(MigrationCategoryState.Complete), "a body read that finds nothing skips the row as BodyMissing, which leaves the category Failed over a message the sweeper deletes anyway");
-            Assert.That(result.Saved.SkipReasons, Is.EquivalentTo(new Dictionary<MigrationSkipReason, long> { [MigrationSkipReason.PastRetention] = 1 }));
-            Assert.That((result.Copied, result.Skipped), Is.EqualTo((0, 1)));
-            Assert.That(await FindFailedMessage(failure.UniqueMessageId), Is.Null);
+            Assert.That(result.Saved.State, Is.EqualTo(MigrationCategoryState.Complete));
+            Assert.That(result.Saved.SkipReasons?.Count ?? 0, Is.Zero, "a row past retention is copied, and the SQL sweep removes it after the migration");
+            Assert.That((result.Copied, result.Skipped), Is.EqualTo((1, 0)));
+            Assert.That((await GetFailedMessage(failure.UniqueMessageId)).BodyText, Is.EqualTo("<order>1</order>"));
         }
     }
 

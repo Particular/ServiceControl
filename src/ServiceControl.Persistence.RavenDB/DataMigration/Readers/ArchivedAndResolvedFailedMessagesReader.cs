@@ -15,7 +15,7 @@ using ServiceControl.Persistence.DataMigration;
 /// <summary>
 /// Reads the archived and resolved failed messages newest first by when RavenDB last modified them, through
 /// <see cref="FailedMessageViewIndex" />. For one of these messages the last change is normally when it was archived or
-/// resolved. Each row says when retention removes it.
+/// resolved.
 /// </summary>
 sealed class ArchivedAndResolvedFailedMessagesReader(RavenReadOnlySourceLifecycle lifecycle) : WindowedMigrationCategoryReader<FailedMessage>(lifecycle)
 {
@@ -24,7 +24,7 @@ sealed class ArchivedAndResolvedFailedMessagesReader(RavenReadOnlySourceLifecycl
     public override async IAsyncEnumerable<MigrationBatch> ReadNewestFirst(MigrationDateCursor? resumeAfter, DateTime? copiesFrom, int batchSize, [EnumeratorCancellation] CancellationToken cancellationToken = default)
     {
         var stream = new FailedMessageStream(Lifecycle);
-        var project = stream.Project(MigrationCategoryRegistry.ArchivedAndResolvedStatuses, copiesFrom: copiesFrom, statesExpiry: true);
+        var project = stream.Project(MigrationCategoryRegistry.ArchivedAndResolvedStatuses, copiesFrom: copiesFrom);
 
         // The index must hold every message with a copied status, as the unresolved and recent readers require, because a
         // message it left out would be missed for good: a date walk has no full read to fall back on.

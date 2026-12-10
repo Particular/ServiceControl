@@ -18,13 +18,6 @@ public static class MigrationMetadataKeys
     public const string LastModified = "LastModified";
 
     /// <summary>
-    /// The instant the source's own retention removes the row, as a UTC <see cref="System.DateTime" />. Only a row of a category
-    /// that skips what retention removes carries it. The engine skips a row whose instant has passed as
-    /// <see cref="MigrationSkipReason.PastRetention" />, before it reads the row's body.
-    /// </summary>
-    public const string ExpiresAt = "ExpiresAt";
-
-    /// <summary>
     /// A <see cref="bool" /> that is true on an archived or resolved message the source holds no status change time for, so its
     /// <see cref="StatusChangedAt" /> is its newest attempt instead. Other rows carry no value.
     /// </summary>

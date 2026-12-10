@@ -21,9 +21,8 @@ class FailedMessageStream(RavenReadOnlySourceLifecycle lifecycle)
 {
     /// <summary>
     /// Builds the function that turns each streamed failed message into a row, or null for a message the category does not copy.
-    /// With <paramref name="statesExpiry" />, each row also carries <see cref="MigrationMetadataKeys.ExpiresAt" />.
     /// </summary>
-    public Func<StreamResult<FailedMessage>, MigrationRow?> Project(IReadOnlyCollection<FailedMessageStatus> statuses, DateTime? recentErrorsFrom = null, DateTime? copiesFrom = null, bool statesExpiry = false) =>
+    public Func<StreamResult<FailedMessage>, MigrationRow?> Project(IReadOnlyCollection<FailedMessageStatus> statuses, DateTime? recentErrorsFrom = null, DateTime? copiesFrom = null) =>
         result =>
         {
             var status = result.Document.Status;
@@ -52,11 +51,6 @@ class FailedMessageStream(RavenReadOnlySourceLifecycle lifecycle)
             if (status is FailedMessageStatus.Archived or FailedMessageStatus.Resolved && expires is null)
             {
                 metadata[MigrationMetadataKeys.StatusChangedAtFromLastAttempt] = true;
-            }
-
-            if (statesExpiry && statusChangedAt is { } changedAt)
-            {
-                metadata[MigrationMetadataKeys.ExpiresAt] = changedAt + retentionPeriod;
             }
 
             return new MigrationRow(result.Id, result.Document, metadata);

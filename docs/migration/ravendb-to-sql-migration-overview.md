@@ -203,7 +203,7 @@ There are nineteen *categories*: fifteen required and four optional.
 
 - **Each windowed optional category copies only rows from its *copies-from date* to the newest:** events raised since then, or messages last changed since then, which for an archived or resolved message is normally when it was archived or resolved. The copy walks from the newest row to the oldest and stops at the date. The unresolved failed messages and the group comments have no date, and the copy takes every unresolved message however old.
 - **The date of a windowed category is chosen in ServicePulse when the category is started.** `--start-data-migration` sets nothing for the optional categories.
-- **The default date is one retention period back, from the start of that UTC day**: `ServiceControl/EventRetentionPeriod` for the event log, `ServiceControl/ErrorRetentionPeriod` for archived and resolved messages. So by default everything RavenDB still holds is copied. An earlier date would copy nothing extra, because SQL's clean-up deletes older rows soon after they are copied, so ServicePulse does not offer one.
+- **The default date is one retention period back, from the start of that UTC day**: `ServiceControl/EventRetentionPeriod` for the event log, `ServiceControl/ErrorRetentionPeriod` for archived and resolved messages. So by default everything RavenDB still holds is copied. ServicePulse does not offer an earlier date, because the first retention sweep after the migration deletes older rows.
 - **To skip a windowed category, abandon it in ServicePulse.**
 - **The checkpoint stores the date as a *window* back from when the category started**, so a restart copies the same range rather than one that has slid forward.
 - **An administrator can move the date from the Data migration page in ServicePulse**, in either direction, until the whole background copy is Finished. Nothing is read twice:
@@ -233,7 +233,7 @@ A skip is one of three kinds:
 
 - **Fault, a retry can fix it.** Something outside the data went wrong. Fix the cause and retry.
 - **Fault, no retry can fix it.** The RavenDB document cannot become a SQL row, so a retry skips it again. Only [abandoning](#retry-and-abandon) gets past it.
-- **Harmless.** A row SQL would have removed anyway, or a result of a check the source's own storage runs about itself (the RavenDB source flags its own checks, and the target skips flagged rows).
+- **Harmless.** A row SQL never stores, such as a blank group comment, or a result of a check the source's own storage runs about itself (the RavenDB source flags its own checks, and the target skips flagged rows).
 
 A value SQL can hold only after changing it is not a skip. Those rows are copied, and are listed under [Values that change or merge in SQL](#values-that-change-or-merge-in-sql).
 
@@ -251,7 +251,7 @@ An error from the SQL target skips no row. It stops a required category, which i
 
 | Reason | What it means | Categories |
 | --- | --- | --- |
-| `BodyMissing` | A message body that RavenDB does not hold. The whole message is skipped. In the archive, a message already expired when its batch starts loading is skipped as `PastRetention`, not as `BodyMissing`. A retry does get past a message in another category that expired during the copy | Failed messages |
+| `BodyMissing` | A message body that RavenDB does not hold. The whole message is skipped. In every failed message category, a message that RavenDB expiration deletes between the copy reading it and reading its body is skipped as `BodyMissing`. Abandoning then loses nothing more, because RavenDB has already deleted the message. A retry also gets past it | Failed messages |
 | `UnparseableUniqueMessageId` | A `UniqueMessageId` that is not a GUID. It is the key, the ServicePulse URL and the retry key, so it is never regenerated | Failed messages |
 | `NoProcessingAttempts` | A failed message with no processing attempts, so nothing to fill its required failure time, failing endpoint and exception from | Failed messages |
 | `RequiredValueMissing` | A row missing a value SQL requires, such as a known endpoint with no name, or a failed message with no failing endpoint address to retry to | Every category except endpoint settings, group comments and the four settings categories |
@@ -263,7 +263,6 @@ An error from the SQL target skips no row. It stops a required category, which i
 | Reason | What it means | Categories |
 | --- | --- | --- |
 | `BlankGroupComment` | A blank group comment, which SQL never stores | Group comments |
-| `PastRetention` | An archived or resolved message, or event log item, already past its retention period | Archived and resolved failed messages, event log |
 | `SourceStorageCheck` | A result of one of the six checks the RavenDB persister runs about its own database, such as index lag or free disk space, matched on the check's id and category. Only a RavenDB primary instance reports these checks, so nothing updates them after the move. A check that reuses one of these ids under another category is copied, such as a RavenDB audit instance's dirty memory check | Custom checks |
 
 `Unknown` is not a reason of its own. It stands for a reason that a newer ServiceControl recorded and this build cannot name. It counts as a fault a retry can fix, because the rows behind it may be a real loss. Run `--start-data-migration` from the newer build to see the reason named in its verify step.
@@ -272,11 +271,11 @@ An error from the SQL target skips no row. It stops a required category, which i
 - **A malformed document does not stop the copy.** It is skipped and counted, and the rest of the category carries on. If skips pass the [early-stop threshold](#failed-categories), the category stops where it is, and abandoning it then gives up every unread row too. Raise the threshold or fix the cause, and retry.
 - **Endpoint settings for an endpoint ServiceControl does not know are copied, not skipped.** ServiceControl removes them itself shortly after it opens.
 - **Rows older than a category's copies-from date are not skips.** They are not part of the copy.
-- **Rows RavenDB deletes when they expire during the copy are not skips either.** Only archived or resolved failed messages and event log items expire, plus some unresolved messages from 6.18 or earlier (see [Rows removed after the copy](#rows-removed-after-the-copy)).
-  - In the archive and the event log, an item the copy read that is already past its retention is a harmless `PastRetention` skip, because the target's clean-up would delete it anyway. In another category, a message that expires between the copy reading it and reading its body is a `BodyMissing` fault skip. A retry gets past it.
+- **Rows RavenDB deletes when they expire before the copy reads them are not skips.** Only archived or resolved failed messages and event log items expire, plus some unresolved messages from 6.18 or earlier (see [Rows removed after the copy](#rows-removed-after-the-copy)).
+  - Archived, resolved and event log rows past retention are copied, see [Rows removed after the copy](#rows-removed-after-the-copy). In any failed message category, a message that RavenDB deletes between the copy reading it and reading its body is a `BodyMissing` fault skip. RavenDB deletes expired documents only once every `ServiceControl/ExpirationProcessTimerInSeconds`, 10 minutes by default, so the copy can still read a message that expired up to that long ago. With the default copies-from date, the oldest archived and resolved messages keep expiring while the copy runs, so this can happen to any of them. To avoid it, [turn off document expiration](ravendb-to-sql-migration-instructions.md#before-you-start).
   - If the message a stopped copy was at expires before the next start, the category stops with an error naming the missing id. A retry gets past it.
   - The event log and the archived and resolved messages do not stop when the row they were at expires. Their walk resumes with the next older row. Rows that expired before the walk reached them are lost, not skipped.
-  - A copies-from date well inside the retention period keeps the background copy clear of RavenDB's expiry sweep. SQL retention does not delete during the copy.
+  - A copies-from date inside the retention period by more than the whole copy takes keeps the background copy clear of RavenDB's expiry sweep. The default date is not. SQL retention does not delete during the copy.
 
 ### Startup checks
 
@@ -558,7 +557,8 @@ Each case below changes, merges or drops data, or lets a loss pass without faili
 
 ### Rows removed after the copy
 
-- **After every category is finished, a retention sweep removes a copied group comment whose group has no failed message in SQL**, because the sweep deletes a comment whose group has no row. The group has none when its messages are archived or resolved and were not copied, when they are gone from RavenDB, when the copy skipped them, or when the copy of the unresolved or archived and resolved messages was abandoned. Retention is paused while any category is unfinished, so a comment survives while the messages of its group are still copying. The copy names each comment on a group with no copied failed message, in a warning starting `Changed GroupComment/<group id> in category GroupComments on the way into SQL: The group '<group id>' has no copied failed message`, which also quotes the whole comment.
+- **After every category is finished, a retention sweep removes a copied group comment whose group has no failed message in SQL**, because the sweep deletes a comment whose group has no row. The group has none when its messages are archived or resolved and were not copied, when they are gone from RavenDB, when the copy skipped them, or when the copy of the unresolved or archived and resolved messages was abandoned. Retention is paused while any category is unfinished, so a comment survives while the messages of its group are still copying. The copy names each comment on a group with no copied failed message, in a warning starting `Changed GroupComment/<group id> in category GroupComments on the way into SQL: The group '<group id>' has no copied failed message`, which also quotes the whole comment. A comment whose group holds only archived or resolved messages past retention usually gets that warning too, because group comments copy before the archived and resolved messages. The first sweep deletes those messages and the comment with them.
+- **Archived and resolved failed messages and event log items past their retention period when copied, or that pass it before the migration finishes, are copied and then deleted.** They show in ServicePulse until the first retention sweep after every category is Done or Abandoned, which deletes them with their bodies. One a user unarchives before that sweep is kept.
 - **A `MessageFailed` event still waiting to be sent for a message outside the recent errors, retry-issued messages and claim holders is lost when the message is archived, resolved or not yet copied.** ServiceControl looks the message up when it sends the event. Archived and resolved messages last modified before the cutoff arrive only with the background copy, so the lookup finds nothing, and the event is deleted with no log line. RavenDB would have sent it. The same lookup can fail for an older unresolved message the background copy has not reached yet. The required copy covers the events for messages last modified at or after one hour before the anchor, with no upper bound, or messages that are retry-issued or hold a claim. Nothing covers the rest.
 - **Unresolved messages from version 6.18 or earlier can expire during the copy.** On those versions, a message that failed again after being archived or resolved kept its expiry. One deleted before the copy reads it is not copied and not counted. No log line names these messages.
 

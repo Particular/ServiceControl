@@ -15,8 +15,7 @@ sealed record MigrationBodyLoadResult(IReadOnlyList<MigrationRow> Rows, IReadOnl
 
 /// <summary>
 /// Attaches a message body to every row of a batch that arrived without one, reading at most
-/// <see cref="MaxConcurrentFetches" /> bodies from the source at a time. A row whose
-/// <see cref="MigrationMetadataKeys.ExpiresAt" /> has passed is left out without a read.
+/// <see cref="MaxConcurrentFetches" /> bodies from the source at a time.
 /// </summary>
 sealed class MigrationBodyLoader(IMigrationSource source, TimeProvider timeProvider, TimeSpan retryBackoff, ILogger logger)
 {
@@ -32,17 +31,15 @@ sealed class MigrationBodyLoader(IMigrationSource source, TimeProvider timeProvi
     /// is never read. A read that fails is tried up to <see cref="MigrationEngine.MaxBodyReadAttempts" /> times,
     /// and a row whose every attempt fails is left out as <see cref="MigrationSkipReason.BodyUnreadable" />. A row
     /// the source holds no body for is read once and left out as <see cref="MigrationSkipReason.BodyMissing" />.
-    /// A row whose <see cref="MigrationMetadataKeys.ExpiresAt" /> has passed is left out as <see cref="MigrationSkipReason.PastRetention" />
-    /// without a read, even when it already has a body. Each skip is logged as a warning.
+    /// Each skip is logged as a warning.
     /// </summary>
     public async Task<MigrationBodyLoadResult> Load(MigrationCategory category, MigrationBatch batch, CancellationToken cancellationToken = default)
     {
-        var now = timeProvider.GetUtcNow().UtcDateTime;
         using var inFlight = new SemaphoreSlim(MaxConcurrentFetches);
 
         var fetched = await Task.WhenAll(batch.Rows.Select(async row =>
         {
-            if (row.Body is not null || HasExpired(row, now))
+            if (row.Body is not null)
             {
                 return (row.Body, LastAttemptError: null);
             }
@@ -69,13 +66,7 @@ sealed class MigrationBodyLoader(IMigrationSource source, TimeProvider timeProvi
             var row = batch.Rows[index];
             var (body, lastAttemptError) = fetched[index];
 
-            if (HasExpired(row, now))
-            {
-                logger.LogWarning("Skipped {SourceId} in category {CategoryId} as {Reason}: it expired at {ExpiresAt}, so the target would delete it on its next retention sweep, and its body was not read",
-                    row.SourceId, category.Id, MigrationSkipReason.PastRetention, row.Metadata[MigrationMetadataKeys.ExpiresAt]);
-                skipped.Add((row.SourceId, MigrationSkipReason.PastRetention));
-            }
-            else if (body is not null)
+            if (body is not null)
             {
                 rows.Add(row with { Body = body });
             }
@@ -131,9 +122,6 @@ sealed class MigrationBodyLoader(IMigrationSource source, TimeProvider timeProvi
 
         return (null, lastAttemptError);
     }
-
-    static bool HasExpired(MigrationRow row, DateTime now) =>
-        row.Metadata.GetValueOrDefault(MigrationMetadataKeys.ExpiresAt) is DateTime expiresAt && expiresAt < now;
 
     // These fail the same way on every attempt, so retrying would only turn a code defect into skipped messages.
     static bool IsDefect(Exception exception) =>

@@ -85,7 +85,7 @@ Get the data ready:
 Keep these settings as they are:
 
 - Keep `ServiceControl/RetryHistoryDepth` above 0. If it is 0 or less, the migration refuses to start. At that value, the first completed retry after the move deletes all the copied retry history.
-- Do not change `ServiceControl/ErrorRetentionPeriod` or `ServiceControl/EventRetentionPeriod` until the migration is finished. The migration uses them to decide which rows are too old to copy. A change does not move the date that a started category copies from, but it changes how long SQL keeps the rows, so SQL can delete copied rows soon after the copy writes them.
+- Do not change `ServiceControl/ErrorRetentionPeriod` or `ServiceControl/EventRetentionPeriod` until the migration is finished. The migration uses them for the default copies-from date and to rebuild `StatusChangedAt` for archived and resolved messages. A change does not move the date that a started category copies from, but it changes how long SQL keeps the rows. A lower value makes the first retention sweep after the migration delete more of the copied rows.
 
 ## Keep the RavenDB settings
 
@@ -166,7 +166,7 @@ ServiceControl copies an optional category only after you start it in ServicePul
 
 The unresolved failed messages and the group comments have no window, so every unresolved message is copied however old it is. Group comments copy only after the unresolved failed messages category is Done or Abandoned, and appear in ServicePulse as they copy.
 
-The other two optional categories, the event log and the archived and resolved failed messages, have a date to copy from. Choose it when you start the category in ServicePulse. By default it is one retention period ago, so everything RavenDB still holds is copied. ServicePulse offers no earlier date, because SQL deletes older rows soon after they are copied. If you do not want a category, abandon it in ServicePulse.
+The other two optional categories, the event log and the archived and resolved failed messages, have a date to copy from. Choose it when you start the category in ServicePulse. By default it is one retention period ago, so everything RavenDB still holds is copied. ServicePulse offers no earlier date, because SQL deletes older rows soon after the migration finishes. Rows past the retention period are copied, and show in ServicePulse until the retention sweep removes them after every category is Done or Abandoned. If you do not want a category, abandon it in ServicePulse.
 
 ServiceControl is open and works as usual while the optional categories copy. You can see the progress in four places:
 

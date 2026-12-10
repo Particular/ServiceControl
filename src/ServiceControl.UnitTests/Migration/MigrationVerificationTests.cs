@@ -23,7 +23,7 @@ class MigrationVerificationTests
         var result = MigrationVerification.Evaluate(
             categoryId, selected: true, sourceCount: sourceCount,
             Checkpoint(categoryId, copiedCount: copied, skippedCount: skipped, alreadyPresentCount: alreadyPresent,
-                skipReasons: new Dictionary<MigrationSkipReason, long> { [MigrationSkipReason.PastRetention] = skipped }));
+                skipReasons: new Dictionary<MigrationSkipReason, long> { [MigrationSkipReason.BlankGroupComment] = skipped }));
 
         using (Assert.EnterMultipleScope())
         {

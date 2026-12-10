@@ -186,7 +186,7 @@ class OptionalCategoryCopyRunTests
             Cursor = "EventLogItem/40",
             CopiedCount = 40,
             SkippedCount = 2,
-            SkipReasons = new Dictionary<MigrationSkipReason, long> { [MigrationSkipReason.PastRetention] = 2 },
+            SkipReasons = new Dictionary<MigrationSkipReason, long> { [MigrationSkipReason.BlankGroupComment] = 2 },
             StartedAt = Start.UtcDateTime.AddHours(-1),
             LastError = "The RavenDB migration source could not be opened"
         });
