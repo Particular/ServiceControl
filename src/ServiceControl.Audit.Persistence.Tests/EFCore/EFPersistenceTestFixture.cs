@@ -9,6 +9,7 @@ namespace ServiceControl.Audit.Persistence.Tests
     using Monitoring;
     using NServiceBus;
     using ServiceControl.Audit.Persistence.EFCore.DbContexts;
+    using ServiceControl.SagaAudit;
 
     abstract class EFPersistenceTestFixture : PersistenceTestFixture
     {
@@ -28,6 +29,14 @@ namespace ServiceControl.Audit.Persistence.Tests
         {
             await using var unitOfWork = await StartAuditUnitOfWork(1);
             await unitOfWork.RecordProcessedMessage(message, body);
+            await unitOfWork.Complete();
+            await configuration.CompleteDBOperation();
+        }
+
+        protected async Task IngestSagaSnapshot()
+        {
+            await using var unitOfWork = await StartAuditUnitOfWork(1);
+            await unitOfWork.RecordSagaSnapshot(new SagaSnapshot { SagaId = Guid.NewGuid(), Status = SagaStateChangeStatus.New });
             await unitOfWork.Complete();
             await configuration.CompleteDBOperation();
         }
