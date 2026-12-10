@@ -42,7 +42,7 @@ public class ServiceControlEditorViewModel : RxProgressScreen
 
     public string SampleConnectionString => SelectedTransport?.SampleConnectionString;
 
-    public bool ShowConnectionString => !string.IsNullOrEmpty(SelectedTransport?.SampleConnectionString);
+    public bool ShowConnectionString => SelectedTransport is { UsesConnectionString: true };
 
     public ServiceControlInformation ServiceControl { get; set; }
 

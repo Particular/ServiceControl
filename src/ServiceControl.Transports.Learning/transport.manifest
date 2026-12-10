@@ -6,6 +6,7 @@
       "AssemblyName": "ServiceControl.Transports.Learning",
       "TypeName": "ServiceControl.Transports.Learning.LearningTransportCustomization, ServiceControl.Transports.Learning",
       "SampleConnectionString": "%TEMP%\\.learningtransport",
+      "ConnectionStringUsage": "Required",
       "AvailableInSCMU": true
     }
   ]

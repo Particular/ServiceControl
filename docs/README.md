@@ -27,6 +27,7 @@ This section points to sources that explain why ServiceControl is designed the w
 - [Bulk retries design](bulk-retries-design.md) — how ServiceControl retries failed messages in bulk
 - [Retries over Azure Storage Queues transport](retries-asq-transport.md) — how retries behave with one or several storage accounts
 - [RavenDB-to-SQL migration design](migration/ravendb-to-sql-migration-overview.md) — why required data copies offline and persisted checkpoints drive online completion
+- [Google Cloud Pub/Sub transport](google-pubsub-transport.md) — why credentials come only from Application Default Credentials, and which platform features the transport limits
 - [Data versioning design](data-versioning-design.md) — which invariant keeps a cached API response from going stale
 - [Event log design](eventlog-design.md) — what the event log is and what it records
 - [Multiple ServiceControl instances communication](multipleservicecontrolinstancescommunication.md) — how primary, audit, and monitoring instances talk to each other
@@ -55,6 +56,7 @@ This section points to sources that explain why ServiceControl is designed the w
 - [RavenDB index search engine and rebuilds](decisions/2026-10-20-ravendb-index-search-engine-and-rebuilds.md) — which search engine a new or rebuilt index uses, why ServiceControl no longer writes database engine settings, how developers and operators learn about an index rebuild, why a locked index with a changed definition stops the start-up, and why ServiceControl queries only through static indexes
 - [RavenDB index database placement](decisions/2026-11-12-ravendb-index-database-placement.md) — which database an index class is deployed to in the error persister, why the namespace decides it, and how to add a new index
 - [Migration background copy control from ServicePulse](decisions/2026-11-18-migration-background-copy-control-from-servicepulse.md): why ServicePulse starts, pauses, resumes, retries and abandons each optional category of the RavenDB to SQL migration, why pause is a stored row state while a whole-copy cancel is a request the copier carries out, and why a windowed category takes its copies-from date at start and can move it without reading rows again
+- [Usage on the Google Cloud Pub/Sub transport comes from the endpoints](decisions/2026-12-01-google-pubsub-usage-collection.md) — why the Pub/Sub transport has no broker throughput query, and why endpoint usage reports replace a Cloud Monitoring count
 
 ### Decisions recorded in pull requests
 

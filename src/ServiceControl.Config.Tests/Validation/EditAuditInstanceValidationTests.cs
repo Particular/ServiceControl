@@ -49,8 +49,8 @@
             Assert.That(errors, Is.Not.Empty);
         }
 
-        [TestTheseTransports("MSMQ")]
-        public void Transport_connection_string_can_be_empty_if_sample_connection_string_is_not_present_when_editing_audit_instance(
+        [TestTheseTransports("MSMQ", "GooglePubSub")]
+        public void Transport_connection_string_can_be_empty_if_the_transport_does_not_require_one_when_editing_audit_instance(
            string transportInfoName)
         {
             var viewModel = new ServiceControlAuditEditViewModel
@@ -67,8 +67,8 @@
             Assert.That(errors, Is.Empty);
         }
 
-        [TestTheseTransports("MSMQ")]
-        public void Transport_connection_string_can_be_null_if_sample_connection_string_is_not_present_when_editing_audit_instance(
+        [TestTheseTransports("MSMQ", "GooglePubSub")]
+        public void Transport_connection_string_can_be_null_if_the_transport_does_not_require_one_when_editing_audit_instance(
             string transportInfoName)
         {
             var viewModel = new ServiceControlAuditEditViewModel

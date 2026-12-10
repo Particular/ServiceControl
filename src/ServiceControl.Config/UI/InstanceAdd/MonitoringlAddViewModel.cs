@@ -72,7 +72,7 @@
 
         public string SampleConnectionString => SelectedTransport?.SampleConnectionString;
 
-        public bool ShowConnectionString => !string.IsNullOrEmpty(SelectedTransport?.SampleConnectionString);
+        public bool ShowConnectionString => SelectedTransport is { UsesConnectionString: true };
 
         protected override void OnInstanceNameChanged()
         {

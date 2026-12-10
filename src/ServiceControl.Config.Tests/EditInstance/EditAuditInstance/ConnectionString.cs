@@ -68,7 +68,7 @@
                 Assert.That(viewModel.SampleConnectionString, Is.Not.Empty);
             }
 
-            if (transportInfoName is "SQLServer" or "AmazonSQS" or "AzureStorageQueue" or "PostgreSQL")
+            if (transportInfoName is "SQLServer" or "AmazonSQS" or "AzureStorageQueue" or "PostgreSQL" or "GooglePubSub")
             {
                 Assert.That(viewModel.TransportWarning, Is.Not.Null);
                 Assert.That(viewModel.TransportWarning, Is.Not.Empty);

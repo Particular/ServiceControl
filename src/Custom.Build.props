@@ -12,7 +12,7 @@
   </PropertyGroup>
 
   <PropertyGroup>
-    <RuntimeFrameworkVersion>10.0.15</RuntimeFrameworkVersion>
+    <RuntimeFrameworkVersion>10.0.16</RuntimeFrameworkVersion>
     <RollForward Condition="'$(CI)' != ''">Disable</RollForward>
   </PropertyGroup>
 
