@@ -11,10 +11,7 @@ public enum MigrationOperatorState
 {
     NotStarted,
     Copying,
-
-    /// <summary>An optional category the copy has yet to finish while the copier is on another category or not running. It offers the actions <see cref="Copying"/> does, and a Blocked checkpoint reports it without an error.</summary>
     Waiting,
-
     Paused,
     Done,
     Failed,
