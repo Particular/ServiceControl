@@ -142,6 +142,28 @@ class OptionalCategoryCopyRunTests
     }
 
     [Test]
+    public async Task A_total_that_fails_to_save_leaves_the_run_copying()
+    {
+        var store = new FailingTotalStore(new InMemoryMigrationCheckpointStore(), MigrationCategoryIds.EventLog);
+        using var harness = new Harness(store);
+        await harness.Store.Upsert(Checkpoint(MigrationCategoryIds.KnownEndpoints, MigrationCategoryState.Complete));
+        await harness.AbandonOptionalCategoriesExcept(MigrationCategoryIds.EventLog);
+        var ids = await harness.SeedEventLog(2);
+
+        var outcome = await harness.Run();
+        var row = await harness.Store.Read(MigrationCategoryIds.EventLog);
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(store.Failures, Is.EqualTo(1));
+            Assert.That(outcome, Is.EqualTo(OptionalCategoryCopyOutcome.Finished));
+            Assert.That(row!.State, Is.EqualTo(MigrationCategoryState.Complete));
+            Assert.That(row.LastError, Is.Null);
+            Assert.That(harness.Target.RowsHandedToWrite(MigrationCategoryIds.EventLog).Select(written => written.SourceId), Is.EquivalentTo(ids));
+        }
+    }
+
+    [Test]
     public async Task A_run_leaves_a_category_this_build_cannot_copy_unstarted_and_the_run_waiting()
     {
         using var harness = new Harness();
@@ -891,6 +913,26 @@ class OptionalCategoryCopyRunTests
             }
 
             throw failure;
+        }
+    }
+
+    sealed class FailingTotalStore(IMigrationCheckpointStore inner, string failingCategoryId) : IMigrationCheckpointStore
+    {
+        public int Failures { get; private set; }
+
+        public Task<IReadOnlyList<MigrationCheckpoint>> ReadAll(CancellationToken cancellationToken = default) => inner.ReadAll(cancellationToken);
+
+        public Task<MigrationCheckpoint?> Read(string categoryId, CancellationToken cancellationToken = default) => inner.Read(categoryId, cancellationToken);
+
+        public Task<MigrationCheckpoint> Upsert(MigrationCheckpoint checkpoint, CancellationToken cancellationToken = default)
+        {
+            if (Failures == 0 && checkpoint.CategoryId == failingCategoryId && checkpoint.SourceTotal is not null)
+            {
+                Failures++;
+                throw new InvalidOperationException("A transport-level error has occurred when sending the request to the server.");
+            }
+
+            return inner.Upsert(checkpoint, cancellationToken);
         }
     }
 

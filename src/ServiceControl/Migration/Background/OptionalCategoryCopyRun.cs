@@ -261,8 +261,8 @@ static class OptionalCategoryCopyRun
 
     /// <summary>
     /// Stores the source total of every planned category that has none before the first one copies, so a waiting category
-    /// already shows how many rows it has. A total the source cannot give stays empty, and the engine estimates it again when
-    /// it reaches the category.
+    /// already shows how many rows it has. A total the source cannot give or the store cannot save stays empty, and the engine
+    /// estimates it again when it reaches the category.
     /// </summary>
     static async Task EstimateTotals(IMigrationSource source, IMigrationCheckpointStore store, MigrationCategory[] categories, ILogger logger, CancellationToken cancellationToken)
     {
@@ -284,6 +284,10 @@ static class OptionalCategoryCopyRun
             }
             catch (MigrationCheckpointConflictException)
             {
+            }
+            catch (Exception exception) when (exception is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+            {
+                logger.LogWarning(exception, "Could not save the source total of category {CategoryId}, so its progress shows no total until the copier reaches it", category.Id);
             }
         }
     }
