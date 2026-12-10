@@ -49,7 +49,7 @@ class EventLogMigrationTargetTests : ErrorIngestionTestBase
     }
 
     [Test]
-    public async Task An_item_whose_category_is_longer_than_its_column_is_skipped_as_value_too_long_and_the_rest_copy()
+    public async Task An_item_whose_category_is_longer_than_its_column_is_skipped_as_value_too_long_and_an_item_past_retention_is_copied()
     {
         EFSettings.EventsRetentionPeriod = TimeSpan.FromDays(14);
 

@@ -4,7 +4,9 @@ namespace ServiceControl.Api.Contracts;
 /// <summary>How many rows one reason skipped, whether the loss matters, and whether a retry can fix it.</summary>
 public class MigrationSkipReasonCount
 {
-    /// <summary>The reason's name in camel case, such as <c>pastRetention</c>.</summary>
+    /// <summary>
+    /// The reason's name in camel case, such as <c>blankGroupComment</c>.
+    /// </summary>
     public required string Reason { get; set; }
 
     public long Count { get; set; }

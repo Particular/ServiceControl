@@ -279,7 +279,7 @@ class MigrationApiContractApprovals
                 copied,
                 skipped,
                 null,
-                skipped == 0 ? null : new Dictionary<MigrationSkipReason, long> { [MigrationSkipReason.PastRetention] = skipped },
+                skipped == 0 ? null : new Dictionary<MigrationSkipReason, long> { [MigrationSkipReason.BlankGroupComment] = skipped },
                 startedAt,
                 settledAt,
                 settledAt,
@@ -320,7 +320,7 @@ class MigrationApiContractApprovals
         CopiedCount = 120000,
         SkippedCount = 12,
         SourceTotal = 120400,
-        SkipReasons = new Dictionary<MigrationSkipReason, long> { [MigrationSkipReason.PastRetention] = 12 },
+        SkipReasons = new Dictionary<MigrationSkipReason, long> { [MigrationSkipReason.BlankGroupComment] = 12 },
         LastProgressAt = EventLogSettled,
         SettledAt = EventLogSettled,
         Version = 61
@@ -362,7 +362,7 @@ class MigrationApiContractApprovals
         Cursor = "2026-11-12T16:48:05.0000000Z EventLogItems/61004",
         CopiedCount = 61000,
         SkippedCount = 4,
-        SkipReasons = new Dictionary<MigrationSkipReason, long> { [MigrationSkipReason.PastRetention] = 4 },
+        SkipReasons = new Dictionary<MigrationSkipReason, long> { [MigrationSkipReason.BlankGroupComment] = 4 },
         LastProgressAt = ArchivedLastProgress,
         SettledAt = null,
         Version = 31
@@ -393,7 +393,7 @@ class MigrationApiContractApprovals
         {
             [MigrationSkipReason.RequiredValueMissing] = 10,
             [MigrationSkipReason.BodyUnreadable] = 3,
-            [MigrationSkipReason.PastRetention] = 3
+            [MigrationSkipReason.BlankGroupComment] = 3
         },
         LastProgressAt = ArchivedLastProgress,
         SettledAt = ArchivedLastProgress.AddSeconds(2),

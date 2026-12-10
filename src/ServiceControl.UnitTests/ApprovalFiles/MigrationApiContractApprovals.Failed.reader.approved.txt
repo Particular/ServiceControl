@@ -242,7 +242,7 @@
       "already_present_count": 0,
       "skip_reasons": [
         {
-          "reason": "pastRetention",
+          "reason": "blankGroupComment",
           "count": 12,
           "benign": true,
           "permanent": false
@@ -401,15 +401,15 @@
           "permanent": true
         },
         {
-          "reason": "bodyUnreadable",
+          "reason": "blankGroupComment",
           "count": 3,
-          "benign": false,
+          "benign": true,
           "permanent": false
         },
         {
-          "reason": "pastRetention",
+          "reason": "bodyUnreadable",
           "count": 3,
-          "benign": true,
+          "benign": false,
           "permanent": false
         }
       ],

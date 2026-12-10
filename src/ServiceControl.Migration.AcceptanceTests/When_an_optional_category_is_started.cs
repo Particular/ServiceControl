@@ -61,7 +61,7 @@ class When_an_optional_category_is_started : MigrationAcceptanceTest
             Assert.That(eventLog.State, Is.EqualTo(MigrationCategoryState.Complete));
             Assert.That(eventLog.StartedAt, Is.Not.Null, "the first run stamps the start that the window counts back from");
             Assert.That(eventLog.CopiedCount, Is.EqualTo(eventLogItemCount), "an item raised 30 days ago is outside the 14 day window");
-            Assert.That(eventLog.SkippedCount, Is.Zero, "the window kept the old item from being read, rather than retention skipping it");
+            Assert.That(eventLog.SkippedCount, Is.Zero, "the window kept the old item from being read");
             Assert.That(await QueryTarget(db => db.EventLogItems.CountAsync(item => item.Description.StartsWith(SeededPrefix))), Is.EqualTo(eventLogItemCount));
             Assert.That((await GetFailedMessage(archived.UniqueMessageId)).Status, Is.EqualTo(FailedMessageStatus.Archived));
         }
@@ -294,7 +294,7 @@ class When_an_optional_category_is_started : MigrationAcceptanceTest
         ($"EventLogItem/MessageFailures/MessageFailed/{Guid.NewGuid()}",
             new EventLogItem { Description = $"{SeededPrefix}{index}", Severity = Severity.Info, RaisedAt = raisedAt, Category = "MessageFailures", EventType = "MessageFailed" });
 
-    // The expiry stamp goes on after the body, because SeedSourceWithBody stores no metadata, and without one the message is already past retention.
+    // The expiry stamp goes on after the body, because SeedSourceWithBody stores no metadata.
     async Task SeedArchived(IngestedFailure failure)
     {
         await SeedSourceWithBody(failure.ToFailedMessage(FailedMessageStatus.Archived), failure.Body, failure.ContentType);

@@ -385,5 +385,5 @@ class MigrationOperatorCommandsTests
 
     static MigrationCheckpoint Walked(MigrationCategoryState state, DateTime cursorAt, DateTime? copiesFrom, string categoryId = MigrationCategoryIds.EventLog) =>
         new(categoryId, state, new MigrationDateCursor(cursorAt, "Rows/1").ToString(), 120, 3, 500,
-            new Dictionary<MigrationSkipReason, long> { [MigrationSkipReason.PastRetention] = 3 }, WalkStartedAt, Day(17), null, null, AlreadyPresentCount: 7, Version: 9, StartedWindowSeconds: WindowBackTo(copiesFrom));
+            new Dictionary<MigrationSkipReason, long> { [MigrationSkipReason.BlankGroupComment] = 3 }, WalkStartedAt, Day(17), null, null, AlreadyPresentCount: 7, Version: 9, StartedWindowSeconds: WindowBackTo(copiesFrom));
 }

@@ -100,7 +100,7 @@ class MigrationEngineCopiesFromTests
     [Test]
     public async Task A_row_settled_without_the_source_settles_CompleteWithErrors_when_it_holds_fault_skips()
     {
-        var faults = new Dictionary<MigrationSkipReason, long> { [MigrationSkipReason.RequiredValueMissing] = 2, [MigrationSkipReason.PastRetention] = 5 };
+        var faults = new Dictionary<MigrationSkipReason, long> { [MigrationSkipReason.RequiredValueMissing] = 2, [MigrationSkipReason.BlankGroupComment] = 5 };
         await Seeded(InProgress(EventLog.Id, new MigrationDateCursor(At(10), "passed"), copiesFrom: At(12)) with { SkippedCount = 7, SkipReasons = faults });
 
         var settled = await Engine(from: new SourceThatMustNotBeCalled()).RunCategoryAsync(EventLog);
