@@ -8,6 +8,7 @@ using System.Threading.Tasks;
 using NUnit.Framework;
 using ServiceControl.Api.Contracts;
 using ServiceControl.Persistence.DataMigration;
+using MigrationCategoryKind = ServiceControl.Persistence.DataMigration.MigrationCategoryKind;
 using MigrationLowerBound = ServiceControl.Api.Contracts.MigrationLowerBound;
 
 [TestFixture]
@@ -24,7 +25,13 @@ class When_a_background_category_date_is_changed_from_the_api : MigrationApiAcce
 
         await SeedRequiredCategoriesComplete();
         await SeedCheckpoint(StartedEventLog(MigrationCategoryState.Paused, storedDate, cursorAt));
-        await RunHostUntilTheApiAnswers();
+
+        // The copier starts every optional category that has no row, and the phase is Copying until those finish. Only the paused EventLog row is under test.
+        var otherOptionalCategories = MigrationCategoryRegistry.All
+            .Where(category => category.Kind == MigrationCategoryKind.Optional && category.Id != MigrationCategoryIds.EventLog)
+            .Select(category => category.Id)
+            .ToArray();
+        await RunHostUntilTheApiAnswers(builder => builder.MakeMigrationCategoriesUncopyable(otherOptionalCategories));
 
         var before = await GetStatus();
         var rowBefore = await ReadCheckpoint(MigrationCategoryIds.EventLog);
