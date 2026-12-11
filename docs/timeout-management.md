@@ -55,3 +55,27 @@ Every key is under `TimeoutManagement/` in the `ServiceControl` namespace.
 ## Connection details
 
 `GET /api/connection` carries the string `TimeoutManagementQueue` when the component is active. Endpoints send timeout events only when it is present. The key keeps the PascalCase spelling of the other plain string key, `ErrorQueue`. A ServiceControl without the component omits it.
+
+## Ingestion
+
+The receiver reads the timeout queue through an ingestion pipeline, so one storage write handles a batch. A message is acknowledged when its own outcome is durable, so a failure later in a batch repeats only the rest.
+
+The protocol header decides what happens to a message before its body is read:
+
+| Message | Outcome |
+| --- | --- |
+| No `NServiceBus.SagaTimeouts.Protocol` header | Invalid. The message goes to the error queue. |
+| Another protocol name, an unreadable version, or major version other than 1 | Parked. |
+| Major 1, a message type this build does not know | Parked, whatever the minor version. |
+| Major 1, a known type, any minor version | Processed. Fields this build does not know are ignored. |
+| A known type whose body cannot be read, or a value longer than the store keeps | Invalid. |
+
+Parked messages are stored raw with their headers, acknowledged, and bounded by `Parking/MaxBytes` and `Parking/MaxAge`. When a bound drops a message, the host logs an error and the parked messages custom check reports the total dropped. The custom check fails while anything is parked, names the endpoints and the protocol versions they send, and names the version this build speaks. A parked message from an identifiable instance still updates that instance's protocol version.
+
+Before the receiver starts, a host replays the parked messages under the `parked-replay` lease. A message that this build understands goes through the regular ingestion with its original receive time and leaves the table. The rest stays, and the replay does not touch it again until the next start.
+
+Every event applies only when its `(version, rank)` is greater than the stored pair. Requested and rescheduled events have rank 0, and canceled, triggered and saga completed events have rank 1. A change rejection never changes a timeout, it only adds history and settles the operation that carries its operation ID. A saga completed event ends every pending timeout of the saga and records a tombstone, so a late request or reschedule of that saga adds history but no timeout.
+
+Events that carry the details of a timeout (due time, payload, timeout type) update them when their version is higher than the version the stored details came from, so a terminal event that arrives first does not hide the details of an earlier version.
+
+For each endpoint instance the component keeps the protocol version of the message sent last. The lowest version over the instances of an endpoint is the one commands are built for.

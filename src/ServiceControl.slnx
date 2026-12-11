@@ -45,6 +45,7 @@
     <Project Path="ServiceControl.TimeoutManagement/ServiceControl.TimeoutManagement.csproj" />
     <Project Path="ServiceControl.TimeoutManagement.Persistence.InMemory/ServiceControl.TimeoutManagement.Persistence.InMemory.csproj" />
     <Project Path="ServiceControl.TimeoutManagement.Persistence/ServiceControl.TimeoutManagement.Persistence.csproj" />
+    <Project Path="ServiceControl.TimeoutManagement.Tests/ServiceControl.TimeoutManagement.Tests.csproj" />
   </Folder>
   <Folder Name="/Instances/Primary/">
     <Project Path="ServiceControl/ServiceControl.csproj" />

@@ -303,3 +303,16 @@ public sealed record RetentionResult(
 {
     public static RetentionResult None { get; } = new(0, 0, 0, 0, 0, 0, false);
 }
+
+/// <summary>The longest values a store keeps. The component rejects an event beyond them, because a value a store cannot keep would fail its batch for ever.</summary>
+public static class TimeoutFieldLimits
+{
+    public const int Id = 64;
+    public const int Name = 400;
+    public const int Queue = 400;
+    public const int Routing = 2000;
+    public const int CorrelationValue = 1024;
+    public const int ContentType = 128;
+    public const int Reason = 256;
+    public const int Protocol = 64;
+}

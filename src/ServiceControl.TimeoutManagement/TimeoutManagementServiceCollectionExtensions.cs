@@ -4,7 +4,10 @@ using System;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
+using NServiceBus.CustomChecks;
+using ServiceControl.TimeoutManagement.Ingestion;
 using ServiceControl.TimeoutManagement.Persistence;
+using ServiceControl.TimeoutManagement.Retention;
 
 public static class TimeoutManagementServiceCollectionExtensions
 {
@@ -25,6 +28,19 @@ public static class TimeoutManagementServiceCollectionExtensions
         services.TryAddSingleton<IFailedTimeoutLookup, NoFailedTimeoutLookup>();
 
         persistence.AddPersistence(services);
+
+        services.AddSingleton<TimeoutIngestionState>();
+        services.AddSingleton<TimeoutBatchProcessor>();
+
+        // The host starts hosted services in registration order: parked messages are replayed before the receiver starts.
+        services.AddHostedService<ParkedMessageReplayService>();
+        services.AddHostedService<TimeoutIngestion>();
+        services.AddHostedService<TimeoutRetentionService>();
+
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<ICustomCheck, ParkedMessagesCustomCheck>());
+
+        // The tag is the one ServiceControl's readiness endpoint selects.
+        services.AddHealthChecks().AddCheck<TimeoutManagementHealthCheck>("timeout-ingestion", tags: ["ready"]);
     }
 
     /// <summary>Adds what setup needs: the storage installer. The queue is provisioned by the host.</summary>
