@@ -14,7 +14,9 @@ class When_the_host_restarts_after_a_finished_copy : MigrationAcceptanceTest
         await SeedSourceEndpointSettings(("Sales", true));
 
         await MigrateThenRunHost();
+        await WaitUntilEveryOptionalCategoryIsFinished();
         var firstRun = await ReadCheckpoint("EndpointSettings");
+        var eventLogFirstRun = await ReadCheckpoint("EventLog");
 
         await RunHostUntilTheApiAnswers();
 
@@ -24,7 +26,7 @@ class When_the_host_restarts_after_a_finished_copy : MigrationAcceptanceTest
 
         Assert.Multiple(() =>
         {
-            Assert.That(eventLog, Is.Null, "a restart creates no row for an optional category nothing has started");
+            Assert.That(eventLog.Version, Is.EqualTo(eventLogFirstRun.Version), "a restart leaves an optional category the first run started and finished untouched");
             Assert.That(endpointSettings.CopiedCount, Is.EqualTo(1), "a finished category must not be copied again on a restart");
             Assert.That(endpointSettings.Cursor, Is.Not.Null, "a restart must not delete or reset what an earlier run recorded");
             Assert.That(endpointSettings.Version, Is.EqualTo(firstRun.Version), "a row saved again, even unchanged, would have moved its version");

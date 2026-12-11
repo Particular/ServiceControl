@@ -71,5 +71,14 @@
     "RequiresWsl": true,
     "RabbitMQ": true,
     "RavenDB": true
+  },
+  {
+    "name": "Google Cloud Pub/Sub transport, PostgreSQL storage, file system bodies",
+    "storage": "PostgreSQL",
+    "transport": "GooglePubSub",
+    "bodyStorage": "FileSystem",
+    "RequiresWsl": true,
+    "PostgreSQL": true,
+    "GoogleCloudLogin": true
   }
 ]

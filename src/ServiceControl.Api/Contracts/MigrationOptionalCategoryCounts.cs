@@ -18,6 +18,9 @@ public class MigrationOptionalCategoryCounts
 
     public int Copying { get; set; }
 
+    /// <summary>The optional categories that are outstanding but not the one the copier is on. <see cref="Copying"/> and this count together are the categories the copy has yet to finish.</summary>
+    public int Waiting { get; set; }
+
     public int Paused { get; set; }
 
     public long CopiedCount { get; set; }

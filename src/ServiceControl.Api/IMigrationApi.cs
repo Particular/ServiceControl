@@ -56,6 +56,12 @@ public interface IMigrationApi
     Task<MigrationActionResponse> Cancel(CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Records that the operator has seen the finished background copy, after which the status reports phase none. Accepted
+    /// only while the phase is finished. The checkpoint rows stay.
+    /// </summary>
+    Task<MigrationActionResponse> Acknowledge(CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Sets how far back a started category with a copy range copies. Nothing already copied is read again: a later date
     /// stops the walk sooner and keeps what it copied, and an earlier date continues from where the walk got to, which
     /// reopens a Done category.

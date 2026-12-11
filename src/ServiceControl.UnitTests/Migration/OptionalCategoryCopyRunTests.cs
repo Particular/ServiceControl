@@ -49,19 +49,173 @@ class OptionalCategoryCopyRunTests
     }
 
     [Test]
-    public async Task An_optional_category_nobody_has_started_leaves_the_run_waiting_without_a_source()
+    public async Task A_run_starts_every_optional_category_nobody_started_as_a_start_with_no_date_would()
     {
         using var harness = new Harness();
         await harness.Store.Upsert(Checkpoint(MigrationCategoryIds.KnownEndpoints, MigrationCategoryState.Complete));
+        harness.Readiness.HostOpenedMarker = harness.Now.AddSeconds(-5);
+        var settings = NewSettings();
+
+        var outcome = await harness.Run();
+
+        var started = harness.DomainEvents.RaisedEvents.OfType<MigrationCategoryStarted>().ToArray();
+        var eventLog = await harness.Store.Read(MigrationCategoryIds.EventLog);
+        var archived = await harness.Store.Read(MigrationCategoryIds.ArchivedAndResolvedFailedMessages);
+        var latest = MigrationCopiesFromRules.Latest(harness.Readiness.HostOpenedMarker);
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(outcome, Is.EqualTo(OptionalCategoryCopyOutcome.Finished));
+            Assert.That(started.Select(@event => @event.CategoryId), Is.EqualTo(new[] { MigrationCategoryIds.UnresolvedFailedMessages, MigrationCategoryIds.GroupComments, MigrationCategoryIds.EventLog, MigrationCategoryIds.ArchivedAndResolvedFailedMessages }), "registry order");
+            Assert.That(started.Select(@event => @event.StartedAt), Is.All.EqualTo(harness.Now));
+            Assert.That(MigrationCheckpointRules.CopiesFromOf(eventLog!), Is.EqualTo(MigrationCopiesFromRules.Earliest(settings.EventsRetentionPeriod, harness.Now, latest)), "a windowed category copies from the earliest date, as a start with no date does");
+            Assert.That(MigrationCheckpointRules.CopiesFromOf(archived!), Is.EqualTo(MigrationCopiesFromRules.Earliest(settings.ErrorRetentionPeriod, harness.Now, latest)));
+            Assert.That(started.Single(@event => @event.CategoryId == MigrationCategoryIds.EventLog).CopiesFrom, Is.EqualTo(MigrationCheckpointRules.CopiesFromOf(eventLog!)));
+            Assert.That(started.Where(@event => @event.CategoryId is MigrationCategoryIds.UnresolvedFailedMessages or MigrationCategoryIds.GroupComments).Select(@event => @event.CopiesFrom), Is.All.Null, "a category without a window takes no date");
+            Assert.That((await harness.Store.ReadAll()).Where(row => MigrationCategoryRegistry.KindOf(row.CategoryId) == MigrationCategoryKind.Optional).Select(row => row.State), Is.All.EqualTo(MigrationCategoryState.Complete));
+        }
+    }
+
+    [Test]
+    public async Task A_run_writes_the_source_total_of_the_categories_it_started()
+    {
+        using var harness = new Harness();
+        await harness.Store.Upsert(Checkpoint(MigrationCategoryIds.KnownEndpoints, MigrationCategoryState.Complete));
+        foreach (var index in Enumerable.Range(1, 3))
+        {
+            harness.Source.SetBody($"FailedMessages/{index}", new MigrationBody(new byte[] { 1 }, "text/plain"));
+        }
+
+        harness.Source.Seed(MigrationCategoryIds.UnresolvedFailedMessages, [.. Enumerable.Range(1, 3).Select(index => new MigrationRow($"FailedMessages/{index}", new object(), new Dictionary<string, object?>()))]);
+        harness.Source.Seed(MigrationCategoryIds.GroupComments, [.. Enumerable.Range(1, 2).Select(index => new MigrationRow($"GroupComment/{index}", new object(), new Dictionary<string, object?>()))]);
+
+        await harness.Run();
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That((await harness.Store.Read(MigrationCategoryIds.UnresolvedFailedMessages))!.SourceTotal, Is.EqualTo(3));
+            Assert.That((await harness.Store.Read(MigrationCategoryIds.GroupComments))!.SourceTotal, Is.EqualTo(2));
+        }
+    }
+
+    [Test]
+    public async Task A_run_stores_the_source_total_of_every_planned_category_before_it_copies_any()
+    {
+        var inner = new InMemoryMigrationSource();
+        var source = new RefusingSource(inner, new InvalidOperationException("The RavenDB index EventLogItems/ByRaisedAt is missing"));
+        source.FinishDisposing();
+        using var harness = new Harness(source: source);
+        await harness.Store.Upsert(Checkpoint(MigrationCategoryIds.KnownEndpoints, MigrationCategoryState.Complete));
+        inner.Seed(MigrationCategoryIds.GroupComments, [.. Enumerable.Range(1, 2).Select(index => new MigrationRow($"GroupComment/{index}", new object(), new Dictionary<string, object?>()))]);
+
+        var outcome = await harness.Run();
+        var row = await harness.Store.Read(MigrationCategoryIds.GroupComments);
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(outcome, Is.EqualTo(OptionalCategoryCopyOutcome.Stopped));
+            Assert.That(row!.State, Is.EqualTo(MigrationCategoryState.NotStarted));
+            Assert.That(row.SourceTotal, Is.EqualTo(2));
+            Assert.That(inner.EstimateCalls.Select(call => call.CategoryId), Is.EqualTo(new[] { MigrationCategoryIds.UnresolvedFailedMessages, MigrationCategoryIds.GroupComments, MigrationCategoryIds.EventLog, MigrationCategoryIds.ArchivedAndResolvedFailedMessages }));
+            Assert.That(inner.EstimateCalls.Single(call => call.CategoryId == MigrationCategoryIds.EventLog).CopiesFrom, Is.EqualTo(MigrationCheckpointRules.CopiesFromOf((await harness.Store.Read(MigrationCategoryIds.EventLog))!)));
+        }
+    }
+
+    [Test]
+    public async Task A_category_whose_estimate_fails_has_no_total_before_it_copies()
+    {
+        var inner = new InMemoryMigrationSource { EstimateFailure = new InvalidOperationException("The index is stale") };
+        var source = new RefusingSource(inner, new InvalidOperationException("The RavenDB index EventLogItems/ByRaisedAt is missing"));
+        source.FinishDisposing();
+        using var harness = new Harness(source: source);
+        await harness.Store.Upsert(Checkpoint(MigrationCategoryIds.KnownEndpoints, MigrationCategoryState.Complete));
+        inner.Seed(MigrationCategoryIds.GroupComments, [new MigrationRow("GroupComment/1", new object(), new Dictionary<string, object?>())]);
+
+        _ = await harness.Run();
+        var row = await harness.Store.Read(MigrationCategoryIds.GroupComments);
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(row!.State, Is.EqualTo(MigrationCategoryState.NotStarted));
+            Assert.That(row.SourceTotal, Is.Null);
+        }
+    }
+
+    [Test]
+    public async Task A_total_that_fails_to_save_leaves_the_run_copying()
+    {
+        var store = new FailingTotalStore(new InMemoryMigrationCheckpointStore(), MigrationCategoryIds.EventLog);
+        using var harness = new Harness(store);
+        await harness.Store.Upsert(Checkpoint(MigrationCategoryIds.KnownEndpoints, MigrationCategoryState.Complete));
         await harness.AbandonOptionalCategoriesExcept(MigrationCategoryIds.EventLog);
+        var ids = await harness.SeedEventLog(2);
+
+        var outcome = await harness.Run();
+        var row = await harness.Store.Read(MigrationCategoryIds.EventLog);
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(store.Failures, Is.EqualTo(1));
+            Assert.That(outcome, Is.EqualTo(OptionalCategoryCopyOutcome.Finished));
+            Assert.That(row!.State, Is.EqualTo(MigrationCategoryState.Complete));
+            Assert.That(row.LastError, Is.Null);
+            Assert.That(harness.Target.RowsHandedToWrite(MigrationCategoryIds.EventLog).Select(written => written.SourceId), Is.EquivalentTo(ids));
+        }
+    }
+
+    [Test]
+    public async Task A_run_leaves_a_category_this_build_cannot_copy_unstarted_and_the_run_waiting()
+    {
+        using var harness = new Harness();
+        await harness.Store.Upsert(Checkpoint(MigrationCategoryIds.KnownEndpoints, MigrationCategoryState.Complete));
+        harness.Source.Unsupported.Add(MigrationCategoryIds.ArchivedAndResolvedFailedMessages);
 
         var outcome = await harness.Run();
 
         using (Assert.EnterMultipleScope())
         {
-            Assert.That(outcome, Is.EqualTo(OptionalCategoryCopyOutcome.Waiting), "ServicePulse can still start or abandon the category, so the loop waits for its wake");
-            Assert.That(harness.SourceFactory.Created, Is.Zero, "nothing is started, so nothing is read");
-            Assert.That(await harness.Store.Read(MigrationCategoryIds.EventLog), Is.Null, "only ServicePulse writes the row of a category it starts");
+            Assert.That(outcome, Is.EqualTo(OptionalCategoryCopyOutcome.Waiting), "ServicePulse can still abandon the category, so the loop waits for its wake");
+            Assert.That(await harness.Store.Read(MigrationCategoryIds.ArchivedAndResolvedFailedMessages), Is.Null);
+            Assert.That(harness.DomainEvents.RaisedEvents.OfType<MigrationCategoryStarted>().Select(@event => @event.CategoryId), Does.Not.Contain(MigrationCategoryIds.ArchivedAndResolvedFailedMessages));
+        }
+    }
+
+    [Test]
+    public async Task A_second_run_starts_nothing_again_and_an_abandoned_category_stays_abandoned()
+    {
+        using var harness = new Harness();
+        await harness.Store.Upsert(Checkpoint(MigrationCategoryIds.KnownEndpoints, MigrationCategoryState.Complete));
+        await harness.Store.Upsert(MigrationOperatorCommands.AbandonedRow(MigrationCategoryIds.EventLog, harness.Now));
+        harness.Source.Unsupported.Add(MigrationCategoryIds.ArchivedAndResolvedFailedMessages);
+
+        await harness.Run();
+        var rows = await harness.Store.ReadAll();
+        var events = harness.DomainEvents.RaisedEvents.Count;
+        var outcome = await harness.Run();
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(outcome, Is.EqualTo(OptionalCategoryCopyOutcome.Waiting));
+            Assert.That(await harness.Store.ReadAll(), Is.EqualTo(rows), "an idempotent restart writes no row");
+            Assert.That(harness.DomainEvents.RaisedEvents, Has.Count.EqualTo(events));
+            Assert.That((await harness.Store.Read(MigrationCategoryIds.EventLog))!.State, Is.EqualTo(MigrationCategoryState.Abandoned), "an operator's abandon is a row, so nothing starts the category again");
+            Assert.That(harness.DomainEvents.RaisedEvents.OfType<MigrationCategoryStarted>().Select(@event => @event.CategoryId), Does.Not.Contain(MigrationCategoryIds.EventLog));
+        }
+    }
+
+    [Test]
+    public async Task A_row_another_writer_saved_first_is_not_an_error_when_a_run_starts_categories()
+    {
+        var inner = new InMemoryMigrationCheckpointStore();
+        using var harness = new Harness(store: new StartConflictStore(inner, MigrationCategoryIds.EventLog));
+        await harness.Store.Upsert(Checkpoint(MigrationCategoryIds.KnownEndpoints, MigrationCategoryState.Complete));
+
+        var outcome = await harness.Run();
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(outcome, Is.Not.EqualTo(OptionalCategoryCopyOutcome.Stopped));
+            Assert.That(harness.Logger.Entries.Where(entry => entry.Level >= LogLevel.Error), Is.Empty);
         }
     }
 
@@ -163,6 +317,7 @@ class OptionalCategoryCopyRunTests
     {
         using var harness = new Harness();
         await harness.AbandonOptionalCategoriesExcept(MigrationCategoryIds.UnresolvedFailedMessages, MigrationCategoryIds.GroupComments);
+        harness.Source.Unsupported.Add(MigrationCategoryIds.UnresolvedFailedMessages);
         await harness.Store.Upsert(MigrationOperatorCommands.StartRow(MigrationCategoryIds.GroupComments, harness.Now, copiesFrom: null));
 
         var outcome = await harness.Run();
@@ -635,6 +790,7 @@ class OptionalCategoryCopyRunTests
                 .AddSingleton<IMigrationTargetReadiness>(Readiness)
                 .AddSingleton<TimeProvider>(Clock)
                 .AddSingleton<AllowUnreleasedMigration>()
+                .AddSingleton(NewSettings())
                 .AddSingleton<ILogger<MigrationEngine>>(NullLogger<MigrationEngine>.Instance)
                 .AddSingleton<IDomainEvents>(DomainEvents)
                 .BuildServiceProvider();
@@ -719,6 +875,24 @@ class OptionalCategoryCopyRunTests
                 : inner.Upsert(checkpoint, cancellationToken);
     }
 
+    sealed class StartConflictStore(IMigrationCheckpointStore inner, string conflictingCategoryId) : IMigrationCheckpointStore
+    {
+        public Task<IReadOnlyList<MigrationCheckpoint>> ReadAll(CancellationToken cancellationToken = default) => inner.ReadAll(cancellationToken);
+
+        public Task<MigrationCheckpoint?> Read(string categoryId, CancellationToken cancellationToken = default) => inner.Read(categoryId, cancellationToken);
+
+        public async Task<MigrationCheckpoint> Upsert(MigrationCheckpoint checkpoint, CancellationToken cancellationToken = default)
+        {
+            if (checkpoint.CategoryId == conflictingCategoryId && checkpoint.State == MigrationCategoryState.NotStarted && checkpoint.Version == 0 && await inner.Read(checkpoint.CategoryId, cancellationToken) is null)
+            {
+                await inner.Upsert(checkpoint, cancellationToken);
+                throw new MigrationCheckpointConflictException($"Checkpoint {checkpoint.CategoryId} was saved by another writer.");
+            }
+
+            return await inner.Upsert(checkpoint, cancellationToken);
+        }
+    }
+
     // A start writes NotStarted, so only the copier's saves fail.
     sealed class FailingSavesStore(IMigrationCheckpointStore inner, string failingCategoryId, Exception failure, Func<Task>? beforeFailing = null) : IMigrationCheckpointStore
     {
@@ -739,6 +913,26 @@ class OptionalCategoryCopyRunTests
             }
 
             throw failure;
+        }
+    }
+
+    sealed class FailingTotalStore(IMigrationCheckpointStore inner, string failingCategoryId) : IMigrationCheckpointStore
+    {
+        public int Failures { get; private set; }
+
+        public Task<IReadOnlyList<MigrationCheckpoint>> ReadAll(CancellationToken cancellationToken = default) => inner.ReadAll(cancellationToken);
+
+        public Task<MigrationCheckpoint?> Read(string categoryId, CancellationToken cancellationToken = default) => inner.Read(categoryId, cancellationToken);
+
+        public Task<MigrationCheckpoint> Upsert(MigrationCheckpoint checkpoint, CancellationToken cancellationToken = default)
+        {
+            if (Failures == 0 && checkpoint.CategoryId == failingCategoryId && checkpoint.SourceTotal is not null)
+            {
+                Failures++;
+                throw new InvalidOperationException("A transport-level error has occurred when sending the request to the server.");
+            }
+
+            return inner.Upsert(checkpoint, cancellationToken);
         }
     }
 

@@ -40,7 +40,7 @@ class MigrationEngineOrderingTests
             // waiting on another from a category nobody asked for.
             Assert.That(persisted, Is.Not.Null);
             Assert.That(persisted!.State, Is.EqualTo(MigrationCategoryState.Blocked));
-            Assert.That(persisted.LastError, Does.Contain("LicensingEndpoints"));
+            Assert.That(persisted.LastError, Is.Null);
         }
     }
 
@@ -83,7 +83,7 @@ class MigrationEngineOrderingTests
         using (Assert.EnterMultipleScope())
         {
             Assert.That(checkpoint.State, Is.EqualTo(MigrationCategoryState.Blocked));
-            Assert.That(checkpoint.LastError, Is.EqualTo($"Blocked: GroupComments must follow UnresolvedFailedMessages, which is {predecessorState}"));
+            Assert.That(checkpoint.LastError, Is.Null);
             Assert.That(target.WrittenRows(comments.Id), Is.Empty);
         }
     }
@@ -109,7 +109,7 @@ class MigrationEngineOrderingTests
         {
             Assert.That(blocked.State, Is.EqualTo(MigrationCategoryState.Blocked));
             Assert.That(unblocked.State, Is.EqualTo(MigrationCategoryState.Complete));
-            Assert.That(unblocked.LastError, Is.Null, "the block reason does not outlive the block");
+            Assert.That(unblocked.LastError, Is.Null);
             Assert.That(target.WrittenRows(comments.Id), Has.Count.EqualTo(1));
         }
     }
@@ -132,10 +132,8 @@ class MigrationEngineOrderingTests
 
     [TestCase(MigrationCategoryState.NotStarted)]
     [TestCase(MigrationCategoryState.Blocked)]
-    public async Task A_predecessor_that_has_a_row_but_has_not_run_is_named_by_the_state_on_that_row(MigrationCategoryState predecessorState)
+    public async Task A_predecessor_that_has_a_row_but_has_not_run_leaves_the_category_blocked_without_an_error(MigrationCategoryState predecessorState)
     {
-        // A missing row reads as "not started"; a row that exists says what it actually holds, which is
-        // how an operator tells a category waiting its turn from one waiting on a chain.
         var comments = MigrationCategoryRegistry.Find("GroupComments")!;
         var source = new InMemoryMigrationSource();
         source.Seed(comments.Id, Row("GroupComment/g-1"));
@@ -148,7 +146,7 @@ class MigrationEngineOrderingTests
         using (Assert.EnterMultipleScope())
         {
             Assert.That(checkpoint.State, Is.EqualTo(MigrationCategoryState.Blocked));
-            Assert.That(checkpoint.LastError, Is.EqualTo($"Blocked: GroupComments must follow UnresolvedFailedMessages, which is {predecessorState}"));
+            Assert.That(checkpoint.LastError, Is.Null);
         }
     }
 

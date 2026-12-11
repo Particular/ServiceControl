@@ -15,14 +15,15 @@ public static class MigrationCopiesFromRules
 
     /// <summary>
     /// Why the category's date cannot change in this phase, or null when it can. A finished or cancelling copy locks every
-    /// category; otherwise a category with no row is locked, because its start takes the date, an Abandoned row is locked,
-    /// and so is a Failed row whose category cannot be retried.
+    /// category, and so does an acknowledged one, which reports None while its rows remain; otherwise a category with no
+    /// row is locked, because its start takes the date, an Abandoned row is locked, and so is a Failed row whose category
+    /// cannot be retried.
     /// </summary>
     /// <param name="phase">The phase from <see cref="MigrationCheckpointRules.Phase" />.</param>
     /// <param name="checkpoint">The category's row, or null when it has none.</param>
     public static MigrationCopiesFromLock? Lock(MigrationCopyPhase phase, MigrationCheckpoint? checkpoint)
     {
-        if (phase == MigrationCopyPhase.Finished)
+        if (phase == MigrationCopyPhase.Finished || (phase == MigrationCopyPhase.None && checkpoint is not null))
         {
             return MigrationCopiesFromLock.CopyFinished;
         }

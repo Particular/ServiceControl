@@ -130,6 +130,7 @@ class OptionalCategoryCopierTests
     public async Task A_cancel_while_a_write_hangs_is_carried_out_by_the_loop_once_the_hang_ends()
     {
         var fixture = new Fixture();
+        fixture.Source.Unsupported.UnionWith([MigrationCategoryIds.UnresolvedFailedMessages, MigrationCategoryIds.GroupComments, MigrationCategoryIds.ArchivedAndResolvedFailedMessages]);
         var ids = await fixture.SeedEventLog(6);
         var writing = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         fixture.Target.DefaultBatchSize = 2;
@@ -272,6 +273,7 @@ class OptionalCategoryCopierTests
                 .AddSingleton<IMigrationTargetReadiness>(Readiness)
                 .AddSingleton<TimeProvider>(Clock)
                 .AddSingleton<AllowUnreleasedMigration>()
+                .AddSingleton(new ServiceBus.Management.Infrastructure.Settings.Settings(transportType: "LearningTransport", storageType: "SQLServer", errorRetentionPeriod: TimeSpan.FromDays(10)))
                 .AddSingleton<ILogger<MigrationEngine>>(NullLogger<MigrationEngine>.Instance)
                 .AddSingleton<IDomainEvents>(DomainEvents)
                 .BuildServiceProvider();

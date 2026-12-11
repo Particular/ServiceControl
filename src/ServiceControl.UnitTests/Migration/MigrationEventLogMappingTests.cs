@@ -39,6 +39,21 @@ class MigrationEventLogMappingTests
     }
 
     [Test]
+    public void An_acknowledge_is_an_info_item()
+    {
+        var item = new MigrationAcknowledgedDefinition().Apply(new MigrationAcknowledged { AcknowledgedAt = At });
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(item.Category, Is.EqualTo("Migration"));
+            Assert.That(item.EventType, Is.EqualTo(nameof(MigrationAcknowledged)));
+            Assert.That(item.Severity, Is.EqualTo(Severity.Info));
+            Assert.That(item.RaisedAt, Is.EqualTo(At));
+            Assert.That(item.Description, Is.EqualTo("The finished data migration was acknowledged."));
+        }
+    }
+
+    [Test]
     public void A_pause_is_an_info_item_saying_retention_goes_on()
     {
         var item = new MigrationCategoryPausedDefinition().Apply(new MigrationCategoryPaused { PausedAt = At, CategoryId = MigrationCategoryIds.EventLog });
@@ -236,6 +251,7 @@ class MigrationEventLogMappingTests
             Assert.That(mappings.HasMapping(new MigrationCategoryRetried()), Is.True);
             Assert.That(mappings.HasMapping(new MigrationCategoryAbandoned()), Is.True);
             Assert.That(mappings.HasMapping(new MigrationCancelled()), Is.True);
+            Assert.That(mappings.HasMapping(new MigrationAcknowledged()), Is.True);
             Assert.That(mappings.HasMapping(new MigrationCopiesFromChanged()), Is.True, "a date change is the only record of what range an administrator chose");
         }
     }

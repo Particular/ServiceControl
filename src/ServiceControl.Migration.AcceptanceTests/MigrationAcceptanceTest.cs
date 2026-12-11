@@ -93,10 +93,8 @@ abstract class MigrationAcceptanceTest
         SetSourceVariable("SERVICECONTROL_RAVENDB_DATABASENAME", Source.PrimaryDatabase);
         SetSourceVariable("LICENSINGCOMPONENT_RAVENDB_THROUGHPUTDATABASENAME", Source.ThroughputDatabase);
         SetSourceVariable("SERVICECONTROL_ERRORRETENTIONPERIOD", "10.00:00:00");
-#if DEBUG
         // Cleared because a developer who set it to smoke test the migration would let every test past the release check, which only the test host's own AllowUnreleasedMigration registration may do.
         SetSourceVariable(RunCommand.AllowUnreleasedMigrationVariable, null);
-#endif
 
         // Settings.Port has no public setter, so the port has to come in as the environment variable a customer would set.
         SetSourceVariable("SERVICECONTROL_PORT", PortUtility.GetAssignedOrAvailablePort(33500).ToString(CultureInfo.InvariantCulture));
@@ -423,6 +421,23 @@ abstract class MigrationAcceptanceTest
 
     // Stands in for ServicePulse starting an optional category with no window, which the host copies once it opens.
     protected Task StartOptionalCategory(string categoryId) => SeedCheckpoint(categoryId, MigrationCategoryState.NotStarted);
+
+    protected Task WaitUntilEveryOptionalCategoryIsFinished(params string[] except) =>
+        WaitUntil(
+            async () =>
+            {
+                foreach (var category in MigrationCategoryRegistry.All.Where(category => category.Kind == MigrationCategoryKind.Optional && !except.Contains(category.Id)))
+                {
+                    if (await ReadCheckpoint(category.Id) is not { } row || !row.State.IsFinished())
+                    {
+                        return false;
+                    }
+                }
+
+                return true;
+            },
+            "the background copy finished every optional category",
+            TimeSpan.FromMinutes(2));
 
     protected static async Task ExpectExitCode(Task<int> migration) =>
         Assert.That(await migration, Is.Zero, "the exit code of --start-data-migration, which its verify step sets");

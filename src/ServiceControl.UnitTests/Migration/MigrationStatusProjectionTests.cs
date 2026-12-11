@@ -85,8 +85,94 @@ class MigrationStatusProjectionTests
         {
             Assert.That((status.Required.Total, status.Required.Done, status.Required.Abandoned, status.Required.Failed, status.Required.Copying), Is.EqualTo((6, 2, 1, 1, 2)),
                 "the unknown row and the blocked row both count as copying under required");
-            Assert.That((status.Optional.Total, status.Optional.NotStarted, status.Optional.Done, status.Optional.Abandoned, status.Optional.Failed, status.Optional.Copying, status.Optional.Paused), Is.EqualTo((4, 1, 0, 0, 1, 1, 1)),
-                "a started row waiting for the copier counts as copying, and only a category with no row is not started");
+            Assert.That((status.Optional.Total, status.Optional.NotStarted, status.Optional.Done, status.Optional.Abandoned, status.Optional.Failed, status.Optional.Copying, status.Optional.Waiting, status.Optional.Paused), Is.EqualTo((4, 1, 0, 0, 1, 0, 1, 1)),
+                "a started row the copier is not on counts as waiting, and only a category with no row is not started");
+        }
+    }
+
+    [Test]
+    public void Only_the_category_the_running_copier_is_on_reports_copying()
+    {
+        var copier = new MigrationCopierSnapshot(MigrationCopierRunState.Running, MigrationCategoryIds.EventLog, StartedAt, null, null);
+
+        var status = Build(
+        [
+            Row(MigrationCategoryIds.UnresolvedFailedMessages, MigrationCategoryState.InProgress),
+            Row(MigrationCategoryIds.GroupComments, MigrationCategoryState.Blocked),
+            Row(MigrationCategoryIds.EventLog, MigrationCategoryState.InProgress),
+            Row(MigrationCategoryIds.ArchivedAndResolvedFailedMessages, MigrationCategoryState.NotStarted)
+        ], copier: copier);
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(Single(status, MigrationCategoryIds.EventLog).OperatorState, Is.EqualTo(Contracts.MigrationOperatorState.Copying));
+            Assert.That(Single(status, MigrationCategoryIds.UnresolvedFailedMessages).OperatorState, Is.EqualTo(Contracts.MigrationOperatorState.Waiting));
+            Assert.That(Single(status, MigrationCategoryIds.GroupComments).OperatorState, Is.EqualTo(Contracts.MigrationOperatorState.Waiting));
+            Assert.That(Single(status, MigrationCategoryIds.ArchivedAndResolvedFailedMessages).OperatorState, Is.EqualTo(Contracts.MigrationOperatorState.Waiting));
+            Assert.That((status.Optional.Copying, status.Optional.Waiting), Is.EqualTo((1, 3)));
+        }
+    }
+
+    [TestCase(MigrationCopierRunState.Idle)]
+    [TestCase(MigrationCopierRunState.Stopping)]
+    [TestCase(MigrationCopierRunState.Stopped)]
+    public void No_category_reports_copying_while_the_copier_is_not_running(MigrationCopierRunState runState)
+    {
+        var copier = new MigrationCopierSnapshot(runState, MigrationCategoryIds.EventLog, StartedAt, null, null);
+
+        var status = Build(
+        [
+            Row(MigrationCategoryIds.EventLog, MigrationCategoryState.InProgress),
+            Row(MigrationCategoryIds.GroupComments, MigrationCategoryState.Blocked)
+        ], copier: copier);
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(status.Categories.Where(category => category.Kind == Contracts.MigrationCategoryKind.Optional).Select(category => category.OperatorState), Does.Not.Contain(Contracts.MigrationOperatorState.Copying));
+            Assert.That((status.Optional.Copying, status.Optional.Waiting), Is.EqualTo((0, 2)));
+        }
+    }
+
+    [Test]
+    public void No_category_reports_copying_while_the_running_copier_is_between_categories()
+    {
+        var copier = new MigrationCopierSnapshot(MigrationCopierRunState.Running, null, StartedAt, null, null);
+
+        var status = Build([Row(MigrationCategoryIds.EventLog, MigrationCategoryState.InProgress)], copier: copier);
+
+        Assert.That((status.Optional.Copying, status.Optional.Waiting), Is.EqualTo((0, 1)));
+    }
+
+    [Test]
+    public void A_waiting_category_offers_the_actions_and_the_phase_a_copying_one_does()
+    {
+        var copier = new MigrationCopierSnapshot(MigrationCopierRunState.Running, MigrationCategoryIds.EventLog, StartedAt, null, null);
+
+        var status = Build(
+        [
+            Row(MigrationCategoryIds.EventLog, MigrationCategoryState.InProgress),
+            Row(MigrationCategoryIds.GroupComments, MigrationCategoryState.InProgress)
+        ], copier: copier);
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(Single(status, MigrationCategoryIds.GroupComments).AvailableActions, Is.EqualTo(Single(status, MigrationCategoryIds.EventLog).AvailableActions));
+            Assert.That(Single(status, MigrationCategoryIds.GroupComments).AvailableActions, Is.EqualTo(new[] { Contracts.MigrationAction.Pause, Contracts.MigrationAction.Abandon }));
+            Assert.That(status.Phase, Is.EqualTo(Contracts.MigrationPhase.Copying));
+        }
+    }
+
+    [Test]
+    public void A_blocked_category_has_no_error()
+    {
+        var status = Build([Row(MigrationCategoryIds.GroupComments, MigrationCategoryState.Blocked)]);
+        var category = Single(status, MigrationCategoryIds.GroupComments);
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(category.StoredState, Is.EqualTo(Contracts.MigrationStoredState.Blocked));
+            Assert.That(category.HasError, Is.False);
+            Assert.That(category.LastError, Is.Null);
         }
     }
 

@@ -17,6 +17,9 @@ static class TestMigrationTargets
     public static void ParkMigrationWrite(this WebApplicationBuilder builder, string categoryId, int writeNumber, TaskCompletionSource parked, Task release) =>
         builder.DecorateMigrationTarget(inner => new ParkingMigrationTarget(inner, categoryId, writeNumber, parked, release));
 
+    public static void MakeMigrationCategoriesUncopyable(this WebApplicationBuilder builder, params string[] categoryIds) =>
+        builder.DecorateMigrationTarget(inner => new UncopyableCategoriesMigrationTarget(inner, categoryIds));
+
     public static void FailTheSecondMigrationWrite(this WebApplicationBuilder builder) =>
         builder.DecorateMigrationTarget(inner => new FaultingMigrationTarget(inner, failingWrite: 2));
 
@@ -150,4 +153,22 @@ sealed class FailingSavesCheckpointStore(IMigrationCheckpointStore inner, string
         checkpoint.CategoryId == categoryId
             ? throw new InvalidOperationException($"The test fails every save of {categoryId}.")
             : inner.Upsert(checkpoint, cancellationToken);
+}
+
+sealed class UncopyableCategoriesMigrationTarget(IMigrationTarget inner, string[] uncopyable) : IMigrationTarget
+{
+    public Task Open(CancellationToken cancellationToken = default) => inner.Open(cancellationToken);
+
+    public Task<int> BatchSizeFor(MigrationCategory category, CancellationToken cancellationToken = default) => inner.BatchSizeFor(category, cancellationToken);
+
+    public Task<MigrationWriteResult> Write(MigrationCategory category, MigrationBatch batch, MigrationCheckpoint checkpointToExtend, CancellationToken cancellationToken = default) =>
+        inner.Write(category, batch, checkpointToExtend, cancellationToken);
+
+    public Task<long> Count(MigrationCategory category, CancellationToken cancellationToken = default) => inner.Count(category, cancellationToken);
+
+    public Task<MigrationCheckpoint> ResetForRetry(MigrationCheckpoint reset, CancellationToken cancellationToken = default) => inner.ResetForRetry(reset, cancellationToken);
+
+    public IReadOnlyCollection<string> SupportedCategoryIds => [.. inner.SupportedCategoryIds.Except(uncopyable)];
+
+    public IReadOnlyDictionary<string, Type> DocumentTypes => inner.DocumentTypes;
 }

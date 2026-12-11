@@ -86,6 +86,30 @@ sealed class MigrationApi(IServiceProvider services, Settings settings, IMigrati
         return Accepted(await Fresh(store, readiness, CancellationToken.None));
     }
 
+    public async Task<Contracts.MigrationActionResponse> Acknowledge(CancellationToken cancellationToken = default)
+    {
+        var store = services.GetService<IMigrationCheckpointStore>();
+        var readiness = services.GetService<IMigrationTargetReadiness>();
+
+        if (store is null || readiness is null)
+        {
+            return new Contracts.MigrationActionResponse { Outcome = Contracts.MigrationActionOutcome.NotSupported, Reason = NotSupportedReason };
+        }
+
+        using var hold = await coordinator.Exclusive(cancellationToken);
+        var observed = await Observe(store, readiness, cancellationToken);
+
+        if (!MigrationCheckpointRules.AvailableActions(observed.Phase, CopierStopped).Contains(MigrationCopyAction.Acknowledge))
+        {
+            return Refused(Contracts.MigrationActionOutcome.NotAvailable, AcknowledgeNotAvailableReason(observed.Phase), observed);
+        }
+
+        await readiness.RecordAcknowledged(CancellationToken.None);
+        await Raise(new MigrationAcknowledged { AcknowledgedAt = Now }, CancellationToken.None);
+
+        return Accepted(await Fresh(store, readiness, CancellationToken.None));
+    }
+
     public async Task<Contracts.MigrationCopiesFromResponse> ChangeCopiesFrom(string categoryId, DateTime? copiesFrom, CancellationToken cancellationToken = default)
     {
         var store = services.GetService<IMigrationCheckpointStore>();
@@ -419,16 +443,17 @@ sealed class MigrationApi(IServiceProvider services, Settings settings, IMigrati
         var checkpoints = await store.ReadAll(cancellationToken);
         var hostOpenedAt = readiness is null ? null : await readiness.HostOpenedAt(cancellationToken);
         var cancelRequestedAt = readiness is null ? null : await readiness.CancelRequestedAt(cancellationToken);
+        var acknowledgedAt = readiness is null ? null : await readiness.AcknowledgedAt(cancellationToken);
         var copyable = checkpoints.Count == 0 ? [] : await CopyableCategoryIds(cancellationToken);
 
-        return new Observation(checkpoints, hostOpenedAt, cancelRequestedAt, copyable);
+        return new Observation(checkpoints, hostOpenedAt, cancelRequestedAt, copyable, acknowledgedAt);
     }
 
     async Task<Contracts.MigrationStatus> Fresh(IMigrationCheckpointStore store, IMigrationTargetReadiness readiness, CancellationToken cancellationToken) =>
         Project(await Observe(store, readiness, cancellationToken), includeErrors: true);
 
     Contracts.MigrationStatus Project(Observation observed, bool includeErrors) =>
-        MigrationStatusProjection.Build(observed.Checkpoints, observed.HostOpenedAt, observed.CancelRequestedAt, coordinator.Snapshot, observed.CopyableCategoryIds, RetentionFor, Now, includeErrors);
+        MigrationStatusProjection.Build(observed.Checkpoints, observed.HostOpenedAt, observed.CancelRequestedAt, coordinator.Snapshot, observed.CopyableCategoryIds, RetentionFor, Now, includeErrors, observed.AcknowledgedAt);
 
     Contracts.MigrationActionResponse Refused(Contracts.MigrationActionOutcome outcome, string reason, Observation observed) =>
         new() { Outcome = outcome, Reason = reason, Status = Project(observed, includeErrors: true) };
@@ -451,6 +476,15 @@ sealed class MigrationApi(IServiceProvider services, Settings settings, IMigrati
         MigrationCopyPhase.Cancelling => "The background copy is already being cancelled.",
         MigrationCopyPhase.NotStarted or MigrationCopyPhase.Waiting or MigrationCopyPhase.Copying or MigrationCopyPhase.Paused or MigrationCopyPhase.Failed =>
             throw new ArgumentOutOfRangeException(nameof(phase), phase, "That phase allows a cancel."),
+        _ => throw new ArgumentOutOfRangeException(nameof(phase), phase, "This build has no answer for that phase.")
+    };
+
+    static string AcknowledgeNotAvailableReason(MigrationCopyPhase phase) => phase switch
+    {
+        MigrationCopyPhase.None => "No finished data migration is waiting to be acknowledged.",
+        MigrationCopyPhase.NotStarted or MigrationCopyPhase.Waiting or MigrationCopyPhase.Copying or MigrationCopyPhase.Paused or MigrationCopyPhase.Failed or MigrationCopyPhase.Cancelling =>
+            "The background copy is not finished, so there is nothing to acknowledge yet.",
+        MigrationCopyPhase.Finished => throw new ArgumentOutOfRangeException(nameof(phase), phase, "That phase allows an acknowledge."),
         _ => throw new ArgumentOutOfRangeException(nameof(phase), phase, "This build has no answer for that phase.")
     };
 
@@ -499,9 +533,9 @@ sealed class MigrationApi(IServiceProvider services, Settings settings, IMigrati
 
     sealed record Context(IMigrationCheckpointStore Store, IMigrationTargetReadiness Readiness, MigrationCategory Category, Observation Observed);
 
-    sealed record Observation(IReadOnlyList<MigrationCheckpoint> Checkpoints, DateTime? HostOpenedAt, DateTime? CancelRequestedAt, IReadOnlyCollection<string> CopyableCategoryIds)
+    sealed record Observation(IReadOnlyList<MigrationCheckpoint> Checkpoints, DateTime? HostOpenedAt, DateTime? CancelRequestedAt, IReadOnlyCollection<string> CopyableCategoryIds, DateTime? AcknowledgedAt)
     {
-        public MigrationCopyPhase Phase => MigrationCheckpointRules.Phase(Checkpoints, CancelRequestedAt, CopyableCategoryIds);
+        public MigrationCopyPhase Phase => MigrationCheckpointRules.Phase(Checkpoints, CancelRequestedAt, CopyableCategoryIds, AcknowledgedAt);
 
         public MigrationCheckpoint? Row(string categoryId) => Checkpoints.FirstOrDefault(checkpoint => checkpoint.CategoryId == categoryId);
     }

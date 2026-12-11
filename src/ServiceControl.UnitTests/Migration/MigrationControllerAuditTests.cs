@@ -74,6 +74,40 @@ class MigrationControllerAuditTests
     }
 
     [Test]
+    public async Task An_accepted_acknowledge_answers_202_and_is_audited_as_a_success_on_the_whole_copy()
+    {
+        var auditLog = new RecordingMessageActionAuditLog();
+        var controller = Controller(new ScriptedMigrationApi(Response(Contracts.MigrationActionOutcome.Accepted)), auditLog);
+
+        var result = await controller.Acknowledge();
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(result, Is.InstanceOf<AcceptedResult>());
+            var entry = auditLog.Operations.Single();
+            Assert.That(entry.Permission, Is.EqualTo(Permissions.ErrorMigrationManage));
+            Assert.That(entry.Scope, Is.EqualTo(MessageActionScope.All));
+            Assert.That(entry.Resource, Is.EqualTo("migration:acknowledge"));
+            Assert.That(entry.Success, Is.True);
+        }
+    }
+
+    [Test]
+    public async Task A_refused_acknowledge_answers_409_and_is_audited_as_a_failure()
+    {
+        var auditLog = new RecordingMessageActionAuditLog();
+        var controller = Controller(new ScriptedMigrationApi(Response(Contracts.MigrationActionOutcome.NotAvailable)), auditLog);
+
+        var result = await controller.Acknowledge();
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(result, Is.InstanceOf<ConflictObjectResult>());
+            Assert.That(auditLog.Operations.Single().Success, Is.False);
+        }
+    }
+
+    [Test]
     public async Task A_start_passes_its_date_on_and_is_audited_with_the_stored_utc_value()
     {
         var auditLog = new RecordingMessageActionAuditLog();
@@ -291,6 +325,8 @@ class MigrationControllerAuditTests
         public Task<Contracts.MigrationActionResponse> Abandon(string categoryId, CancellationToken cancellationToken = default) => Answer("abandon", categoryId);
 
         public Task<Contracts.MigrationActionResponse> Cancel(CancellationToken cancellationToken = default) => Answer("cancel", null);
+
+        public Task<Contracts.MigrationActionResponse> Acknowledge(CancellationToken cancellationToken = default) => Answer("acknowledge", null);
 
         Task<Contracts.MigrationActionResponse> Answer(string action, string? categoryId)
         {

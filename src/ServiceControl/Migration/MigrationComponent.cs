@@ -30,5 +30,6 @@ class MigrationComponent : ServiceControlComponent
         services.AddEventLogMapping<MigrationCategoryAbandonedDefinition>();
         services.AddEventLogMapping<MigrationCancelledDefinition>();
         services.AddEventLogMapping<MigrationCopiesFromChangedDefinition>();
+        services.AddEventLogMapping<MigrationAcknowledgedDefinition>();
     }
 }

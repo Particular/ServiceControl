@@ -44,7 +44,7 @@ static class MigrationOperatorCommands
     /// from <paramref name="utcNow" />. A Complete row moved to an earlier date, or to no lower bound, is reopened as
     /// InProgress with SettledAt and LastError cleared, unless its cursor is already older than the new date. A Failed row
     /// keeps its state and takes the date after a retry. The source total is cleared only when the row will read again,
-    /// because a row that stays settled is never estimated again.
+    /// because a row that stays settled is never estimated again; the caller estimates it again for the new date.
     /// </summary>
     /// <param name="row">The stored row. Never an Abandoned row, or a Failed row whose category cannot be retried.</param>
     /// <param name="copiesFrom">The new date, in UTC at whole seconds, or null for no lower bound.</param>
@@ -64,10 +64,16 @@ static class MigrationOperatorCommands
             moved = moved with { State = MigrationCategoryState.InProgress, SettledAt = null, LastError = null };
         }
 
-        var readsAgain = moved.State is MigrationCategoryState.NotStarted or MigrationCategoryState.InProgress or MigrationCategoryState.Paused
-            && !MigrationCheckpointRules.RangeIsExhausted(moved with { State = MigrationCategoryState.InProgress });
-        return readsAgain ? moved with { SourceTotal = null } : moved;
+        return ReadsAgain(moved) ? moved with { SourceTotal = null } : moved;
     }
+
+    /// <summary>
+    /// Whether the copier will read the row again, so a total saved for its date has to be estimated again. A row that stays
+    /// settled, and one whose cursor is already older than its date, is never estimated again.
+    /// </summary>
+    public static bool ReadsAgain(MigrationCheckpoint row) =>
+        row.State is MigrationCategoryState.NotStarted or MigrationCategoryState.InProgress or MigrationCategoryState.Paused
+        && !MigrationCheckpointRules.RangeIsExhausted(row with { State = MigrationCategoryState.InProgress });
 
     static bool IsEarlier(DateTime? requested, DateTime? stored) =>
         stored is { } current && (requested is not { } date || date < current);

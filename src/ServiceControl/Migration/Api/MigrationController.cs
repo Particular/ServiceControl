@@ -18,7 +18,7 @@ using ServiceControl.Persistence.DataMigration;
 /// <summary>
 /// The migration routes of the main instance. The status answers 200 on every primary, with phase none where no
 /// checkpoint row exists, because ServicePulse polls it from the dashboard on RavenDB primaries too. The actions on a
-/// category, the cancel of the whole copy and the copies-from date change need the manage permission, which is also what
+/// category, the cancel and the acknowledge of the whole copy and the copies-from date change need the manage permission, which is also what
 /// lets a caller read error text.
 /// </summary>
 [ApiController]
@@ -71,6 +71,12 @@ public class MigrationController(IMigrationApi migrationApi, OpenIdConnectSettin
     [HttpPost]
     public Task<IActionResult> Cancel(CancellationToken cancellationToken = default) =>
         Audited("migration:cancel", MessageActionScope.All, migrationApi.Cancel, cancellationToken);
+
+    [Authorize(Policy = Permissions.ErrorMigrationManage)]
+    [Route("migration/acknowledge")]
+    [HttpPost]
+    public Task<IActionResult> Acknowledge(CancellationToken cancellationToken = default) =>
+        Audited("migration:acknowledge", MessageActionScope.All, migrationApi.Acknowledge, cancellationToken);
 
     [Authorize(Policy = Permissions.ErrorMigrationManage)]
     [Route("migration/categories/{categoryId:required:minlength(1)}/copies-from")]

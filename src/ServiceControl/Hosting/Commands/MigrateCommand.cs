@@ -98,9 +98,7 @@ class MigrateCommand : AbstractCommand
         var builder = MigrationCommandHost.CreateBuilder(settings);
         customize?.Invoke(builder);
 
-#if DEBUG
         RunCommand.AllowUnreleasedMigrationWhenAsked(builder.Services, Environment.GetEnvironmentVariable(RunCommand.AllowUnreleasedMigrationVariable));
-#endif
 
         // Never start this host: only the copier may write during the offline phase.
         await using var app = builder.Build();

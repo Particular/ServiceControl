@@ -7,7 +7,7 @@ using System.Threading.Tasks;
 
 /// <summary>
 /// The target's own startup checks, plus the markers kept in the target database: that a host has already started
-/// on it, and that an operator asked to cancel the background copy. The markers belong to the database rather than
+/// on it, that an operator asked to cancel the background copy, and that an operator acknowledged the finished copy. The markers belong to the database rather than
 /// to the instance, so they survive a restart and a crash.
 /// </summary>
 public interface IMigrationTargetReadiness
@@ -52,4 +52,14 @@ public interface IMigrationTargetReadiness
     /// Removes the cancel marker. Does nothing when it is not set.
     /// </summary>
     Task ClearCancelRequested(CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// When an operator acknowledged the finished background copy, or null when none has. The checkpoint rows stay.
+    /// </summary>
+    Task<DateTime?> AcknowledgedAt(CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Stamps the acknowledged marker, and leaves the first stamp alone when it is already set.
+    /// </summary>
+    Task RecordAcknowledged(CancellationToken cancellationToken = default);
 }
