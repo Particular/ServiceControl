@@ -106,6 +106,34 @@ jobs:
             throw "No smoke scenario named '$requested'."
           }
 
+          # A scenario with MinimumVersion needs something that older images lack, such as a transport added after
+          # the latest release, which scheduled runs test. The tag does not say the version, so read the image label.
+          if ($targets | Where-Object { $_.MinimumVersion }) {
+            $image = "$registryPath/servicecontrol:$tag"
+            $json = docker buildx imagetools inspect $image --format '{{json .Image}}'
+            if ($LASTEXITCODE -ne 0) { throw "Could not inspect $image." }
+            $inspected = $json | ConvertFrom-Json -AsHashtable
+            # A multi-platform image returns one configuration per platform
+            $config = if ($inspected.ContainsKey('config')) { $inspected } else { $inspected['linux/amd64'] }
+            $label = $null
+            if ($config -and $config['config'] -and $config['config']['Labels']) {
+              $label = $config['config']['Labels']['org.opencontainers.image.version']
+            }
+            if (-not $label) { throw "$image has no org.opencontainers.image.version label." }
+            # A prerelease build of the next version, such as 7.1.0-alpha.0.5, counts as that version
+            $imageVersion = [version](($label -split '[-+]')[0])
+            Write-Output "Image $image has version $label"
+
+            $skipped = @($targets | Where-Object { $_.MinimumVersion -and $imageVersion -lt [version]$_.MinimumVersion })
+            foreach ($scenario in $skipped) {
+              Write-Output "::notice title=Scenario skipped::$($scenario.name) needs version $($scenario.MinimumVersion) or later, and the image has version $label."
+            }
+            $targets = @($targets | Where-Object { $_ -notin $skipped })
+            if (-not $targets) {
+              throw "Every selected scenario needs a later version than the image's $label."
+            }
+          }
+
           if ($targets | Where-Object { $_.transport -eq 'AmazonSQS' }) {
             Write-Output '::warning title=SNS topics not cleaned up::The Amazon SQS scenario leaves GHA- SNS topics behind. The shared cleanup workflow removes only SQS queues.'
           }
