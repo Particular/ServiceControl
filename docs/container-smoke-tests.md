@@ -19,12 +19,13 @@ The scenarios are the records in [`.github/cloud-database-scenarios.json`](../.g
 
 - `name`: the human-readable job name and `target` input choice, unique across the file. Each `target` choice repeats a name exactly.
 - `storage`: the database kind, one of `AzureSqlServer`, `AzurePostgreSQL`, `AuroraPostgreSQL`, `RdsSqlServer`, `SqlServer`, `PostgreSQL`, or `RavenDB`. The `SqlServer`, `PostgreSQL`, and `RavenDB` kinds run as containers.
-- `transport`: `NetStandardAzureServiceBus`, `RabbitMQ.QuorumConventionalRouting`, `AmazonSQS`, `SqlServer`, or `PostgreSQL`.
+- `transport`: `NetStandardAzureServiceBus`, `RabbitMQ.QuorumConventionalRouting`, `AmazonSQS`, `SqlServer`, `PostgreSQL`, or `GooglePubSub`.
 - `bodyStorage`: `FileSystem`, `AzureBlob`, `S3`, or `RavenDB`.
 - `CloudDatabaseTarget`: present only for managed storage. One of `azure-sqlserver`, `azure-postgresql`, `aurora-postgresql`, or `rds-sqlserver`, passed unchanged to the `cloud-database` action. The `Provision database` step runs when it is set.
 - Setup flags, each either `true` or omitted. The workflow `if` conditions read them directly, so each one is precomputed from the fields above:
   - `AzureLogin`: an `Azure*` storage, the `NetStandardAzureServiceBus` transport, or `AzureBlob` bodies.
   - `AwsLogin`: `AuroraPostgreSQL` or `RdsSqlServer` storage, the `AmazonSQS` transport, or `S3` bodies. It sets the AWS credentials.
+  - `GoogleCloudLogin`: the `GooglePubSub` transport. It signs in to Google Cloud and deletes the run's Pub/Sub resources afterwards.
   - `RequiresWsl`: a SQL Server or PostgreSQL container, or a RabbitMQ transport.
   - `SqlServer` and `PostgreSQL`: the container serves as storage or transport.
   - `RabbitMQ`, `AzureServiceBus`, `AzureBlob`: the matching installer runs.
@@ -46,6 +47,8 @@ The S3 scenario needs `s3:CreateBucket`, `s3:DeleteBucket`, `s3:ListBucket`, `s3
 The Amazon SQS scenario uses the `AWS_REGION` secret and the `GHA-<run id>` queue prefix from `ci.yml`. It applies the same prefix to SNS topics for run isolation. The smoke-test step overrides its process's region; database provisioning and post-step teardown retain `AWS_DATABASE_REGION`.
 
 The workflow delegates queue deletion to the [Amazon SQS cleanup workflow](https://github.com/Particular/NServiceBus.AmazonSQS/blob/master/.github/workflows/tests-cleanup.yml). That job must target the same AWS account and region; this repository does not verify its secrets. It does not delete SNS topics. The plan warns that the scenario leaves its prefixed topics behind.
+
+The Google Pub/Sub scenario signs in to the project in the `GOOGLE_CLOUD_PROJECT` variable through workload identity federation, with the `GCP_WORKLOAD_IDENTITY_PROVIDER` and `GCP_SERVICE_ACCOUNT` variables that CI uses. The `test` job requests `id-token: write` for this, and the `container-smoke-tests` job in `release.yml` grants it, because a called workflow gets no more token permissions than its caller. The tool reads the sign-in's credentials file through `GOOGLE_APPLICATION_CREDENTIALS`. The ServiceControl containers run as a non-root user, so the smoke-test step copies the file to a directory every user can read, mounts it read-only at `/gcp`, and sets `GOOGLE_APPLICATION_CREDENTIALS` in the settings file. The connection string sets the project and the `gha-sct-<run id>-<attempt>-` resource name prefix. The prefix isolates the attempt's topics and subscriptions, including the integration event topics that the primary's setup creates, and an `always()` step deletes every topic and subscription that carries it. A run killed before that step leaves them behind, and no scheduled workflow removes them.
 
 ## Logs on failure
 

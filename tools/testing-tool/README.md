@@ -316,6 +316,7 @@ on its own, set it to the broker your ServiceControl instance uses:
 | SQL Server connection string with `Initial Catalog` or `Database` (e.g. `Server=localhost;Database=Transport;...`) | SQL Server |
 | PostgreSQL connection string with `Host` (e.g. `Host=localhost;Database=Transport;Username=...;Password=...`) | PostgreSQL. The tool signs in with the password only; it has no token authentication |
 | `Region=...`, optionally with `QueueNamePrefix=...` and `TopicNamePrefix=...` (e.g. `Region=us-east-2`) | Amazon SQS. Credentials always come from the AWS default credential chain, never from the connection string |
+| `ProjectId=...`, optionally with `ResourceNamePrefix=...` (e.g. `ProjectId=my-project;ResourceNamePrefix=dev-`) | Google Cloud Pub/Sub. Credentials always come from Application Default Credentials, never from the connection string |
 | not set or empty | Learning transport (local standalone runs only — ServiceControl won't see the messages). With `TestingTool__RequireTransport=true` startup fails instead |
 | anything else | startup fails with an error naming `ConnectionStrings__transport` |
 
