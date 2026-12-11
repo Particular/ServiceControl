@@ -1,0 +1,872 @@
+namespace ServiceControl.TimeoutManagement.Tests.Persistence;
+
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Text;
+using System.Threading.Tasks;
+using NUnit.Framework;
+using ServiceControl.TimeoutManagement.Persistence;
+using static ServiceControl.TimeoutManagement.Tests.TestData;
+
+/// <summary>
+/// The behavior every storage implementation has to show. The in-memory store is the reference, and the relational stores run the
+/// same tests against real databases.
+/// </summary>
+abstract class TimeoutStoreContractTests
+{
+    protected StoreHarness Harness { get; private set; }
+    protected ITimeoutManagementStore Store => Harness.Store;
+    protected IParkedMessageStore Parked => Harness.Parked;
+    protected ITimeoutMaintenanceStore Maintenance => Harness.Maintenance;
+
+    protected abstract Task<StoreHarness> CreateHarness();
+
+    [SetUp]
+    public async Task SetUp() => Harness = await CreateHarness();
+
+    [TearDown]
+    public async Task TearDown()
+    {
+        if (Harness is not null)
+        {
+            await Harness.DisposeAsync();
+        }
+    }
+
+    static readonly TimeSpan Grace = TimeSpan.FromMinutes(5);
+
+    Task<TimeoutDetails> Get(string id = "t1") => Store.Get(id, Grace, Now);
+
+    protected Task Ingest(params TimeoutEvent[] events) => Store.Ingest(events);
+
+    // ------------------------------------------------------------------ the basic lifecycle
+
+    [Test]
+    public async Task A_requested_timeout_is_stored_with_its_details_and_payload()
+    {
+        var payload = Enumerable.Range(0, 256).Select(i => (byte)i).ToArray();
+
+        await Ingest(Event(TimeoutEventType.Requested, payload: payload, due: Now.AddHours(2)));
+
+        var details = await Get();
+        Assert.That(details, Is.Not.Null);
+        Assert.Multiple(() =>
+        {
+            Assert.That(details.Summary.State, Is.EqualTo(TimeoutState.Pending));
+            Assert.That(details.Summary.Version, Is.EqualTo(1));
+            Assert.That(details.Summary.EndpointName, Is.EqualTo("Sales"));
+            Assert.That(details.Summary.SagaType, Is.EqualTo("Sales.OrderSaga"));
+            Assert.That(details.Summary.SagaId, Is.EqualTo("saga-1"));
+            Assert.That(details.Summary.TimeoutType, Is.EqualTo("Sales.OrderTimedOut"));
+            Assert.That(details.Summary.DueUtc, Is.EqualTo(Now.AddHours(2)));
+            Assert.That(details.Summary.RequestedUtc, Is.EqualTo(Now));
+            Assert.That(details.Summary.ControlQueue, Is.EqualTo("Sales.control"));
+            Assert.That(details.CorrelationValue, Is.EqualTo("order-1"));
+            Assert.That(details.Payload.ContentType, Is.EqualTo("application/json"));
+            Assert.That(details.Payload.Bytes, Is.EqualTo(payload), "the payload is returned unchanged");
+        });
+    }
+
+    [Test]
+    public async Task A_large_binary_payload_round_trips()
+    {
+        var payload = new byte[1_500_000];
+        new Random(7).NextBytes(payload);
+
+        await Ingest(Event(TimeoutEventType.Requested, payload: payload));
+
+        Assert.That((await Get()).Payload.Bytes, Is.EqualTo(payload));
+    }
+
+    [Test]
+    public async Task A_reschedule_replaces_the_due_time_and_payload_and_raises_the_version()
+    {
+        await Ingest(Event(TimeoutEventType.Requested, due: Now.AddHours(1)));
+        await Ingest(Event(TimeoutEventType.Rescheduled, version: 2, due: Now.AddHours(5), sent: Now.AddMinutes(1)));
+
+        var details = await Get();
+        Assert.Multiple(() =>
+        {
+            Assert.That(details.Summary.Version, Is.EqualTo(2));
+            Assert.That(details.Summary.DueUtc, Is.EqualTo(Now.AddHours(5)));
+            Assert.That(Encoding.UTF8.GetString(details.Payload.Bytes), Is.EqualTo("{\"v\":2}"));
+            Assert.That(details.Summary.LastChangedUtc, Is.EqualTo(Now.AddMinutes(1)));
+            Assert.That(details.Summary.RequestedUtc, Is.EqualTo(Now));
+        });
+    }
+
+    [TestCase(TimeoutEventType.Canceled, TimeoutState.Canceled)]
+    [TestCase(TimeoutEventType.Triggered, TimeoutState.Triggered)]
+    public async Task A_terminal_event_ends_the_timeout_and_keeps_it_for_lookup(TimeoutEventType terminal, TimeoutState state)
+    {
+        await Ingest(Event(TimeoutEventType.Requested));
+        await Ingest(Event(terminal, sent: Now.AddMinutes(1)));
+
+        Assert.Multiple(async () =>
+        {
+            Assert.That((await Get()).Summary.State, Is.EqualTo(state));
+            Assert.That((await Store.List(Query())).Items, Is.Empty, "a terminal timeout is not pending");
+        });
+    }
+
+    // ------------------------------------------------------------------ ordering and idempotency
+
+    [Test]
+    public async Task A_repeated_event_changes_nothing_and_adds_no_history()
+    {
+        var requested = Event(TimeoutEventType.Requested);
+
+        await Ingest(requested);
+        var second = await Store.Ingest([requested, requested]);
+
+        Assert.Multiple(async () =>
+        {
+            Assert.That(await Store.GetHistory("t1"), Has.Count.EqualTo(1));
+            Assert.That(second.HistoryAppended, Is.EqualTo(0));
+            Assert.That(second.StateChanges, Is.EqualTo(0));
+        });
+    }
+
+    [Test]
+    public async Task A_stale_reschedule_does_not_overwrite_a_newer_one()
+    {
+        await Ingest(Event(TimeoutEventType.Requested), Event(TimeoutEventType.Rescheduled, version: 3, due: Now.AddHours(9)));
+        await Ingest(Event(TimeoutEventType.Rescheduled, version: 2, due: Now.AddHours(4)));
+
+        var details = await Get();
+        Assert.Multiple(async () =>
+        {
+            Assert.That(details.Summary.Version, Is.EqualTo(3));
+            Assert.That(details.Summary.DueUtc, Is.EqualTo(Now.AddHours(9)));
+            Assert.That((await Store.GetHistory("t1")).Select(h => h.Version), Is.EqualTo(new long[] { 1, 2, 3 }), "history keeps every event");
+        });
+    }
+
+    [Test]
+    public async Task Events_of_one_batch_in_the_wrong_order_end_in_the_same_state()
+    {
+        await Ingest(
+            Event(TimeoutEventType.Rescheduled, version: 3, due: Now.AddHours(9)),
+            Event(TimeoutEventType.Requested),
+            Event(TimeoutEventType.Rescheduled, version: 2, due: Now.AddHours(4)));
+
+        var details = await Get();
+        Assert.Multiple(() =>
+        {
+            Assert.That(details.Summary.Version, Is.EqualTo(3));
+            Assert.That(details.Summary.DueUtc, Is.EqualTo(Now.AddHours(9)));
+            Assert.That(details.Summary.RequestedUtc, Is.EqualTo(Now));
+        });
+    }
+
+    [TestCase(TimeoutEventType.Canceled)]
+    [TestCase(TimeoutEventType.Triggered)]
+    public async Task A_late_request_does_not_bring_a_finished_timeout_back(TimeoutEventType terminal)
+    {
+        await Ingest(Event(terminal));
+        await Ingest(Event(TimeoutEventType.Requested, sent: Now.AddMinutes(-5)));
+
+        var details = await Get();
+        Assert.Multiple(() =>
+        {
+            Assert.That(details.Summary.State, Is.Not.EqualTo(TimeoutState.Pending));
+            Assert.That(details.Summary.TimeoutType, Is.EqualTo("Sales.OrderTimedOut"), "the details of the late request still fill what was missing");
+        });
+    }
+
+    [Test]
+    public async Task A_terminal_event_wins_over_a_request_of_the_same_version_in_either_order()
+    {
+        await Ingest(Event(TimeoutEventType.Requested), Event(TimeoutEventType.Canceled));
+        await Ingest(Event(TimeoutEventType.Canceled, timeoutId: "t2"), Event(TimeoutEventType.Requested, timeoutId: "t2"));
+
+        Assert.Multiple(async () =>
+        {
+            Assert.That((await Get("t1")).Summary.State, Is.EqualTo(TimeoutState.Canceled));
+            Assert.That((await Get("t2")).Summary.State, Is.EqualTo(TimeoutState.Canceled));
+        });
+    }
+
+    [Test]
+    public async Task The_first_terminal_event_wins_when_a_cancel_and_a_trigger_race()
+    {
+        await Ingest(Event(TimeoutEventType.Requested));
+        await Ingest(Event(TimeoutEventType.Triggered));
+        await Ingest(Event(TimeoutEventType.Canceled));
+
+        Assert.That((await Get()).Summary.State, Is.EqualTo(TimeoutState.Triggered));
+    }
+
+    [Test]
+    public async Task A_newer_version_after_a_cancel_shows_the_timeout_again()
+    {
+        await Ingest(Event(TimeoutEventType.Requested), Event(TimeoutEventType.Canceled));
+        await Ingest(Event(TimeoutEventType.Rescheduled, version: 2));
+
+        Assert.That((await Get()).Summary.State, Is.EqualTo(TimeoutState.Pending));
+    }
+
+    [Test]
+    public async Task The_history_lists_every_event_in_version_order_and_unknown_timeouts_have_none()
+    {
+        await Ingest(Event(TimeoutEventType.Requested), Event(TimeoutEventType.Rescheduled, version: 2, sent: Now.AddMinutes(1)), Event(TimeoutEventType.Triggered, version: 2, sent: Now.AddMinutes(2)));
+
+        var history = await Store.GetHistory("t1");
+
+        Assert.Multiple(async () =>
+        {
+            Assert.That(history.Select(h => (h.EventType, h.Version)), Is.EqualTo(new[]
+            {
+                (TimeoutEventType.Requested, 1L), (TimeoutEventType.Rescheduled, 2L), (TimeoutEventType.Triggered, 2L)
+            }));
+            Assert.That(history[1].DueUtc, Is.EqualTo(Now.AddHours(1)));
+            Assert.That(await Store.GetHistory("unknown"), Is.Null);
+        });
+    }
+
+    // ------------------------------------------------------------------ sagas
+
+    [Test]
+    public async Task Saga_completion_ends_every_pending_timeout_of_the_saga_and_leaves_others()
+    {
+        await Ingest(
+            Event(TimeoutEventType.Requested, timeoutId: "a1"),
+            Event(TimeoutEventType.Requested, timeoutId: "a2"),
+            Event(TimeoutEventType.Requested, timeoutId: "a3"),
+            Event(TimeoutEventType.Requested, timeoutId: "b1", sagaId: "saga-2"),
+            Event(TimeoutEventType.Canceled, timeoutId: "a3"));
+
+        await Ingest(Event(TimeoutEventType.SagaCompleted, sent: Now.AddMinutes(1)));
+
+        Assert.Multiple(async () =>
+        {
+            Assert.That((await Get("a1")).Summary.State, Is.EqualTo(TimeoutState.SagaCompleted));
+            Assert.That((await Get("a2")).Summary.State, Is.EqualTo(TimeoutState.SagaCompleted));
+            Assert.That((await Get("a3")).Summary.State, Is.EqualTo(TimeoutState.Canceled), "a finished timeout keeps its state");
+            Assert.That((await Get("b1")).Summary.State, Is.EqualTo(TimeoutState.Pending));
+            Assert.That((await Store.GetHistory("a1")).Select(h => h.EventType), Contains.Item(TimeoutEventType.SagaCompleted));
+        });
+    }
+
+    [Test]
+    public async Task A_request_that_arrives_after_its_saga_completed_adds_history_but_no_timeout()
+    {
+        await Ingest(Event(TimeoutEventType.SagaCompleted));
+
+        await Ingest(Event(TimeoutEventType.Requested, timeoutId: "late"), Event(TimeoutEventType.Rescheduled, timeoutId: "late2", version: 2));
+
+        Assert.Multiple(async () =>
+        {
+            Assert.That(await Get("late"), Is.Null);
+            Assert.That(await Get("late2"), Is.Null);
+            Assert.That(await Store.GetHistory("late"), Has.Count.EqualTo(1));
+        });
+    }
+
+    [Test]
+    public async Task A_request_and_the_completion_of_one_batch_end_as_a_completed_timeout()
+    {
+        await Ingest(Event(TimeoutEventType.Requested), Event(TimeoutEventType.SagaCompleted, sent: Now.AddMinutes(1)));
+
+        Assert.That((await Get()).Summary.State, Is.EqualTo(TimeoutState.SagaCompleted));
+    }
+
+    [Test]
+    public async Task A_completion_of_a_saga_of_another_endpoint_does_not_end_the_timeout()
+    {
+        await Ingest(Event(TimeoutEventType.Requested));
+
+        await Ingest(Event(TimeoutEventType.SagaCompleted, endpoint: "Billing"));
+
+        Assert.That((await Get()).Summary.State, Is.EqualTo(TimeoutState.Pending));
+    }
+
+    // ------------------------------------------------------------------ operations
+
+    async Task<StartOperationResult> StartOperation(string id, long expectedVersion = 1, string timeoutId = "t1", TimeSpan? pendingTimeout = null, DateTime? now = null) =>
+        await Store.StartOperation(new StartOperationRequest
+        {
+            OperationId = id,
+            TimeoutId = timeoutId,
+            ExpectedVersion = expectedVersion,
+            Kind = TimeoutOperationKind.Cancel,
+            NowUtc = now ?? Now,
+            PendingOperationTimeout = pendingTimeout ?? TimeSpan.FromMinutes(5)
+        });
+
+    [Test]
+    public async Task An_operation_starts_when_the_version_matches_and_is_pending_until_the_outcome_arrives()
+    {
+        await Ingest(Event(TimeoutEventType.Requested));
+
+        var start = await StartOperation("op-1");
+
+        Assert.Multiple(async () =>
+        {
+            Assert.That(start.Outcome, Is.EqualTo(StartOperationOutcome.Started));
+            Assert.That(start.Timeout.Summary.ControlQueue, Is.EqualTo("Sales.control"));
+            Assert.That((await Store.GetOperation("op-1")).Status, Is.EqualTo(TimeoutOperationStatus.Pending));
+            Assert.That((await Get()).Summary.PendingOperation.OperationId, Is.EqualTo("op-1"));
+            Assert.That((await Store.List(Query())).Items.Single().PendingOperation.OperationId, Is.EqualTo("op-1"));
+        });
+
+        await Ingest(Event(TimeoutEventType.Canceled, sent: Now.AddMinutes(1), operationId: "op-1"));
+
+        Assert.Multiple(async () =>
+        {
+            Assert.That((await Store.GetOperation("op-1")).Status, Is.EqualTo(TimeoutOperationStatus.Succeeded));
+            Assert.That((await Get()).Summary.PendingOperation, Is.Null);
+        });
+    }
+
+    [Test]
+    public async Task An_operation_with_another_version_unknown_timeout_or_finished_timeout_is_refused()
+    {
+        await Ingest(Event(TimeoutEventType.Requested), Event(TimeoutEventType.Requested, timeoutId: "done"), Event(TimeoutEventType.Canceled, timeoutId: "done"));
+
+        var mismatch = await StartOperation("op-1", expectedVersion: 7);
+        var unknown = await StartOperation("op-2", timeoutId: "nope");
+        var finished = await StartOperation("op-3", timeoutId: "done");
+
+        Assert.Multiple(async () =>
+        {
+            Assert.That(mismatch.Outcome, Is.EqualTo(StartOperationOutcome.VersionMismatch));
+            Assert.That(mismatch.StoredVersion, Is.EqualTo(1));
+            Assert.That(unknown.Outcome, Is.EqualTo(StartOperationOutcome.NotFound));
+            Assert.That(finished.Outcome, Is.EqualTo(StartOperationOutcome.NotPending));
+            Assert.That(await Store.GetOperation("op-1"), Is.Null);
+        });
+    }
+
+    [Test]
+    public async Task A_pending_operation_blocks_another_until_it_times_out()
+    {
+        await Ingest(Event(TimeoutEventType.Requested));
+        await StartOperation("op-1");
+
+        var blocked = await StartOperation("op-2", now: Now.AddMinutes(1));
+        var afterTimeout = await StartOperation("op-3", now: Now.AddMinutes(10));
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(blocked.Outcome, Is.EqualTo(StartOperationOutcome.OperationPending));
+            Assert.That(afterTimeout.Outcome, Is.EqualTo(StartOperationOutcome.Started));
+        });
+    }
+
+    [Test]
+    public async Task A_change_rejection_settles_the_operation_and_never_changes_the_timeout()
+    {
+        await Ingest(Event(TimeoutEventType.Requested));
+        await StartOperation("op-1");
+
+        await Ingest(Event(TimeoutEventType.ChangeRejected, version: 1, operationId: "op-1", reason: "versionMismatch", sent: Now.AddMinutes(1)));
+
+        var operation = await Store.GetOperation("op-1");
+        var history = await Store.GetHistory("t1");
+        Assert.Multiple(async () =>
+        {
+            Assert.That(operation.Status, Is.EqualTo(TimeoutOperationStatus.Rejected));
+            Assert.That(operation.Reason, Is.EqualTo("versionMismatch"));
+            Assert.That((await Get()).Summary.State, Is.EqualTo(TimeoutState.Pending));
+            Assert.That((await Get()).Summary.Version, Is.EqualTo(1));
+            Assert.That(history.Last().EventType, Is.EqualTo(TimeoutEventType.ChangeRejected));
+            Assert.That(history.Last().Reason, Is.EqualTo("versionMismatch"));
+            Assert.That(history.Last().OperationId, Is.EqualTo("op-1"));
+        });
+    }
+
+    [Test]
+    public async Task A_stale_outcome_event_still_settles_its_operation()
+    {
+        await Ingest(Event(TimeoutEventType.Requested), Event(TimeoutEventType.Rescheduled, version: 3));
+        await StartOperation("op-1", expectedVersion: 3);
+
+        await Ingest(Event(TimeoutEventType.Rescheduled, version: 2, operationId: "op-1"));
+
+        Assert.That((await Store.GetOperation("op-1")).Status, Is.EqualTo(TimeoutOperationStatus.Succeeded));
+    }
+
+    [Test]
+    public async Task Two_rejections_for_one_version_from_two_operations_are_two_history_entries()
+    {
+        await Ingest(Event(TimeoutEventType.Requested));
+
+        await Ingest(
+            Event(TimeoutEventType.ChangeRejected, operationId: "op-1", reason: "timeoutNotFound"),
+            Event(TimeoutEventType.ChangeRejected, operationId: "op-2", reason: "versionMismatch"));
+
+        Assert.That((await Store.GetHistory("t1")).Count(h => h.EventType == TimeoutEventType.ChangeRejected), Is.EqualTo(2));
+    }
+
+    [Test]
+    public async Task A_rejected_dispatch_settles_the_operation_once()
+    {
+        await Ingest(Event(TimeoutEventType.Requested));
+        await StartOperation("op-1");
+
+        await Store.RejectOperation("op-1", "dispatchFailed", Now.AddMinutes(1));
+        await Ingest(Event(TimeoutEventType.Canceled, operationId: "op-1"));
+
+        var operation = await Store.GetOperation("op-1");
+        Assert.Multiple(() =>
+        {
+            Assert.That(operation.Status, Is.EqualTo(TimeoutOperationStatus.Rejected));
+            Assert.That(operation.Reason, Is.EqualTo("dispatchFailed"));
+        });
+    }
+
+    [Test]
+    public async Task Forget_hides_the_timeout_until_a_higher_version_arrives()
+    {
+        await Ingest(Event(TimeoutEventType.Requested));
+
+        Assert.That(await Store.Forget("t1", Now), Is.True);
+        Assert.That(await Store.Forget("t1", Now), Is.False, "forgetting twice changes nothing");
+        Assert.That(await Store.Forget("unknown", Now), Is.False);
+        Assert.That((await Store.List(Query())).Items, Is.Empty);
+
+        await Ingest(Event(TimeoutEventType.Requested));
+        Assert.That((await Get()).Summary.State, Is.EqualTo(TimeoutState.Forgotten), "a repeat of an old event does not show it again");
+
+        await Ingest(Event(TimeoutEventType.Rescheduled, version: 2));
+        Assert.That((await Store.List(Query())).Items, Has.Count.EqualTo(1));
+    }
+
+    // ------------------------------------------------------------------ queries
+
+    TimeoutListQuery Query(TimeoutStatusFilter status = TimeoutStatusFilter.All, Func<TimeoutListQuery, TimeoutListQuery> change = null)
+    {
+        var query = new TimeoutListQuery { Status = status, NowUtc = Now, OverdueGracePeriod = Grace };
+        return change?.Invoke(query) ?? query;
+    }
+
+    [Test]
+    public async Task Overdue_is_computed_at_query_time_from_the_grace_period()
+    {
+        await Ingest(
+            Event(TimeoutEventType.Requested, timeoutId: "future", due: Now.AddHours(1)),
+            Event(TimeoutEventType.Requested, timeoutId: "recent", due: Now.AddMinutes(-2)),
+            Event(TimeoutEventType.Requested, timeoutId: "overdue", due: Now.AddMinutes(-30)));
+
+        var pending = await Store.List(Query(TimeoutStatusFilter.Pending));
+        var overdue = await Store.List(Query(TimeoutStatusFilter.Overdue));
+        var all = await Store.List(Query());
+        var later = await Store.List(Query(TimeoutStatusFilter.Overdue, q => q with { NowUtc = Now.AddHours(2) }));
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(pending.Items.Select(i => i.TimeoutId), Is.EquivalentTo(new[] { "future", "recent" }));
+            Assert.That(overdue.Items.Select(i => i.TimeoutId), Is.EqualTo(new[] { "overdue" }));
+            Assert.That(all.TotalCount, Is.EqualTo(3));
+            Assert.That(later.TotalCount, Is.EqualTo(3), "nothing was written, so time alone made them overdue");
+        });
+    }
+
+    [Test]
+    public async Task Failed_timeouts_are_the_ones_the_caller_names_and_are_neither_pending_nor_overdue()
+    {
+        await Ingest(Event(TimeoutEventType.Requested, timeoutId: "ok"), Event(TimeoutEventType.Requested, timeoutId: "bad", due: Now.AddMinutes(-30)));
+
+        var failed = await Store.List(Query(TimeoutStatusFilter.Failed, q => q with { FailedTimeoutIds = ["bad"] }));
+        var overdue = await Store.List(Query(TimeoutStatusFilter.Overdue, q => q with { FailedTimeoutIds = ["bad"] }));
+        var pending = await Store.List(Query(TimeoutStatusFilter.Pending, q => q with { FailedTimeoutIds = ["bad"] }));
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(failed.Items.Select(i => i.TimeoutId), Is.EqualTo(new[] { "bad" }));
+            Assert.That(overdue.Items, Is.Empty);
+            Assert.That(pending.Items.Select(i => i.TimeoutId), Is.EqualTo(new[] { "ok" }));
+        });
+    }
+
+    [Test]
+    public async Task The_list_filters_by_endpoint_saga_type_and_timeout_type()
+    {
+        await Ingest(
+            Event(TimeoutEventType.Requested, timeoutId: "a", endpoint: "Sales", timeoutType: "T1"),
+            Event(TimeoutEventType.Requested, timeoutId: "b", endpoint: "Billing", timeoutType: "T1"),
+            Event(TimeoutEventType.Requested, timeoutId: "c", endpoint: "Billing", timeoutType: "T2"));
+
+        Assert.Multiple(async () =>
+        {
+            Assert.That((await Store.List(Query(change: q => q with { Endpoint = "Billing" }))).Items.Select(i => i.TimeoutId), Is.EquivalentTo(new[] { "b", "c" }));
+            Assert.That((await Store.List(Query(change: q => q with { TimeoutType = "T2" }))).Items.Select(i => i.TimeoutId), Is.EqualTo(new[] { "c" }));
+            Assert.That((await Store.List(Query(change: q => q with { SagaType = "Sales.OrderSaga" }))).TotalCount, Is.EqualTo(3));
+            Assert.That((await Store.List(Query(change: q => q with { SagaType = "Other" }))).TotalCount, Is.EqualTo(0));
+        });
+    }
+
+    [Test]
+    public async Task The_list_pages_in_a_stable_order_and_reports_the_total()
+    {
+        await Ingest([.. Enumerable.Range(0, 25).Select(i => Event(TimeoutEventType.Requested, timeoutId: $"t{i:00}", due: Now.AddHours(1 + (i % 5))))]);
+
+        var seen = new List<string>();
+        for (var page = 1; page <= 3; page++)
+        {
+            var result = await Store.List(Query(change: q => q with { Page = page, PerPage = 10 }));
+            Assert.That(result.TotalCount, Is.EqualTo(25));
+            seen.AddRange(result.Items.Select(i => i.TimeoutId));
+        }
+
+        var descending = await Store.List(Query(change: q => q with { Descending = true, PerPage = 3 }));
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(seen, Has.Count.EqualTo(25));
+            Assert.That(seen.Distinct().Count(), Is.EqualTo(25), "no timeout repeats or goes missing across pages");
+            Assert.That(descending.Items.Select(i => i.DueUtc), Is.Ordered.Descending);
+        });
+    }
+
+    [Test]
+    public async Task Groups_count_pending_and_overdue_by_endpoint_and_saga_type()
+    {
+        await Ingest(
+            Event(TimeoutEventType.Requested, timeoutId: "a", endpoint: "Sales", due: Now.AddHours(1)),
+            Event(TimeoutEventType.Requested, timeoutId: "b", endpoint: "Sales", due: Now.AddHours(-1)),
+            Event(TimeoutEventType.Requested, timeoutId: "c", endpoint: "Billing"),
+            Event(TimeoutEventType.Requested, timeoutId: "d", endpoint: "Billing"),
+            Event(TimeoutEventType.Canceled, timeoutId: "d", endpoint: "Billing"));
+
+        var byEndpoint = await Store.GetGroups(TimeoutGroupBy.Endpoint, Now, Grace);
+        var bySaga = await Store.GetGroups(TimeoutGroupBy.SagaType, Now, Grace);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(byEndpoint.Select(g => (g.Key, g.Pending, g.Overdue)), Is.EqualTo(new[] { ("Billing", 1, 0), ("Sales", 1, 1) }));
+            Assert.That(bySaga.Single().Total, Is.EqualTo(3));
+        });
+    }
+
+    // ------------------------------------------------------------------ endpoint instances
+
+    [Test]
+    public async Task The_lowest_protocol_version_of_the_instances_of_an_endpoint_decides()
+    {
+        await Ingest(
+            Event(TimeoutEventType.Requested, host: "h1", minor: 2),
+            Event(TimeoutEventType.Requested, timeoutId: "t2", host: "h2", minor: 0),
+            Event(TimeoutEventType.Requested, timeoutId: "t3", host: "h3", endpoint: "Billing", minor: 5));
+
+        Assert.Multiple(async () =>
+        {
+            Assert.That(await Store.GetEndpointProtocol("Sales"), Is.EqualTo(new EndpointProtocolInfo("Sales", 1, 0, 2)));
+            Assert.That(await Store.GetEndpointProtocol("Billing"), Is.EqualTo(new EndpointProtocolInfo("Billing", 1, 5, 1)));
+            Assert.That(await Store.GetEndpointProtocol("Nobody"), Is.Null);
+        });
+    }
+
+    [Test]
+    public async Task An_instance_keeps_the_version_of_the_message_sent_last_whatever_arrived_last()
+    {
+        await Ingest(Event(TimeoutEventType.EndpointStarted, host: "h1", minor: 3, sent: Now));
+        await Ingest(Event(TimeoutEventType.EndpointStarted, host: "h1", minor: 1, sent: Now.AddMinutes(-10)));
+
+        Assert.That((await Store.GetEndpointProtocol("Sales")).Minor, Is.EqualTo(3), "an older message does not downgrade the instance");
+
+        await Ingest(Event(TimeoutEventType.EndpointStarted, host: "h1", minor: 0, sent: Now.AddMinutes(10)));
+
+        Assert.That((await Store.GetEndpointProtocol("Sales")).Minor, Is.EqualTo(0), "a rollback is seen through its later message");
+    }
+
+    // ------------------------------------------------------------------ parking
+
+    ParkedMessage Park(string text, DateTime? received = null, string endpoint = "Sales") => new()
+    {
+        ReceivedUtc = received ?? Now,
+        Reason = ParkReason.UnknownMajorVersion,
+        Protocol = "saga-timeouts/2.0",
+        MessageType = "X",
+        EndpointName = endpoint,
+        Headers = new Dictionary<string, string> { ["a"] = "b" },
+        Body = Encoding.UTF8.GetBytes(text)
+    };
+
+    [Test]
+    public async Task Parked_messages_come_back_raw_in_the_order_received_and_can_be_removed()
+    {
+        var limits = new ParkingLimits(10_000_000, TimeSpan.FromDays(30));
+        await Parked.Park(Park("first"), limits, Now);
+        await Parked.Park(Park("second"), limits, Now);
+        await Parked.Park(Park("third", endpoint: "Billing"), limits, Now);
+
+        var all = await Parked.Get(0, 10);
+        var summary = await Parked.GetSummary();
+        await Parked.Remove([all[0].Seq, all[1].Seq]);
+
+        Assert.Multiple(async () =>
+        {
+            Assert.That(all.Select(p => Encoding.UTF8.GetString(p.Body)), Is.EqualTo(new[] { "first", "second", "third" }));
+            Assert.That(all[0].Headers["a"], Is.EqualTo("b"));
+            Assert.That(all[0].Protocol, Is.EqualTo("saga-timeouts/2.0"));
+            Assert.That(summary.Count, Is.EqualTo(3));
+            Assert.That(summary.Endpoints.Single(e => e.EndpointName == "Sales").Count, Is.EqualTo(2));
+            Assert.That((await Parked.Get(0, 10)).Select(p => Encoding.UTF8.GetString(p.Body)), Is.EqualTo(new[] { "third" }));
+            Assert.That((await Parked.Get(all[2].Seq - 1, 10)).Count, Is.EqualTo(1));
+        });
+    }
+
+    [Test]
+    public async Task Parking_drops_the_oldest_messages_over_the_size_limit_and_counts_the_drops()
+    {
+        var limits = new ParkingLimits(3000, TimeSpan.FromDays(30));
+        var dropped = 0;
+
+        for (var i = 0; i < 8; i++)
+        {
+            dropped += await Parked.Park(Park(new string((char)('a' + i), 1000)), limits, Now);
+        }
+
+        var summary = await Parked.GetSummary();
+        var remaining = await Parked.Get(0, 100);
+        Assert.Multiple(() =>
+        {
+            Assert.That(summary.Bytes, Is.LessThanOrEqualTo(3000));
+            Assert.That(dropped, Is.EqualTo(8 - summary.Count));
+            Assert.That(summary.DroppedTotal, Is.EqualTo(dropped));
+            Assert.That(Encoding.UTF8.GetString(remaining.Last().Body), Does.StartWith("h"), "the newest message stays");
+        });
+    }
+
+    [Test]
+    public async Task The_newest_parked_message_stays_even_when_it_alone_is_over_the_limit()
+    {
+        await Parked.Park(Park(new string('x', 5000)), new ParkingLimits(100, TimeSpan.FromDays(30)), Now);
+
+        Assert.That((await Parked.GetSummary()).Count, Is.EqualTo(1));
+    }
+
+    [Test]
+    public async Task Parking_drops_messages_older_than_the_age_limit()
+    {
+        var limits = new ParkingLimits(10_000_000, TimeSpan.FromDays(2));
+        await Parked.Park(Park("old", received: Now.AddDays(-5)), limits, Now.AddDays(-5));
+
+        var dropped = await Parked.Park(Park("new"), limits, Now);
+
+        Assert.Multiple(async () =>
+        {
+            Assert.That(dropped, Is.EqualTo(1));
+            Assert.That((await Parked.GetSummary()).Count, Is.EqualTo(1));
+        });
+    }
+
+    // ------------------------------------------------------------------ leases and retention
+
+    [Test]
+    public async Task A_lease_belongs_to_one_owner_until_it_expires_or_is_released()
+    {
+        var minute = TimeSpan.FromMinutes(1);
+
+        Assert.Multiple(async () =>
+        {
+            Assert.That(await Maintenance.TryAcquireLease("job", "a", minute, Now), Is.True);
+            Assert.That(await Maintenance.TryAcquireLease("job", "b", minute, Now.AddSeconds(30)), Is.False);
+            Assert.That(await Maintenance.TryAcquireLease("job", "a", minute, Now.AddSeconds(30)), Is.True, "the owner extends its lease");
+            Assert.That(await Maintenance.TryAcquireLease("job", "b", minute, Now.AddSeconds(80)), Is.False, "the extension holds");
+            Assert.That(await Maintenance.TryAcquireLease("job", "b", minute, Now.AddSeconds(200)), Is.True, "an expired lease is taken over");
+            Assert.That(await Maintenance.TryAcquireLease("other", "a", minute, Now), Is.True, "leases are independent");
+        });
+
+        await Maintenance.ReleaseLease("job", "a");
+        Assert.That(await Maintenance.TryAcquireLease("job", "c", minute, Now.AddSeconds(201)), Is.False, "only the owner releases");
+        await Maintenance.ReleaseLease("job", "b");
+        Assert.That(await Maintenance.TryAcquireLease("job", "c", minute, Now.AddSeconds(201)), Is.True);
+    }
+
+    [Test]
+    public async Task Only_one_of_many_hosts_wins_a_lease_they_ask_for_at_once()
+    {
+        var results = await Task.WhenAll(Enumerable.Range(0, 12).Select(i => Maintenance.TryAcquireLease("race", $"host-{i}", TimeSpan.FromMinutes(1), Now)));
+
+        Assert.That(results.Count(r => r), Is.EqualTo(1));
+    }
+
+    RetentionPolicy Policy(DateTime now, int batchSize = 5000) => new()
+    {
+        NowUtc = now,
+        HistoryRetention = TimeSpan.FromDays(14),
+        TerminalRetention = TimeSpan.FromDays(7),
+        TombstoneRetention = TimeSpan.FromDays(30),
+        OperationRetention = TimeSpan.FromDays(14),
+        InstanceRetention = TimeSpan.FromDays(30),
+        Parking = new ParkingLimits(10_000_000, TimeSpan.FromDays(30)),
+        BatchSize = batchSize
+    };
+
+    [Test]
+    public async Task Retention_removes_expired_history_and_finished_timeouts_and_keeps_the_rest()
+    {
+        var old = Now.AddDays(-40);
+        await Ingest(
+            Event(TimeoutEventType.Requested, timeoutId: "old-done", sent: old, received: old),
+            Event(TimeoutEventType.Canceled, timeoutId: "old-done", sent: old, received: old),
+            Event(TimeoutEventType.Requested, timeoutId: "old-pending", sent: old, received: old, due: old.AddHours(1)),
+            Event(TimeoutEventType.Requested, timeoutId: "fresh", sent: Now, received: Now),
+            Event(TimeoutEventType.Requested, timeoutId: "fresh-done", sent: Now.AddDays(-3), received: Now.AddDays(-3)),
+            Event(TimeoutEventType.Canceled, timeoutId: "fresh-done", sent: Now.AddDays(-3), received: Now.AddDays(-3)));
+
+        RetentionResult last;
+        var history = 0;
+        var terminal = 0;
+        do
+        {
+            last = await Maintenance.RunRetention(Policy(Now));
+            history += last.HistoryDeleted;
+            terminal += last.TerminalTimeoutsDeleted;
+        } while (last.MoreWork);
+
+        Assert.Multiple(async () =>
+        {
+            Assert.That(await Get("old-done"), Is.Null, "a finished timeout past terminal retention is deleted");
+            Assert.That(await Get("old-pending"), Is.Not.Null, "a pending timeout is never deleted by retention");
+            Assert.That(await Get("fresh"), Is.Not.Null);
+            Assert.That(await Get("fresh-done"), Is.Not.Null, "a finished timeout inside the retention is kept");
+            Assert.That(terminal, Is.EqualTo(1));
+            Assert.That(await Store.GetHistory("old-done"), Is.Null, "nothing is left of the timeout");
+            Assert.That(await Store.GetHistory("fresh"), Has.Count.EqualTo(1));
+            Assert.That(await Store.GetHistory("fresh-done"), Has.Count.EqualTo(2));
+            Assert.That(history, Is.GreaterThan(0));
+        });
+    }
+
+    [Test]
+    public async Task Retention_works_in_bounded_batches_and_says_when_there_is_more()
+    {
+        var old = Now.AddDays(-40);
+        await Ingest([.. Enumerable.Range(0, 12).Select(i => Event(TimeoutEventType.Requested, timeoutId: $"old{i}", sent: old, received: old))]);
+
+        var first = await Maintenance.RunRetention(Policy(Now, batchSize: 5));
+
+        // A partitioned store removes whole days at once, so it can finish in one step.
+        if (first.MoreWork)
+        {
+            RetentionResult next;
+            var removed = first.HistoryDeleted;
+            do
+            {
+                next = await Maintenance.RunRetention(Policy(Now, batchSize: 5));
+                removed += next.HistoryDeleted;
+            } while (next.MoreWork);
+
+            Assert.That(removed, Is.EqualTo(12));
+        }
+
+        Assert.That(first.HistoryDeleted, Is.GreaterThan(0));
+        Assert.That((await Maintenance.RunRetention(Policy(Now))).HistoryDeleted, Is.EqualTo(0));
+    }
+
+    [Test]
+    public async Task Retention_removes_expired_tombstones_operations_and_instances()
+    {
+        var old = Now.AddDays(-60);
+        await Ingest(
+            Event(TimeoutEventType.Requested, timeoutId: "a", sent: old, received: old, host: "old-host"),
+            Event(TimeoutEventType.SagaCompleted, sagaId: "saga-9", sent: old, received: old, host: "old-host"));
+
+        await Maintenance.RunRetention(Policy(Now));
+
+        // The tombstone is gone, so a request for the saga is no longer late.
+        await Ingest(Event(TimeoutEventType.Requested, timeoutId: "again", sagaId: "saga-9"));
+
+        Assert.Multiple(async () =>
+        {
+            Assert.That(await Get("again"), Is.Not.Null);
+            Assert.That(await Store.GetEndpointProtocol("Sales"), Is.Not.Null.And.Property("InstanceCount").EqualTo(1), "the old instance went and the new one was seen");
+        });
+    }
+
+    // ------------------------------------------------------------------ concurrency and volume
+
+    [Test]
+    public async Task Concurrent_writers_of_overlapping_batches_converge_without_losing_or_duplicating_anything()
+    {
+        const int timeouts = 40;
+
+        // Every writer sends every event of every timeout, in its own order. The result has to be the same as for one writer.
+        var events = Enumerable.Range(0, timeouts).SelectMany(i => new[]
+        {
+            Event(TimeoutEventType.Requested, timeoutId: $"c{i:00}", sagaId: $"s{i % 7}"),
+            Event(TimeoutEventType.Rescheduled, timeoutId: $"c{i:00}", version: 2, sagaId: $"s{i % 7}", due: Now.AddHours(10), sent: Now.AddMinutes(1)),
+            Event(TimeoutEventType.Rescheduled, timeoutId: $"c{i:00}", version: 3, sagaId: $"s{i % 7}", due: Now.AddHours(20), sent: Now.AddMinutes(2))
+        }).ToArray();
+
+        var writers = Enumerable.Range(0, 6).Select(w => Task.Run(async () =>
+        {
+            var random = new Random(w);
+            for (var round = 0; round < 3; round++)
+            {
+                var shuffled = events.OrderBy(_ => random.Next()).ToArray();
+                foreach (var chunk in shuffled.Chunk(25))
+                {
+                    await Store.Ingest(chunk);
+                }
+            }
+        })).ToArray();
+
+        await Task.WhenAll(writers);
+
+        var page = await Store.List(Query(change: q => q with { PerPage = 100 }));
+        Assert.Multiple(async () =>
+        {
+            Assert.That(page.TotalCount, Is.EqualTo(timeouts));
+            Assert.That(page.Items.All(i => i.Version == 3 && i.DueUtc == Now.AddHours(20)), Is.True);
+            foreach (var id in new[] { "c00", "c17", "c39" })
+            {
+                Assert.That((await Store.GetHistory(id)).Select(h => h.Version), Is.EqualTo(new long[] { 1, 2, 3 }), $"{id} has each event once");
+            }
+        });
+    }
+
+    [Test]
+    public async Task Concurrent_completion_and_requests_of_one_saga_end_with_no_pending_timeout()
+    {
+        var writers = Enumerable.Range(0, 5).Select(w => Task.Run(async () =>
+        {
+            for (var i = 0; i < 10; i++)
+            {
+                await Store.Ingest([
+                    Event(TimeoutEventType.Requested, timeoutId: $"w{w}-{i}", sagaId: "shared"),
+                    Event(TimeoutEventType.SagaCompleted, sagaId: "shared", sent: Now.AddMinutes(5))]);
+            }
+        }));
+
+        await Task.WhenAll(writers);
+
+        Assert.That((await Store.List(Query())).TotalCount, Is.EqualTo(0));
+    }
+
+    [Test]
+    public async Task A_batch_of_thousands_of_events_is_applied()
+    {
+        var events = Enumerable.Range(0, 3000).Select(i => Event(TimeoutEventType.Requested, timeoutId: $"bulk{i:0000}", sagaId: $"s{i % 50}")).ToArray();
+
+        var result = await Store.Ingest(events);
+
+        Assert.Multiple(async () =>
+        {
+            Assert.That(result.Events, Is.EqualTo(3000));
+            Assert.That(result.StateChanges, Is.EqualTo(3000));
+            Assert.That(result.HistoryAppended, Is.EqualTo(3000));
+            Assert.That((await Store.List(Query())).TotalCount, Is.EqualTo(3000));
+        });
+    }
+
+    [Test]
+    public async Task Text_with_unicode_and_quotes_is_stored_as_given()
+    {
+        const string name = "Salés'\"[x];--\U0001F600";
+
+        await Ingest(Event(TimeoutEventType.Requested, endpoint: name, timeoutType: "Tü'pe"));
+
+        var details = await Get();
+        Assert.Multiple(() =>
+        {
+            Assert.That(details.Summary.EndpointName, Is.EqualTo(name));
+            Assert.That(details.Summary.TimeoutType, Is.EqualTo("Tü'pe"));
+        });
+    }
+}

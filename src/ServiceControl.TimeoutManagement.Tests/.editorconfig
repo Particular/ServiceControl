@@ -1,4 +1,6 @@
 [*.cs]
 
-# Justification: ServiceControl app has no synchronization context
+# Justification: Test project
 dotnet_diagnostic.CA2007.severity = none
+dotnet_diagnostic.PS0013.severity = none
+dotnet_diagnostic.PS0018.severity = none

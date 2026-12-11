@@ -1,0 +1,38 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <CopyLocalLockFileAssemblies>true</CopyLocalLockFileAssemblies>
+    <DisableTransitiveProjectReferences>true</DisableTransitiveProjectReferences>
+  </PropertyGroup>
+
+  <ItemGroup Condition="'$(Configuration)' == 'Release'">
+    <ProjectReference Include="../ServiceControl.TimeoutManagement.Persistence/ServiceControl.TimeoutManagement.Persistence.csproj" Private="false" ExcludeAssets="runtime" />
+    <ProjectReference Include="../ServiceControl.Infrastructure/ServiceControl.Infrastructure.csproj" Private="false" ExcludeAssets="runtime" />
+    <ProjectReference Include="../ServiceControl.Configuration/ServiceControl.Configuration.csproj" Private="false" ExcludeAssets="runtime" />
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(Configuration)' != 'Release'">
+    <ProjectReference Include="../ServiceControl.TimeoutManagement.Persistence/ServiceControl.TimeoutManagement.Persistence.csproj" />
+    <ProjectReference Include="../ServiceControl.Infrastructure/ServiceControl.Infrastructure.csproj" />
+    <ProjectReference Include="../ServiceControl.Configuration/ServiceControl.Configuration.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Not Private=false: this assembly ships inside the PostgreSQL persister's folder, beside the EF Core assemblies -->
+    <ProjectReference Include="../ServiceControl.TimeoutManagement.Persistence.EFCore/ServiceControl.TimeoutManagement.Persistence.EFCore.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Design-time only, for dotnet-ef tooling -->
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Design" PrivateAssets="all" Condition="'$(Configuration)' == 'Debug'" />
+    <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="ServiceControl.TimeoutManagement.Tests" />
+  </ItemGroup>
+
+</Project>

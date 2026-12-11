@@ -9,6 +9,8 @@
   <ItemGroup>
     <ProjectReference Include="..\ServiceControl.TimeoutManagement\ServiceControl.TimeoutManagement.csproj" />
     <ProjectReference Include="..\ServiceControl.TimeoutManagement.Persistence.InMemory\ServiceControl.TimeoutManagement.Persistence.InMemory.csproj" />
+    <ProjectReference Include="..\ServiceControl.TimeoutManagement.Persistence.EFCore.SqlServer\ServiceControl.TimeoutManagement.Persistence.EFCore.SqlServer.csproj" />
+    <ProjectReference Include="..\ServiceControl.TimeoutManagement.Persistence.EFCore.PostgreSql\ServiceControl.TimeoutManagement.Persistence.EFCore.PostgreSql.csproj" />
     <ProjectReference Include="..\ServiceControl.Infrastructure\ServiceControl.Infrastructure.csproj" />
     <ProjectReference Include="..\TestHelper\TestHelper.csproj" />
   </ItemGroup>
@@ -22,6 +24,8 @@
     <PackageReference Include="NUnit.Analyzers" />
     <PackageReference Include="NUnit3TestAdapter" />
     <PackageReference Include="Particular.Approvals" />
+    <PackageReference Include="Testcontainers.MsSql" />
+    <PackageReference Include="Testcontainers.PostgreSql" />
   </ItemGroup>
 
 </Project>

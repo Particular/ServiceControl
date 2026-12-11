@@ -79,3 +79,23 @@ Every event applies only when its `(version, rank)` is greater than the stored p
 Events that carry the details of a timeout (due time, payload, timeout type) update them when their version is higher than the version the stored details came from, so a terminal event that arrives first does not hide the details of an earlier version.
 
 For each endpoint instance the component keeps the protocol version of the message sent last. The lowest version over the instances of an endpoint is the one commands are built for.
+
+## Storage
+
+SQL Server and PostgreSQL keep the component in the `timeouts` schema, or the schema of `TimeoutManagement/Database/Schema`. The migration history table is `__TimeoutsMigrationsHistory`, so the component migrates apart from the primary. The primary schema and the timeouts schema are independent, and the connection string is the primary's unless `TimeoutManagement/Database/ConnectionString` is set.
+
+| Table | Content |
+| --- | --- |
+| `ActiveTimeouts` | One row per timeout: version, rank, state, details of the latest request or reschedule, and the opaque payload. Finished rows stay until `Retention/Terminal`, because they make late events of a lower version harmless. |
+| `TimeoutHistory` | Append-only, one row per timeout, version, event type and operation. |
+| `Operations` | Operator requests, written before the command leaves. |
+| `SagaTombstones` | One row per completed saga and endpoint. |
+| `Parked` | Raw messages that need a later version. |
+| `EndpointInstances` | The protocol version of the message each instance sent last. |
+| `Leases`, `ComponentState` | Job leases and the parked-drop counter. |
+
+A batch is copied into a temporary table with bulk copy and applied with set-based statements in one transaction. The batch is reduced to one net change per timeout. SQL Server locks existing rows in key order through a forced loop join, and PostgreSQL takes advisory locks on the sorted timeout and saga keys. A writer that loses a race on a new key, or is a deadlock victim, repeats its batch.
+
+History retention differs by database. SQL Server clusters history on the receive time and deletes `Retention/BatchSize` rows at a time from the head of the key, so deletes stay away from ingestion at the tail. PostgreSQL partitions history by receive day. Ingestion creates the partitions it needs, and retention detaches and drops a partition when its whole day is older than `Retention/History`, so the effective history retention rounds up to a day. Finished timeouts, tombstones, operations and instances are deleted in batches on both. Overdue is never stored: a pending timeout is overdue when it is due more than `OverdueGracePeriod` ago.
+
+Retention, partition removal and parked replay claim a lease row before they run, so several hosts can share the database. The persistence tests run one set of tests against the in-memory store and both databases, see [testing persistence](testing-persistence.md).

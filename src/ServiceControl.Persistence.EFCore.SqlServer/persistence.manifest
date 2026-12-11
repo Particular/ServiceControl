@@ -3,6 +3,7 @@
   "DisplayName": "SQL Server",
   "Description": "SQL Server ServiceControl persister",
   "AssemblyName": "ServiceControl.Persistence.EFCore.SqlServer",
+  "TimeoutManagementTypeName": "ServiceControl.TimeoutManagement.Persistence.EFCore.SqlServer.SqlServerTimeoutManagementPersistenceConfiguration, ServiceControl.TimeoutManagement.Persistence.EFCore.SqlServer",
   "TypeName": "ServiceControl.Persistence.EFCore.SqlServer.SqlServerPersistenceConfiguration, ServiceControl.Persistence.EFCore.SqlServer",
   "Settings": [
     {

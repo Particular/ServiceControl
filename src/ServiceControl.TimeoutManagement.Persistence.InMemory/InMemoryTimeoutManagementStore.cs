@@ -79,9 +79,13 @@ public sealed class InMemoryTimeoutManagementStore : ITimeoutManagementStore, IP
             // Tombstones that exist before the batch decide which requests are late.
             var tombstoned = tombstones.Keys.ToHashSet();
 
-            foreach (var e in events.Where(e => e.HostId is not null))
+            foreach (var instance in events
+                .Select((e, index) => (e, index))
+                .Where(x => x.e.HostId is not null)
+                .GroupBy(x => (x.e.EndpointName, x.e.HostId!)))
             {
-                TrackInstance(e.EndpointName, e.HostId!, e.ProtocolMajor, e.ProtocolMinor, e.SentUtc, e.ReceivedUtc);
+                var latest = instance.OrderByDescending(x => x.e.SentUtc).ThenByDescending(x => x.index).First().e;
+                TrackInstance(latest.EndpointName, latest.HostId!, latest.ProtocolMajor, latest.ProtocolMinor, latest.SentUtc, instance.Max(x => x.e.ReceivedUtc));
             }
 
             var stateEvents = events
@@ -106,6 +110,10 @@ public sealed class InMemoryTimeoutManagementStore : ITimeoutManagementStore, IP
                         Rank = winner.Rank,
                         State = TimeoutEventRules.StateFor(winner.EventType),
                         EndpointName = winner.EndpointName,
+                        SagaType = winner.SagaType,
+                        SagaId = winner.SagaId,
+                        ControlQueue = winner.ControlQueue,
+                        Routing = winner.Routing,
                         LastChangedUtc = winner.SentUtc,
                         TerminalUtc = winner.Rank == 1 ? winner.ReceivedUtc : null
                     };
@@ -119,13 +127,13 @@ public sealed class InMemoryTimeoutManagementStore : ITimeoutManagementStore, IP
                     row.State = TimeoutEventRules.StateFor(winner.EventType);
                     row.LastChangedUtc = winner.SentUtc;
                     row.TerminalUtc = winner.Rank == 1 ? winner.ReceivedUtc : null;
+                    row.SagaType ??= winner.SagaType;
+                    row.SagaId ??= winner.SagaId;
+                    row.ControlQueue = winner.ControlQueue ?? row.ControlQueue;
+                    row.Routing = winner.Routing ?? row.Routing;
                     stateChanges++;
                 }
 
-                row.SagaType ??= winner.SagaType;
-                row.SagaId ??= winner.SagaId;
-                row.ControlQueue = winner.ControlQueue ?? row.ControlQueue;
-                row.Routing = winner.Routing ?? row.Routing;
                 row.RequestedUtc ??= requestedUtc;
 
                 if (carrier is not null && (row.DetailsVersion is null || carrier.Version > row.DetailsVersion))
@@ -212,12 +220,18 @@ public sealed class InMemoryTimeoutManagementStore : ITimeoutManagementStore, IP
         if (!instances.TryGetValue((endpoint, host), out var instance))
         {
             instances[(endpoint, host)] = new Instance { Major = major, Minor = minor, LastSentUtc = sentUtc, LastReceivedUtc = receivedUtc };
+            return;
         }
-        else if (sentUtc > instance.LastSentUtc)
+
+        if (sentUtc > instance.LastSentUtc)
         {
             instance.Major = major;
             instance.Minor = minor;
             instance.LastSentUtc = sentUtc;
+        }
+
+        if (receivedUtc > instance.LastReceivedUtc)
+        {
             instance.LastReceivedUtc = receivedUtc;
         }
     }
