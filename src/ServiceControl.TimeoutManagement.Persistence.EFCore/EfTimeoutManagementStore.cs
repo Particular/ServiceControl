@@ -211,6 +211,7 @@ public sealed class EfTimeoutManagementStore(ITimeoutsDbContextFactory contextFa
         RequestedUtc = t.RequestedUtc,
         LastChangedUtc = t.LastChangedUtc,
         ControlQueue = t.ControlQueue,
+        ControlCommands = t.ControlCommands,
         PendingOperation = pending
     };
 
@@ -292,7 +293,7 @@ public sealed class EfTimeoutManagementStore(ITimeoutsDbContextFactory contextFa
 
         var instances = await db.EndpointInstances.AsNoTracking()
             .Where(i => i.EndpointName == endpointName)
-            .Select(i => new { i.ProtocolMajor, i.ProtocolMinor })
+            .Select(i => new { i.ProtocolMajor, i.ProtocolMinor, i.ControlCommands })
             .ToListAsync(cancellationToken)
             .ConfigureAwait(false);
 
@@ -302,7 +303,7 @@ public sealed class EfTimeoutManagementStore(ITimeoutsDbContextFactory contextFa
         }
 
         var lowest = instances.OrderBy(i => i.ProtocolMajor).ThenBy(i => i.ProtocolMinor).First();
-        return new EndpointProtocolInfo(endpointName, lowest.ProtocolMajor, lowest.ProtocolMinor, instances.Count);
+        return new EndpointProtocolInfo(endpointName, lowest.ProtocolMajor, lowest.ProtocolMinor, instances.Count, instances.All(i => i.ControlCommands));
     }
 
     // ---------------------------------------------------------------- operator requests

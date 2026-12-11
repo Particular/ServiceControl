@@ -572,6 +572,47 @@ abstract class TimeoutStoreContractTests
         Assert.That((await Store.GetEndpointProtocol("Sales")).Minor, Is.EqualTo(0), "a rollback is seen through its later message");
     }
 
+    [Test]
+    public async Task A_timeout_of_an_endpoint_without_control_commands_says_so_until_a_newer_event_says_otherwise()
+    {
+        await Ingest(Event(TimeoutEventType.Requested, controlCommands: false));
+
+        var first = await Get();
+        Assert.Multiple(() =>
+        {
+            Assert.That(first.Summary.ControlCommands, Is.False);
+            Assert.That(first.Summary.ControlQueue, Is.Null);
+        });
+
+        await Ingest(Event(TimeoutEventType.Rescheduled, version: 2));
+
+        var second = await Get();
+        Assert.Multiple(() =>
+        {
+            Assert.That(second.Summary.ControlCommands, Is.True);
+            Assert.That(second.Summary.ControlQueue, Is.EqualTo("Sales.control"));
+        });
+
+        await Ingest(Event(TimeoutEventType.Requested, controlCommands: false));
+        Assert.That((await Get()).Summary.ControlCommands, Is.True, "a stale event does not take management away again");
+    }
+
+    [Test]
+    public async Task An_endpoint_takes_control_commands_only_while_every_instance_says_so_and_a_later_true_enables_it_again()
+    {
+        await Ingest(
+            Event(TimeoutEventType.EndpointStarted, host: "h1", sent: Now, controlCommands: false),
+            Event(TimeoutEventType.EndpointStarted, host: "h2", sent: Now));
+
+        Assert.That((await Store.GetEndpointProtocol("Sales")).ControlCommands, Is.False);
+
+        await Ingest(Event(TimeoutEventType.EndpointStarted, host: "h1", sent: Now.AddMinutes(-5)));
+        Assert.That((await Store.GetEndpointProtocol("Sales")).ControlCommands, Is.False, "an older message does not change it");
+
+        await Ingest(Event(TimeoutEventType.EndpointStarted, host: "h1", sent: Now.AddMinutes(5)));
+        Assert.That((await Store.GetEndpointProtocol("Sales")).ControlCommands, Is.True, "the heartbeat of a later true value enables management");
+    }
+
     // ------------------------------------------------------------------ parking
 
     ParkedMessage Park(string text, DateTime? received = null, string endpoint = "Sales") => new()

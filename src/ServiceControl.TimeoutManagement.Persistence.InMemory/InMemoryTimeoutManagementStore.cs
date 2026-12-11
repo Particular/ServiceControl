@@ -27,6 +27,7 @@ public sealed class InMemoryTimeoutManagementStore : ITimeoutManagementStore, IP
         public DateTime LastChangedUtc;
         public DateTime? TerminalUtc;
         public string? ControlQueue;
+        public bool ControlCommands = true;
         public string? Routing;
         public string? MessageId;
         public string? CorrelationValue;
@@ -40,6 +41,7 @@ public sealed class InMemoryTimeoutManagementStore : ITimeoutManagementStore, IP
     {
         public int Major;
         public int Minor;
+        public bool ControlCommands = true;
         public DateTime LastSentUtc;
         public DateTime LastReceivedUtc;
     }
@@ -85,7 +87,7 @@ public sealed class InMemoryTimeoutManagementStore : ITimeoutManagementStore, IP
                 .GroupBy(x => (x.e.EndpointName, x.e.HostId!)))
             {
                 var latest = instance.OrderByDescending(x => x.e.SentUtc).ThenByDescending(x => x.index).First().e;
-                TrackInstance(latest.EndpointName, latest.HostId!, latest.ProtocolMajor, latest.ProtocolMinor, latest.SentUtc, instance.Max(x => x.e.ReceivedUtc));
+                TrackInstance(latest.EndpointName, latest.HostId!, latest.ProtocolMajor, latest.ProtocolMinor, latest.SentUtc, instance.Max(x => x.e.ReceivedUtc), latest.ControlCommands);
             }
 
             var stateEvents = events
@@ -113,6 +115,7 @@ public sealed class InMemoryTimeoutManagementStore : ITimeoutManagementStore, IP
                         SagaType = winner.SagaType,
                         SagaId = winner.SagaId,
                         ControlQueue = winner.ControlQueue,
+                        ControlCommands = winner.ControlCommands,
                         Routing = winner.Routing,
                         LastChangedUtc = winner.SentUtc,
                         TerminalUtc = winner.Rank == 1 ? winner.ReceivedUtc : null
@@ -130,6 +133,7 @@ public sealed class InMemoryTimeoutManagementStore : ITimeoutManagementStore, IP
                     row.SagaType ??= winner.SagaType;
                     row.SagaId ??= winner.SagaId;
                     row.ControlQueue = winner.ControlQueue ?? row.ControlQueue;
+                    row.ControlCommands = winner.ControlCommands;
                     row.Routing = winner.Routing ?? row.Routing;
                     stateChanges++;
                 }
@@ -210,7 +214,7 @@ public sealed class InMemoryTimeoutManagementStore : ITimeoutManagementStore, IP
         return true;
     }
 
-    void TrackInstance(string endpoint, string host, int major, int minor, DateTime sentUtc, DateTime receivedUtc)
+    void TrackInstance(string endpoint, string host, int major, int minor, DateTime sentUtc, DateTime receivedUtc, bool controlCommands = true)
     {
         if (major == 0 && minor == 0)
         {
@@ -219,7 +223,7 @@ public sealed class InMemoryTimeoutManagementStore : ITimeoutManagementStore, IP
 
         if (!instances.TryGetValue((endpoint, host), out var instance))
         {
-            instances[(endpoint, host)] = new Instance { Major = major, Minor = minor, LastSentUtc = sentUtc, LastReceivedUtc = receivedUtc };
+            instances[(endpoint, host)] = new Instance { Major = major, Minor = minor, ControlCommands = controlCommands, LastSentUtc = sentUtc, LastReceivedUtc = receivedUtc };
             return;
         }
 
@@ -227,6 +231,7 @@ public sealed class InMemoryTimeoutManagementStore : ITimeoutManagementStore, IP
         {
             instance.Major = major;
             instance.Minor = minor;
+            instance.ControlCommands = controlCommands;
             instance.LastSentUtc = sentUtc;
         }
 
@@ -301,6 +306,7 @@ public sealed class InMemoryTimeoutManagementStore : ITimeoutManagementStore, IP
         RequestedUtc = r.RequestedUtc,
         LastChangedUtc = r.LastChangedUtc,
         ControlQueue = r.ControlQueue,
+        ControlCommands = r.ControlCommands,
         PendingOperation = operations.Values
             .Where(o => o.TimeoutId == r.TimeoutId && o.Status == TimeoutOperationStatus.Pending)
             .OrderByDescending(o => o.CreatedUtc)
@@ -452,7 +458,7 @@ public sealed class InMemoryTimeoutManagementStore : ITimeoutManagementStore, IP
             }
 
             var lowest = known.OrderBy(i => i.Major).ThenBy(i => i.Minor).First();
-            return Task.FromResult<EndpointProtocolInfo?>(new EndpointProtocolInfo(endpointName, lowest.Major, lowest.Minor, known.Count));
+            return Task.FromResult<EndpointProtocolInfo?>(new EndpointProtocolInfo(endpointName, lowest.Major, lowest.Minor, known.Count, known.All(i => i.ControlCommands)));
         }
     }
 

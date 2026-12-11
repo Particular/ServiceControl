@@ -207,6 +207,7 @@ static class TimeoutMessageParser
                         EndpointName = Limit(m.EndpointName, TimeoutFieldLimits.Name, "endpointName"),
                         HostId = Limit(m.HostId, TimeoutFieldLimits.Id, "hostId"),
                         SentUtc = m.SentUtc.UtcDateTime,
+                        ControlCommands = m.ControlCommands ?? true,
                         ProtocolMajor = reported.Major,
                         ProtocolMinor = reported.Minor,
                         ReceivedUtc = receivedUtc
@@ -234,7 +235,8 @@ static class TimeoutMessageParser
             SagaType = Limit(m.SagaType, TimeoutFieldLimits.Name, "sagaType"),
             SagaId = Limit(m.SagaId, TimeoutFieldLimits.Id, "sagaId"),
             SentUtc = m.SentUtc.UtcDateTime,
-            ControlQueue = Limit(m.ControlQueue, TimeoutFieldLimits.Queue, "controlQueue"),
+            ControlQueue = LimitOptional(m.ControlQueue, TimeoutFieldLimits.Queue, "controlQueue"),
+            ControlCommands = m.ControlCommands ?? true,
             Routing = LimitOptional(m.Routing, TimeoutFieldLimits.Routing, "routing"),
             OperationId = LimitOptional(m.OperationId, TimeoutFieldLimits.Id, "operationId"),
             ProtocolMajor = version.Major,

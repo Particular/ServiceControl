@@ -22,7 +22,13 @@ public enum CommandOutcome
     OperationPending,
     EndpointProtocolUnknown,
     ProtocolUnsupported,
+    ControlCommandsUnsupported,
     NotAvailable
+}
+
+public static class ManageReasons
+{
+    public const string ControlCommandsUnsupported = "This endpoint's persistence does not support remote changes";
 }
 
 public sealed record CommandResult(CommandOutcome Outcome, string? OperationId = null, long? StoredVersion = null, string? Detail = null);
@@ -62,6 +68,11 @@ public class TimeoutCommandService(
         if (current is null)
         {
             return new CommandResult(CommandOutcome.NotFound);
+        }
+
+        if (!current.Summary.ControlCommands)
+        {
+            return new CommandResult(CommandOutcome.ControlCommandsUnsupported, Detail: ManageReasons.ControlCommandsUnsupported);
         }
 
         var support = await CheckProtocol(current.Summary.EndpointName, kind, payload is not null, cancellationToken).ConfigureAwait(false);
@@ -134,6 +145,11 @@ public class TimeoutCommandService(
         if (info is null)
         {
             return new CommandResult(CommandOutcome.EndpointProtocolUnknown, Detail: "ServiceControl has not seen which protocol version the endpoint speaks.");
+        }
+
+        if (!info.ControlCommands)
+        {
+            return new CommandResult(CommandOutcome.ControlCommandsUnsupported, Detail: ManageReasons.ControlCommandsUnsupported);
         }
 
         return Unsupported(new ProtocolVersion(info.Major, info.Minor), kind, withPayload);

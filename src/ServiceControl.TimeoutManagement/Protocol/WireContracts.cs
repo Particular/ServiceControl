@@ -24,7 +24,11 @@ public abstract record WireTimeoutEvent
     public required string SagaType { get; init; }
     public required string SagaId { get; init; }
     public required DateTimeOffset SentUtc { get; init; }
-    public required string ControlQueue { get; init; }
+    /// <summary>Empty when <see cref="ControlCommands"/> is false.</summary>
+    public string? ControlQueue { get; init; }
+
+    /// <summary>Written only when false: the endpoint cannot take control commands.</summary>
+    public bool? ControlCommands { get; init; }
     public string? Routing { get; init; }
     public string? OperationId { get; init; }
 }
@@ -72,6 +76,7 @@ public sealed record WireEndpointStarted
     public required string HostId { get; init; }
     public required DateTimeOffset SentUtc { get; init; }
     public required string Protocol { get; init; }
+    public bool? ControlCommands { get; init; }
 }
 
 public sealed record WireRescheduleTimeout

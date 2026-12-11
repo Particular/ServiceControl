@@ -234,6 +234,7 @@ public class TimeoutsController(
         CommandOutcome.OperationPending => Conflict(new ConflictModel("operationPending", result.StoredVersion, "Another request for this timeout is waiting for the endpoint.")),
         CommandOutcome.EndpointProtocolUnknown or CommandOutcome.ProtocolUnsupported =>
             UnprocessableEntity(new ConflictModel(result.Outcome == CommandOutcome.ProtocolUnsupported ? "endpointProtocolUnsupported" : "endpointProtocolUnknown", null, result.Detail ?? string.Empty)),
+        CommandOutcome.ControlCommandsUnsupported => UnprocessableEntity(new ConflictModel("controlCommandsUnsupported", null, result.Detail ?? string.Empty)),
         CommandOutcome.NotAvailable => StatusCode(StatusCodes.Status503ServiceUnavailable, new ConflictModel("notAvailable", null, result.Detail ?? string.Empty)),
         _ => throw new InvalidOperationException($"Unknown outcome {result.Outcome}.")
     };
@@ -284,30 +285,35 @@ public class TimeoutsController(
     {
         if (!EffectivePermissions.ForUser(User, oidcSettings).Contains(Permissions.TimeoutsManage))
         {
-            return "noPermission";
+            return "You do not have permission to change timeouts";
         }
 
         if (s.State != TimeoutState.Pending)
         {
-            return "notPending";
+            return "The timeout is not pending";
         }
 
         if (s.PendingOperation is not null)
         {
-            return "operationPending";
+            return "Another change to this timeout is waiting for the endpoint";
+        }
+
+        if (!s.ControlCommands || protocol is { ControlCommands: false })
+        {
+            return ManageReasons.ControlCommandsUnsupported;
         }
 
         if (string.IsNullOrEmpty(s.ControlQueue))
         {
-            return "controlQueueUnknown";
+            return "The endpoint did not report a control queue";
         }
 
         if (protocol is null)
         {
-            return "endpointProtocolUnknown";
+            return "ServiceControl has not seen which protocol version the endpoint speaks";
         }
 
-        return ProtocolFeature.Reschedule.IsSupportedBy(new ProtocolVersion(protocol.Major, protocol.Minor)) ? null : "endpointProtocolUnsupported";
+        return ProtocolFeature.Reschedule.IsSupportedBy(new ProtocolVersion(protocol.Major, protocol.Minor)) ? null : "The endpoint's protocol version does not support remote changes. Upgrade the endpoint";
     }
 
     static string KindName(TimeoutOperationKind kind) => kind switch

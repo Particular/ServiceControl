@@ -120,8 +120,8 @@ class TimeoutsApiTests
         Assert.Multiple(() =>
         {
             Assert.That(done.Status, Is.EqualTo("canceled"));
-            Assert.That(done.CannotManageReason, Is.EqualTo("notPending"));
-            Assert.That(nobody.CannotManageReason, Is.EqualTo("endpointProtocolUnknown"));
+            Assert.That(done.CannotManageReason, Is.EqualTo("The timeout is not pending"));
+            Assert.That(nobody.CannotManageReason, Does.StartWith("ServiceControl has not seen which protocol"));
             Assert.That(nobody.CanManage, Is.False);
         });
     }
@@ -298,6 +298,41 @@ class TimeoutsApiTests
             Assert.That(dispatcher.Sent, Is.Empty);
             Assert.That(await controller.Forget("nope", new VersionBody { ExpectedVersion = 1 }), Is.TypeOf<NotFoundResult>());
         });
+    }
+
+    [Test]
+    public async Task A_timeout_of_an_endpoint_that_takes_no_control_commands_cannot_be_managed_and_commands_answer_422()
+    {
+        await store.Ingest([Event(TimeoutEventType.Requested, timeoutId: "ro", controlCommands: false)]);
+
+        var details = Body<TimeoutDetailsModel>(await controller.Get("ro"));
+        var cancel = await controller.Cancel("ro", new VersionBody { ExpectedVersion = 1 });
+        var reschedule = await controller.Reschedule("ro", new RescheduleBody { ExpectedVersion = 1, DueUtc = new DateTimeOffset(Now.AddDays(1)) });
+        var trigger = await controller.Trigger("ro", new VersionBody { ExpectedVersion = 1 });
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(details.CanManage, Is.False);
+            Assert.That(details.CannotManageReason, Is.EqualTo("This endpoint's persistence does not support remote changes"));
+            Assert.That(cancel, Is.TypeOf<UnprocessableEntityObjectResult>());
+            Assert.That(reschedule, Is.TypeOf<UnprocessableEntityObjectResult>());
+            Assert.That(trigger, Is.TypeOf<UnprocessableEntityObjectResult>());
+            Assert.That(Body<ConflictModel>(cancel).Reason, Is.EqualTo("controlCommandsUnsupported"));
+            Assert.That(dispatcher.Sent, Is.Empty);
+        });
+    }
+
+    [Test]
+    public async Task An_endpoint_whose_instance_reports_no_control_commands_cannot_be_managed_until_a_later_message_says_otherwise()
+    {
+        await store.Ingest([Event(TimeoutEventType.EndpointStarted, host: "h9", sent: Now.AddMinutes(1), controlCommands: false)]);
+
+        Assert.That(Body<TimeoutDetailsModel>(await controller.Get("t1")).CannotManageReason, Is.EqualTo("This endpoint's persistence does not support remote changes"));
+        Assert.That(await controller.Cancel("t1", new VersionBody { ExpectedVersion = 1 }), Is.TypeOf<UnprocessableEntityObjectResult>());
+
+        await store.Ingest([Event(TimeoutEventType.EndpointStarted, host: "h9", sent: Now.AddMinutes(2))]);
+
+        Assert.That(Body<TimeoutDetailsModel>(await controller.Get("t1")).CanManage, Is.True);
     }
 
     sealed class ThrowingDispatcher : NServiceBus.Transport.IMessageDispatcher

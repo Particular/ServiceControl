@@ -52,6 +52,7 @@ public abstract class TimeoutsDbContext(DbContextOptions options) : DbContext(op
             IdColumn(e.Property(x => x.SagaId), TimeoutFieldLimits.Id);
             e.Property(x => x.TimeoutType).HasMaxLength(TimeoutFieldLimits.Name);
             e.Property(x => x.ControlQueue).HasMaxLength(TimeoutFieldLimits.Queue);
+            e.Property(x => x.ControlCommands).HasDefaultValue(true);
             e.Property(x => x.Routing).HasMaxLength(TimeoutFieldLimits.Routing);
             IdColumn(e.Property(x => x.MessageId), TimeoutFieldLimits.Id);
             e.Property(x => x.CorrelationValue).HasMaxLength(TimeoutFieldLimits.CorrelationValue);
@@ -113,6 +114,7 @@ public abstract class TimeoutsDbContext(DbContextOptions options) : DbContext(op
         {
             e.ToTable("EndpointInstances");
             e.HasKey(x => new { x.EndpointName, x.HostId });
+            e.Property(x => x.ControlCommands).HasDefaultValue(true);
             e.Property(x => x.EndpointName).HasMaxLength(TimeoutFieldLimits.Name);
             IdColumn(e.Property(x => x.HostId), TimeoutFieldLimits.Id);
             e.HasIndex(x => x.LastReceivedUtc);

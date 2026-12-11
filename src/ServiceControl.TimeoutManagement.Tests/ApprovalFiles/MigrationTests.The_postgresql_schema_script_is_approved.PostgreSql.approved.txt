@@ -126,3 +126,13 @@ VALUES ('20261211113322_Initial', '10.0.16');
 
 COMMIT;
 
+START TRANSACTION;
+ALTER TABLE "EndpointInstances" ADD "ControlCommands" boolean NOT NULL DEFAULT TRUE;
+
+ALTER TABLE "ActiveTimeouts" ADD "ControlCommands" boolean NOT NULL DEFAULT TRUE;
+
+INSERT INTO "__TimeoutsMigrationsHistory" ("MigrationId", "ProductVersion")
+VALUES ('20261211155829_AddControlCommands', '10.0.16');
+
+COMMIT;
+

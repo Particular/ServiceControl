@@ -16,6 +16,7 @@ public class TimeoutEntity
     public DateTime LastChangedUtc { get; set; }
     public DateTime? TerminalUtc { get; set; }
     public string? ControlQueue { get; set; }
+    public bool ControlCommands { get; set; } = true;
     public string? Routing { get; set; }
     public string? MessageId { get; set; }
     public string? CorrelationValue { get; set; }
@@ -85,6 +86,7 @@ public class EndpointInstanceEntity
     public required string HostId { get; set; }
     public int ProtocolMajor { get; set; }
     public int ProtocolMinor { get; set; }
+    public bool ControlCommands { get; set; } = true;
     public DateTime LastSentUtc { get; set; }
     public DateTime LastReceivedUtc { get; set; }
 }

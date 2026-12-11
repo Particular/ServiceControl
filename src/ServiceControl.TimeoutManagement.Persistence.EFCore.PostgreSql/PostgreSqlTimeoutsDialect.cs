@@ -68,6 +68,7 @@ sealed class PostgreSqlTimeoutsDialect(string schema) : TimeoutsSqlDialect(schem
             requested_change text NULL,
             protocol_major int NOT NULL,
             protocol_minor int NOT NULL,
+            control_commands boolean NOT NULL DEFAULT true,
             skip boolean NOT NULL DEFAULT false
         ) ON COMMIT DROP;
         CREATE INDEX ON timeout_batch (ord);
@@ -124,6 +125,7 @@ sealed class PostgreSqlTimeoutsDialect(string schema) : TimeoutsSqlDialect(schem
                     "LastChangedUtc" = w.sent_utc,
                     "TerminalUtc" = CASE WHEN w.rnk = 1 THEN w.received_utc ELSE NULL END,
                     "ControlQueue" = COALESCE(w.control_queue, a."ControlQueue"),
+                    "ControlCommands" = w.control_commands,
                     "Routing" = COALESCE(w.routing, a."Routing"),
                     "SagaType" = COALESCE(a."SagaType", w.saga_type),
                     "SagaId" = COALESCE(a."SagaId", w.saga_id)
@@ -153,10 +155,10 @@ sealed class PostgreSqlTimeoutsDialect(string schema) : TimeoutsSqlDialect(schem
 
             new("insert-timeouts", IngestStepKind.StateChange, """
                 INSERT INTO $Timeouts ("TimeoutId", "Version", "Rank", "State", "EndpointName", "SagaType", "SagaId", "TimeoutType", "DueUtc", "RequestedUtc",
-                                       "LastChangedUtc", "TerminalUtc", "ControlQueue", "Routing", "MessageId", "CorrelationValue", "PayloadContentType", "Payload", "DetailsVersion")
+                                       "LastChangedUtc", "TerminalUtc", "ControlQueue", "ControlCommands", "Routing", "MessageId", "CorrelationValue", "PayloadContentType", "Payload", "DetailsVersion")
                 SELECT n.timeout_id, w.version, w.rnk, CASE w.event_type WHEN 2 THEN 1 WHEN 3 THEN 2 ELSE 0 END, w.endpoint_name, w.saga_type, w.saga_id,
                        c.timeout_type, c.due_utc, n.requested_utc, w.sent_utc, CASE WHEN w.rnk = 1 THEN w.received_utc ELSE NULL END,
-                       w.control_queue, w.routing, c.message_id, c.correlation_value, c.payload_content_type, c.payload, c.version
+                       w.control_queue, w.control_commands, w.routing, c.message_id, c.correlation_value, c.payload_content_type, c.payload, c.version
                 FROM net n
                 INNER JOIN timeout_batch w ON w.ord = n.winner_ord
                 LEFT JOIN timeout_batch c ON c.ord = n.carrier_ord
@@ -222,8 +224,8 @@ sealed class PostgreSqlTimeoutsDialect(string schema) : TimeoutsSqlDialect(schem
 
             // An instance counts as seen on any message. Its protocol version follows the message that was sent last.
             new("instances", IngestStepKind.Other, """
-                INSERT INTO $Instances AS i ("EndpointName", "HostId", "ProtocolMajor", "ProtocolMinor", "LastSentUtc", "LastReceivedUtc")
-                SELECT DISTINCT ON (endpoint_name, host_id) endpoint_name, host_id, protocol_major, protocol_minor, sent_utc,
+                INSERT INTO $Instances AS i ("EndpointName", "HostId", "ProtocolMajor", "ProtocolMinor", "ControlCommands", "LastSentUtc", "LastReceivedUtc")
+                SELECT DISTINCT ON (endpoint_name, host_id) endpoint_name, host_id, protocol_major, protocol_minor, control_commands, sent_utc,
                        MAX(received_utc) OVER (PARTITION BY endpoint_name, host_id) AS received_utc
                 FROM timeout_batch
                 WHERE host_id IS NOT NULL AND (protocol_major > 0 OR protocol_minor > 0)
@@ -231,6 +233,7 @@ sealed class PostgreSqlTimeoutsDialect(string schema) : TimeoutsSqlDialect(schem
                 ON CONFLICT ("EndpointName", "HostId") DO UPDATE SET
                     "ProtocolMajor" = CASE WHEN EXCLUDED."LastSentUtc" > i."LastSentUtc" THEN EXCLUDED."ProtocolMajor" ELSE i."ProtocolMajor" END,
                     "ProtocolMinor" = CASE WHEN EXCLUDED."LastSentUtc" > i."LastSentUtc" THEN EXCLUDED."ProtocolMinor" ELSE i."ProtocolMinor" END,
+                    "ControlCommands" = CASE WHEN EXCLUDED."LastSentUtc" > i."LastSentUtc" THEN EXCLUDED."ControlCommands" ELSE i."ControlCommands" END,
                     "LastSentUtc" = GREATEST(i."LastSentUtc", EXCLUDED."LastSentUtc"),
                     "LastReceivedUtc" = GREATEST(i."LastReceivedUtc", EXCLUDED."LastReceivedUtc");
                 """)
@@ -355,7 +358,7 @@ sealed class PostgreSqlTimeoutsDialect(string schema) : TimeoutsSqlDialect(schem
 
         await using var writer = await npgsql.BeginBinaryImportAsync(
             "COPY timeout_batch (ord, event_type, timeout_id, version, rnk, endpoint_name, host_id, saga_type, saga_id, sent_utc, received_utc, control_queue, routing, " +
-            "operation_id, operation_key, timeout_type, due_utc, message_id, correlation_value, payload_content_type, payload, reason, requested_change, protocol_major, protocol_minor) " +
+            "operation_id, operation_key, timeout_type, due_utc, message_id, correlation_value, payload_content_type, payload, reason, requested_change, protocol_major, protocol_minor, control_commands) " +
             "FROM STDIN (FORMAT BINARY)", cancellationToken).ConfigureAwait(false);
 
         for (var i = 0; i < events.Count; i++)
@@ -395,6 +398,7 @@ sealed class PostgreSqlTimeoutsDialect(string schema) : TimeoutsSqlDialect(schem
             await WriteText(writer, e.RequestedChange, cancellationToken).ConfigureAwait(false);
             await writer.WriteAsync(e.ProtocolMajor, NpgsqlDbType.Integer, cancellationToken).ConfigureAwait(false);
             await writer.WriteAsync(e.ProtocolMinor, NpgsqlDbType.Integer, cancellationToken).ConfigureAwait(false);
+            await writer.WriteAsync(e.ControlCommands, NpgsqlDbType.Boolean, cancellationToken).ConfigureAwait(false);
         }
 
         await writer.CompleteAsync(cancellationToken).ConfigureAwait(false);

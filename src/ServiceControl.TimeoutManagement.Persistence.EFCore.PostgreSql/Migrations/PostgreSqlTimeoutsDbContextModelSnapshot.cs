@@ -46,6 +46,11 @@ namespace ServiceControl.TimeoutManagement.Persistence.EFCore.PostgreSql.Migrati
                         .HasMaxLength(64)
                         .HasColumnType("character varying(64)");
 
+                    b.Property<bool>("ControlCommands")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(true);
+
                     b.Property<DateTime>("LastReceivedUtc")
                         .HasColumnType("timestamp with time zone");
 
@@ -167,6 +172,11 @@ namespace ServiceControl.TimeoutManagement.Persistence.EFCore.PostgreSql.Migrati
                     b.Property<string>("TimeoutId")
                         .HasMaxLength(64)
                         .HasColumnType("character varying(64)");
+
+                    b.Property<bool>("ControlCommands")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(true);
 
                     b.Property<string>("ControlQueue")
                         .HasMaxLength(400)

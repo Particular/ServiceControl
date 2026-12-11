@@ -29,7 +29,8 @@ static class TestData
         int minor = 0,
         string timeoutType = "Sales.OrderTimedOut",
         byte[] payload = null,
-        DateTime? received = null) => new()
+        DateTime? received = null,
+        bool controlCommands = true) => new()
         {
             EventType = type,
             TimeoutId = type is TimeoutEventType.SagaCompleted or TimeoutEventType.EndpointStarted ? null : timeoutId,
@@ -39,7 +40,8 @@ static class TestData
             SagaType = "Sales.OrderSaga",
             SagaId = sagaId,
             SentUtc = sent ?? Now,
-            ControlQueue = $"{endpoint}.control",
+            ControlQueue = controlCommands ? $"{endpoint}.control" : null,
+            ControlCommands = controlCommands,
             OperationId = operationId,
             TimeoutType = TimeoutEventRules.CarriesDetails(type) ? timeoutType : null,
             DueUtc = TimeoutEventRules.CarriesDetails(type) ? due ?? Now.AddHours(1) : null,

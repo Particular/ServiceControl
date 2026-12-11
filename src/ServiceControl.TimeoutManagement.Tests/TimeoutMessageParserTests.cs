@@ -175,4 +175,37 @@ class TimeoutMessageParserTests
 
         Assert.That(Parse(headers, TestData.RequestedBody()), Is.TypeOf<ParseResult.Understood>());
     }
+
+    [Test]
+    public void An_event_without_control_commands_has_an_empty_control_queue_and_is_understood()
+    {
+        var body = TestData.RequestedBody().Replace("\"controlQueue\":\"Sales.control\"", "\"controlQueue\":\"\",\"controlCommands\":false");
+
+        var understood = Parse(TestData.Headers(SagaTimeoutsProtocol.WireNames.TimeoutRequested), body) as ParseResult.Understood;
+
+        Assert.That(understood, Is.Not.Null);
+        Assert.Multiple(() =>
+        {
+            Assert.That(understood.Event.ControlCommands, Is.False);
+            Assert.That(understood.Event.ControlQueue, Is.Null);
+        });
+    }
+
+    [Test]
+    public void An_absent_control_commands_field_means_true()
+    {
+        var understood = Parse(TestData.Headers(SagaTimeoutsProtocol.WireNames.TimeoutRequested), TestData.RequestedBody()) as ParseResult.Understood;
+
+        Assert.That(understood.Event.ControlCommands, Is.True);
+    }
+
+    [Test]
+    public void An_endpoint_started_event_can_report_that_the_endpoint_takes_no_control_commands()
+    {
+        var body = "{\"endpointName\":\"Sales\",\"hostId\":\"h\",\"sentUtc\":\"2026-12-01T12:00:00Z\",\"protocol\":\"saga-timeouts/1.0\",\"controlCommands\":false}";
+
+        var understood = Parse(TestData.Headers(SagaTimeoutsProtocol.WireNames.EndpointStarted), body) as ParseResult.Understood;
+
+        Assert.That(understood.Event.ControlCommands, Is.False);
+    }
 }

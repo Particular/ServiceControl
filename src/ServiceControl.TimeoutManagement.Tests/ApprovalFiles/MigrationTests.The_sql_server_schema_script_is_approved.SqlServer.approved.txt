@@ -135,3 +135,14 @@ VALUES (N'20261211113107_Initial', N'10.0.16');
 COMMIT;
 GO
 
+BEGIN TRANSACTION;
+ALTER TABLE [EndpointInstances] ADD [ControlCommands] bit NOT NULL DEFAULT CAST(1 AS bit);
+
+ALTER TABLE [ActiveTimeouts] ADD [ControlCommands] bit NOT NULL DEFAULT CAST(1 AS bit);
+
+INSERT INTO [__TimeoutsMigrationsHistory] ([MigrationId], [ProductVersion])
+VALUES (N'20261211155827_AddControlCommands', N'10.0.16');
+
+COMMIT;
+GO
+

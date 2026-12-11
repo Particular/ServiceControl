@@ -62,6 +62,7 @@ sealed class SqlServerTimeoutsDialect(string schema) : TimeoutsSqlDialect(schema
             RequestedChange nvarchar(256) COLLATE DATABASE_DEFAULT NULL,
             ProtocolMajor int NOT NULL,
             ProtocolMinor int NOT NULL,
+            ControlCommands bit NOT NULL DEFAULT 1,
             [Skip] bit NOT NULL DEFAULT 0
         );
         CREATE UNIQUE CLUSTERED INDEX CX_TimeoutBatch ON #TimeoutBatch (Ord);
@@ -111,6 +112,7 @@ sealed class SqlServerTimeoutsDialect(string schema) : TimeoutsSqlDialect(schema
                 LastChangedUtc = w.SentUtc,
                 TerminalUtc = CASE WHEN w.Rnk = 1 THEN w.ReceivedUtc ELSE NULL END,
                 ControlQueue = COALESCE(w.ControlQueue, a.ControlQueue),
+                ControlCommands = w.ControlCommands,
                 Routing = COALESCE(w.Routing, a.Routing),
                 SagaType = COALESCE(a.SagaType, w.SagaType),
                 SagaId = COALESCE(a.SagaId, w.SagaId)
@@ -142,10 +144,10 @@ sealed class SqlServerTimeoutsDialect(string schema) : TimeoutsSqlDialect(schema
 
         new("insert-timeouts", IngestStepKind.StateChange, """
             INSERT INTO $Timeouts (TimeoutId, [Version], [Rank], [State], EndpointName, SagaType, SagaId, TimeoutType, DueUtc, RequestedUtc,
-                                   LastChangedUtc, TerminalUtc, ControlQueue, Routing, MessageId, CorrelationValue, PayloadContentType, Payload, DetailsVersion)
+                                   LastChangedUtc, TerminalUtc, ControlQueue, ControlCommands, Routing, MessageId, CorrelationValue, PayloadContentType, Payload, DetailsVersion)
             SELECT n.TimeoutId, w.[Version], w.Rnk, CASE w.EventType WHEN 2 THEN 1 WHEN 3 THEN 2 ELSE 0 END, w.EndpointName, w.SagaType, w.SagaId,
                    c.TimeoutType, c.DueUtc, n.RequestedUtc, w.SentUtc, CASE WHEN w.Rnk = 1 THEN w.ReceivedUtc ELSE NULL END,
-                   w.ControlQueue, w.Routing, c.MessageId, c.CorrelationValue, c.PayloadContentType, c.Payload, c.[Version]
+                   w.ControlQueue, w.ControlCommands, w.Routing, c.MessageId, c.CorrelationValue, c.PayloadContentType, c.Payload, c.[Version]
             FROM #Net n
             INNER JOIN #TimeoutBatch w ON w.Ord = n.WinnerOrd
             LEFT JOIN #TimeoutBatch c ON c.Ord = n.CarrierOrd
@@ -223,20 +225,20 @@ sealed class SqlServerTimeoutsDialect(string schema) : TimeoutsSqlDialect(schema
 
         new("instances-protocol", IngestStepKind.Other, """
             ;WITH latest AS (
-                SELECT EndpointName, HostId, ProtocolMajor, ProtocolMinor, SentUtc, ReceivedUtc,
+                SELECT EndpointName, HostId, ProtocolMajor, ProtocolMinor, ControlCommands, SentUtc, ReceivedUtc,
                        ROW_NUMBER() OVER (PARTITION BY EndpointName, HostId ORDER BY SentUtc DESC, Ord DESC) AS rn
                 FROM #TimeoutBatch WHERE HostId IS NOT NULL AND (ProtocolMajor > 0 OR ProtocolMinor > 0))
-            UPDATE i SET ProtocolMajor = l.ProtocolMajor, ProtocolMinor = l.ProtocolMinor, LastSentUtc = l.SentUtc
+            UPDATE i SET ProtocolMajor = l.ProtocolMajor, ProtocolMinor = l.ProtocolMinor, ControlCommands = l.ControlCommands, LastSentUtc = l.SentUtc
             FROM $Instances i
             INNER JOIN latest l ON l.EndpointName = i.EndpointName AND l.HostId = i.HostId AND l.rn = 1
             WHERE l.SentUtc > i.LastSentUtc;
 
             ;WITH latest AS (
-                SELECT EndpointName, HostId, ProtocolMajor, ProtocolMinor, SentUtc, ReceivedUtc,
+                SELECT EndpointName, HostId, ProtocolMajor, ProtocolMinor, ControlCommands, SentUtc, ReceivedUtc,
                        ROW_NUMBER() OVER (PARTITION BY EndpointName, HostId ORDER BY SentUtc DESC, Ord DESC) AS rn
                 FROM #TimeoutBatch WHERE HostId IS NOT NULL AND (ProtocolMajor > 0 OR ProtocolMinor > 0))
-            INSERT INTO $Instances (EndpointName, HostId, ProtocolMajor, ProtocolMinor, LastSentUtc, LastReceivedUtc)
-            SELECT l.EndpointName, l.HostId, l.ProtocolMajor, l.ProtocolMinor, l.SentUtc, l.ReceivedUtc
+            INSERT INTO $Instances (EndpointName, HostId, ProtocolMajor, ProtocolMinor, ControlCommands, LastSentUtc, LastReceivedUtc)
+            SELECT l.EndpointName, l.HostId, l.ProtocolMajor, l.ProtocolMinor, l.ControlCommands, l.SentUtc, l.ReceivedUtc
             FROM latest l
             WHERE l.rn = 1 AND NOT EXISTS (SELECT 1 FROM $Instances i WHERE i.EndpointName = l.EndpointName AND i.HostId = l.HostId)
             ORDER BY l.EndpointName, l.HostId;
@@ -268,7 +270,7 @@ sealed class SqlServerTimeoutsDialect(string schema) : TimeoutsSqlDialect(schema
                 TimeoutEventRules.OperationKey(e.OperationId), (object?)e.TimeoutType ?? DBNull.Value, (object?)e.DueUtc ?? DBNull.Value,
                 (object?)e.TimeoutMessageId ?? DBNull.Value, (object?)e.CorrelationValue ?? DBNull.Value,
                 (object?)e.Payload?.ContentType ?? DBNull.Value, (object?)e.Payload?.Bytes ?? DBNull.Value,
-                (object?)e.Reason ?? DBNull.Value, (object?)e.RequestedChange ?? DBNull.Value, e.ProtocolMajor, e.ProtocolMinor);
+                (object?)e.Reason ?? DBNull.Value, (object?)e.RequestedChange ?? DBNull.Value, e.ProtocolMajor, e.ProtocolMinor, e.ControlCommands);
         }
 
         using var bulk = new SqlBulkCopy((SqlConnection)connection, SqlBulkCopyOptions.Default, (SqlTransaction)transaction)
@@ -292,6 +294,6 @@ sealed class SqlServerTimeoutsDialect(string schema) : TimeoutsSqlDialect(schema
         ("SentUtc", typeof(DateTime)), ("ReceivedUtc", typeof(DateTime)), ("ControlQueue", typeof(string)), ("Routing", typeof(string)),
         ("OperationId", typeof(string)), ("OperationKey", typeof(string)), ("TimeoutType", typeof(string)), ("DueUtc", typeof(DateTime)),
         ("MessageId", typeof(string)), ("CorrelationValue", typeof(string)), ("PayloadContentType", typeof(string)), ("Payload", typeof(byte[])),
-        ("Reason", typeof(string)), ("RequestedChange", typeof(string)), ("ProtocolMajor", typeof(int)), ("ProtocolMinor", typeof(int))
+        ("Reason", typeof(string)), ("RequestedChange", typeof(string)), ("ProtocolMajor", typeof(int)), ("ProtocolMinor", typeof(int)), ("ControlCommands", typeof(bool))
     ];
 }

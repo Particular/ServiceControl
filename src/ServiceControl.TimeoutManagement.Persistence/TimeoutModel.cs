@@ -65,6 +65,9 @@ public sealed record TimeoutEvent
 
     public string? ControlQueue { get; init; }
 
+    /// <summary>False when the endpoint reported that it cannot take control commands. Absent on the wire means true.</summary>
+    public bool ControlCommands { get; init; } = true;
+
     public string? Routing { get; init; }
 
     public string? OperationId { get; init; }
@@ -142,6 +145,7 @@ public sealed record TimeoutSummary
     public DateTime? RequestedUtc { get; init; }
     public required DateTime LastChangedUtc { get; init; }
     public string? ControlQueue { get; init; }
+    public bool ControlCommands { get; init; } = true;
     public TimeoutOperationInfo? PendingOperation { get; init; }
 }
 
@@ -245,7 +249,8 @@ public sealed record StartOperationRequest
 
 public sealed record StartOperationResult(StartOperationOutcome Outcome, TimeoutDetails? Timeout, long? StoredVersion);
 
-public sealed record EndpointProtocolInfo(string EndpointName, int Major, int Minor, int InstanceCount);
+/// <summary>The lowest protocol version of the instances of an endpoint, and whether every instance takes control commands.</summary>
+public sealed record EndpointProtocolInfo(string EndpointName, int Major, int Minor, int InstanceCount, bool ControlCommands = true);
 
 public enum ParkReason
 {

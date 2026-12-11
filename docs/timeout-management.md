@@ -82,6 +82,10 @@ Events that carry the details of a timeout (due time, payload, timeout type) upd
 
 For each endpoint instance the component keeps the protocol version of the message sent last. The lowest version over the instances of an endpoint is the one commands are built for.
 
+## Endpoints that take no control commands
+
+Every timeout event and `EndpointStarted` may carry `controlCommands: false`, written only when false, with an empty `controlQueue`. It means the endpoint's persistence does not route control commands or the endpoint opted out. The component stores the value on the timeout, taken from the newest event that changes it, and on the endpoint instance, taken from the message sent last. A timeout is managed only when its own value and the values of all instances of the endpoint are true. A later message of an instance that carries no `controlCommands` field means true, so the next `EndpointStarted` or event from the instance enables management again. The routes answer `422` with reason `controlCommandsUnsupported` and nothing is sent to the endpoint.
+
 ## Storage
 
 SQL Server and PostgreSQL keep the component in the `timeouts` schema, or the schema of `TimeoutManagement/Database/Schema`. The migration history table is `__TimeoutsMigrationsHistory`, so the component migrates apart from the primary. The primary schema and the timeouts schema are independent, and the connection string is the primary's unless `TimeoutManagement/Database/ConnectionString` is set.
@@ -93,7 +97,7 @@ SQL Server and PostgreSQL keep the component in the `timeouts` schema, or the sc
 | `Operations` | Operator requests, written before the command leaves. |
 | `SagaTombstones` | One row per completed saga and endpoint. |
 | `Parked` | Raw messages that need a later version. |
-| `EndpointInstances` | The protocol version of the message each instance sent last. |
+| `EndpointInstances` | The protocol version and the control commands flag of the message each instance sent last. |
 | `Leases`, `ComponentState` | Job leases and the parked-drop counter. |
 
 A batch is copied into a temporary table with bulk copy and applied with set-based statements in one transaction. The batch is reduced to one net change per timeout. SQL Server locks existing rows in key order through a forced loop join, and PostgreSQL takes advisory locks on the sorted timeout and saga keys. A writer that loses a race on a new key, or is a deadlock victim, repeats its batch.
@@ -111,10 +115,10 @@ The routes and response shapes are those of the shared contracts, sections 4 and
 | `GET /api/timeouts/protocol` | `timeouts:view` | Present whenever the component is active. |
 | `GET /api/timeouts` | `timeouts:view` | `Total-Count` header. `sort` is `dueUtc`, `-dueUtc`, `lastChangedUtc` or `-lastChangedUtc`. `perPage` is at most 200. |
 | `GET /api/timeouts/{id}`, `/{id}/history`, `/groups`, `/operations/{operationId}` | `timeouts:view` | |
-| `POST /api/timeouts/{id}/reschedule`, `/cancel`, `/trigger` | `timeouts:manage` | `202` with the operation ID, `409` for a version mismatch, a finished timeout or a pending operation, `422` when the endpoint protocol is unknown or too old, `503` when the receiver is down or the command could not be sent. |
+| `POST /api/timeouts/{id}/reschedule`, `/cancel`, `/trigger` | `timeouts:manage` | `202` with the operation ID, `409` for a version mismatch, a finished timeout or a pending operation, `422` when the endpoint protocol is unknown or too old or the endpoint takes no control commands, `503` when the receiver is down or the command could not be sent. |
 | `POST /api/timeouts/{id}/forget` | `timeouts:manage` | Checks `expectedVersion`, answers `204`, and sends nothing to the endpoint. |
 
-A list item is `failed` when the host's `IFailedTimeoutLookup` names its timeout ID. The primary registers no lookup, because the error stores keep message headers in a JSON column or a document and have no way to find a failed message by one header, so `failed` and `failedMessageId` stay empty. An item that `canManage` is false for carries `cannotManageReason`: `noPermission`, `notPending`, `operationPending`, `controlQueueUnknown`, `endpointProtocolUnknown` or `endpointProtocolUnsupported`.
+A list item is `failed` when the host's `IFailedTimeoutLookup` names its timeout ID. The primary registers no lookup, because the error stores keep message headers in a JSON column or a document and have no way to find a failed message by one header, so `failed` and `failedMessageId` stay empty. An item that `canManage` is false for carries `cannotManageReason`, a sentence for the user. The reasons are no permission, a timeout that is not pending, a pending operation, an endpoint that did not report a control queue, an endpoint whose protocol version is unknown or too old, and an endpoint that takes no control commands ("This endpoint's persistence does not support remote changes").
 
 A request first checks the lowest protocol version of the endpoint's instances against the feature it needs, then records the operation, then dispatches the control command to the endpoint's control queue with the contract headers and the stored routing value. A dispatch failure rejects the operation with `dispatchFailed`. Operations expire after `Retention/Operation`.
 

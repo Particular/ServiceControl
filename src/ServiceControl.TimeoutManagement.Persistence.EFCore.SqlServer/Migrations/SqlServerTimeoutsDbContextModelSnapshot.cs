@@ -47,6 +47,11 @@ namespace ServiceControl.TimeoutManagement.Persistence.EFCore.SqlServer.Migratio
                         .HasColumnType("nvarchar(64)")
                         .UseCollation("Latin1_General_100_BIN2");
 
+                    b.Property<bool>("ControlCommands")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bit")
+                        .HasDefaultValue(true);
+
                     b.Property<DateTime>("LastReceivedUtc")
                         .HasColumnType("datetime2");
 
@@ -170,6 +175,11 @@ namespace ServiceControl.TimeoutManagement.Persistence.EFCore.SqlServer.Migratio
                         .HasMaxLength(64)
                         .HasColumnType("nvarchar(64)")
                         .UseCollation("Latin1_General_100_BIN2");
+
+                    b.Property<bool>("ControlCommands")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bit")
+                        .HasDefaultValue(true);
 
                     b.Property<string>("ControlQueue")
                         .HasMaxLength(400)

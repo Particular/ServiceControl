@@ -47,6 +47,12 @@ class WireContractApprovals
             SagaType = "Sales.OrderSaga", SagaId = "2f9c1a52-5d38-4a5b-8d0e-3b6d5a1c7e90", SentUtc = Sent, ControlQueue = "Sales.control", Routing = "tenant-a",
             TimeoutType = "Sales.OrderTimedOut", DueUtc = Sent.AddHours(1), TimeoutMessageId = "0a1b2c3d4e5f60718293a4b5c6d7e8fa", CorrelationValue = "order-1", Payload = Payload
         }, SagaTimeoutsJsonContext.Default.WireTimeoutRequested)), null),
+        (WireNames.TimeoutRequested + ".noControlCommands", Event(WireNames.TimeoutRequested, JsonSerializer.SerializeToUtf8Bytes(new WireTimeoutRequested
+        {
+            TimeoutId = "0a1b2c3d4e5f60718293a4b5c6d7e8f9", Version = 1, EndpointName = "Sales", HostId = "6f1d3f0e-2c5b-4f55-9d41-0b7d0f7a9e11",
+            SagaType = "Sales.OrderSaga", SagaId = "2f9c1a52-5d38-4a5b-8d0e-3b6d5a1c7e90", SentUtc = Sent, ControlQueue = string.Empty, ControlCommands = false,
+            TimeoutType = "Sales.OrderTimedOut", DueUtc = Sent.AddHours(1), TimeoutMessageId = "0a1b2c3d4e5f60718293a4b5c6d7e8fa", CorrelationValue = "order-1", Payload = Payload
+        }, SagaTimeoutsJsonContext.Default.WireTimeoutRequested)), null),
         (WireNames.TimeoutRescheduled, Event(WireNames.TimeoutRescheduled, JsonSerializer.SerializeToUtf8Bytes(new WireTimeoutRescheduled
         {
             TimeoutId = "0a1b2c3d4e5f60718293a4b5c6d7e8f9", Version = 2, EndpointName = "Sales", HostId = "6f1d3f0e-2c5b-4f55-9d41-0b7d0f7a9e11",
@@ -84,6 +90,7 @@ class WireContractApprovals
         body);
 
     [TestCase(WireNames.TimeoutRequested, "TimeoutRequested")]
+    [TestCase(WireNames.TimeoutRequested + ".noControlCommands", "TimeoutRequested.noControlCommands")]
     [TestCase(WireNames.TimeoutRescheduled, "TimeoutRescheduled")]
     [TestCase(WireNames.TimeoutCanceled, "TimeoutCanceled")]
     [TestCase(WireNames.TimeoutTriggered, "TimeoutTriggered")]
