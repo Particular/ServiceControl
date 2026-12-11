@@ -3,7 +3,7 @@ namespace ServiceControl.TimeoutManagement.Ingestion;
 using NServiceBus.Transport;
 
 /// <summary>What the ingestion watchdog last reported, for the health check, and the dispatcher of the receiving infrastructure while it runs.</summary>
-sealed class TimeoutIngestionState
+public sealed class TimeoutIngestionState
 {
     public string? LastFailure { get; private set; }
 

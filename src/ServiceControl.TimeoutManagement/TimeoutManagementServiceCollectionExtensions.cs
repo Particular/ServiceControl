@@ -31,6 +31,7 @@ public static class TimeoutManagementServiceCollectionExtensions
 
         services.AddSingleton<TimeoutIngestionState>();
         services.AddSingleton<TimeoutBatchProcessor>();
+        services.AddSingleton<Commands.TimeoutCommandService>();
 
         // The host starts hosted services in registration order: parked messages are replayed before the receiver starts.
         services.AddHostedService<ParkedMessageReplayService>();

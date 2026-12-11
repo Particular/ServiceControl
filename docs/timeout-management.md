@@ -99,3 +99,19 @@ A batch is copied into a temporary table with bulk copy and applied with set-bas
 History retention differs by database. SQL Server clusters history on the receive time and deletes `Retention/BatchSize` rows at a time from the head of the key, so deletes stay away from ingestion at the tail. PostgreSQL partitions history by receive day. Ingestion creates the partitions it needs, and retention detaches and drops a partition when its whole day is older than `Retention/History`, so the effective history retention rounds up to a day. Finished timeouts, tombstones, operations and instances are deleted in batches on both. Overdue is never stored: a pending timeout is overdue when it is due more than `OverdueGracePeriod` ago.
 
 Retention, partition removal and parked replay claim a lease row before they run, so several hosts can share the database. The persistence tests run one set of tests against the in-memory store and both databases, see [testing persistence](testing-persistence.md).
+
+## API
+
+The routes and response shapes are those of the shared contracts, sections 4 and 4.1. Property names are pinned with `JsonPropertyName` in camelCase, because the primary serializes snake_case by default, and null optional properties are left out.
+
+| Route | Permission | Notes |
+| --- | --- | --- |
+| `GET /api/timeouts/protocol` | `timeouts:view` | Present whenever the component is active. |
+| `GET /api/timeouts` | `timeouts:view` | `Total-Count` header. `sort` is `dueUtc`, `-dueUtc`, `lastChangedUtc` or `-lastChangedUtc`. `perPage` is at most 200. |
+| `GET /api/timeouts/{id}`, `/{id}/history`, `/groups`, `/operations/{operationId}` | `timeouts:view` | |
+| `POST /api/timeouts/{id}/reschedule`, `/cancel`, `/trigger` | `timeouts:manage` | `202` with the operation ID, `409` for a version mismatch, a finished timeout or a pending operation, `422` when the endpoint protocol is unknown or too old, `503` when the receiver is down or the command could not be sent. |
+| `POST /api/timeouts/{id}/forget` | `timeouts:manage` | Checks `expectedVersion`, answers `204`, and sends nothing to the endpoint. |
+
+A list item is `failed` when the host's `IFailedTimeoutLookup` names its timeout ID. The primary registers no lookup yet, so `failed` and `failedMessageId` stay empty. An item that `canManage` is false for carries `cannotManageReason`: `noPermission`, `notPending`, `operationPending`, `controlQueueUnknown`, `endpointProtocolUnknown` or `endpointProtocolUnsupported`.
+
+A request first checks the lowest protocol version of the endpoint's instances against the feature it needs, then records the operation, then dispatches the control command to the endpoint's control queue with the contract headers and the stored routing value. A dispatch failure rejects the operation with `dispatchFailed`. Operations expire after `Retention/Operation`.

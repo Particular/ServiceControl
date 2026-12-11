@@ -42,16 +42,17 @@ public interface ITimeoutManagementDatabaseMigrator
 }
 
 /// <summary>
-/// Lets the host tell the component which timeouts have a failed message in the error store. The component
-/// does not read the error store, so the host supplies this when it has one.
+/// Lets the host tell the component which timeouts have a failed message in the error store, and the ID of that failed message.
+/// The component does not read the error store, so the host supplies this when it has one.
 /// </summary>
 public interface IFailedTimeoutLookup
 {
-    Task<IReadOnlyCollection<string>> GetFailedTimeoutIds(CancellationToken cancellationToken = default);
+    /// <summary>Timeout ID to failed message ID. The failed message ID may be null when the host cannot link to it.</summary>
+    Task<IReadOnlyDictionary<string, string?>> GetFailedTimeouts(CancellationToken cancellationToken = default);
 }
 
 public sealed class NoFailedTimeoutLookup : IFailedTimeoutLookup
 {
-    public Task<IReadOnlyCollection<string>> GetFailedTimeoutIds(CancellationToken cancellationToken = default) =>
-        Task.FromResult<IReadOnlyCollection<string>>([]);
+    public Task<IReadOnlyDictionary<string, string?>> GetFailedTimeouts(CancellationToken cancellationToken = default) =>
+        Task.FromResult<IReadOnlyDictionary<string, string?>>(new Dictionary<string, string?>());
 }
