@@ -44,6 +44,8 @@ The `GooglePubSub` tests read their connection string from `ServiceControl_Trans
 
 Each job sets `ResourceNamePrefix` to a prefix built from the run ID, the attempt, and the operating system, so that parallel jobs do not share resources. The last step deletes every subscription and topic with that prefix, even when the tests fail.
 
+A run killed before that step leaves its resources behind. The nightly `Cleanup leaked test resources` workflow ([`clean-s3-buckets.yml`](../.github/workflows/clean-s3-buckets.yml)) deletes them, together with those of the [container smoke tests](container-smoke-tests.md). Pub/Sub records no creation time for topics and subscriptions, so the workflow cannot select them by age. Instead it reads the run ID from the `gha-<run id>-` or `gha-sct-<run id>-` prefix, and deletes a resource only when that run exists in this repository and has completed. It skips the resources of a run that is still queued or in progress, so it cannot remove what a running job uses. It also skips run IDs that this repository does not know: GitHub run IDs are unique across repositories, so those resources may belong to another repository that uses the same project.
+
 The test fixtures run in parallel, because each test waits on Pub/Sub administration calls. The shared fixtures reuse fixed names such as `TransportTestDispatcher`, so each fixture adds a segment derived from its class name to the configured prefix. The configured prefix stays at the start of every resource name, so the cleanup step still finds them. More concurrent fixtures create more topics and subscriptions at once; Pub/Sub allows 100 administration operations per second per project.
 
 To run the tests locally against the emulator:

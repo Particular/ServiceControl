@@ -1,4 +1,4 @@
-name: Cleanup S3 message body buckets
+name: Cleanup leaked test resources
 on:
   schedule:
     - cron: "30 0 * * *" # Daily, after the Amazon SQS cleanup at midnight UTC
@@ -32,3 +32,65 @@ jobs:
             if ($LASTEXITCODE -ne 0) { $failed += $bucket.Name }
           }
           if ($failed) { throw "Could not delete: $($failed -join ', ')" }
+
+  pubsub:
+    name: Delete leaked Pub/Sub resources
+    runs-on: ubuntu-latest
+    permissions:
+      # Look up the runs that created the resources
+      actions: read
+      # Google Cloud workload identity federation
+      id-token: write
+    steps:
+      - name: Authenticate to Google Cloud
+        uses: google-github-actions/auth@v3.0.0
+        with:
+          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.GCP_SERVICE_ACCOUNT }}
+      - name: Setup Google Cloud SDK
+        uses: google-github-actions/setup-gcloud@v3.0.1
+      # See docs/testing.md#google-cloud-pubsub for why this checks the run instead of the resource's age
+      - name: Delete topics and subscriptions of finished runs
+        env:
+          GOOGLE_CLOUD_PROJECT: ${{ vars.GOOGLE_CLOUD_PROJECT }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if ([string]::IsNullOrWhiteSpace($Env:GOOGLE_CLOUD_PROJECT)) { throw 'The GOOGLE_CLOUD_PROJECT variable is required.' }
+
+          # CI uses gha-<run id>-<attempt>-<os>- and the container smoke tests gha-sct-<run id>-<attempt>-
+          $pattern = '^gha-(?:sct-)?(\d+)-\d+-'
+
+          $names = @{}
+          foreach ($kind in 'subscriptions', 'topics') {
+            $names[$kind] = @(gcloud pubsub $kind list --project=$Env:GOOGLE_CLOUD_PROJECT --filter="name:gha-" --format="value(name.basename())" --verbosity=error | Where-Object { $_ -match $pattern })
+            if ($LASTEXITCODE -ne 0) { throw "Could not list the Pub/Sub $kind." }
+          }
+
+          $runIds = @($names['subscriptions'] + $names['topics'] | ForEach-Object { if ($_ -match $pattern) { $Matches[1] } } | Sort-Object -Unique)
+          Write-Output "Found $($names['subscriptions'].Count) subscriptions and $($names['topics'].Count) topics from $($runIds.Count) runs"
+
+          $finished = @{}
+          foreach ($runId in $runIds) {
+            $status = gh api "repos/$Env:GITHUB_REPOSITORY/actions/runs/$runId" --jq .status 2>$null
+            if ($LASTEXITCODE -ne 0) {
+              # Run IDs are unique across GitHub, so the resources may belong to a run of another repository
+              Write-Output "Skipping run ${runId}: not found in $Env:GITHUB_REPOSITORY"
+            } elseif ($status -ne 'completed') {
+              Write-Output "Skipping run ${runId}: $status"
+            } else {
+              $finished[$runId] = $true
+            }
+          }
+
+          # Subscriptions first, so no topic is deleted while a subscription still refers to it
+          $failed = @()
+          foreach ($kind in 'subscriptions', 'topics') {
+            $toDelete = @($names[$kind] | Where-Object { $_ -match $pattern -and $finished.ContainsKey($Matches[1]) })
+            Write-Output "Deleting $($toDelete.Count) $kind"
+            for ($i = 0; $i -lt $toDelete.Count; $i += 100) {
+              $batch = @($toDelete[$i..([Math]::Min($i + 99, $toDelete.Count - 1))])
+              gcloud pubsub $kind delete @batch --project=$Env:GOOGLE_CLOUD_PROJECT --quiet --verbosity=error
+              if ($LASTEXITCODE -ne 0) { $failed += $batch }
+            }
+          }
+          if ($failed) { throw "Deleting failed for some or all of: $($failed -join ', ')" }
