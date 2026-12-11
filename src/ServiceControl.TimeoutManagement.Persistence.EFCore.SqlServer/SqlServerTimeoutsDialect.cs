@@ -85,11 +85,13 @@ sealed class SqlServerTimeoutsDialect(string schema) : TimeoutsSqlDialect(schema
                 SELECT * FROM #TimeoutBatch WHERE [Skip] = 0 AND TimeoutId IS NOT NULL AND EventType IN (0, 1, 2, 3)
             ),
             w AS (SELECT Ord, TimeoutId, ROW_NUMBER() OVER (PARTITION BY TimeoutId ORDER BY [Version] DESC, Rnk DESC, Ord ASC) AS rn FROM st),
-            c AS (SELECT Ord, TimeoutId, ROW_NUMBER() OVER (PARTITION BY TimeoutId ORDER BY [Version] DESC, Ord ASC) AS rn FROM st WHERE EventType IN (0, 1))
-            SELECT w.TimeoutId, w.Ord AS WinnerOrd, c.Ord AS CarrierOrd,
-                   (SELECT MIN(r.SentUtc) FROM st r WHERE r.TimeoutId = w.TimeoutId AND r.EventType = 0) AS RequestedUtc
+            c AS (SELECT Ord, TimeoutId, ROW_NUMBER() OVER (PARTITION BY TimeoutId ORDER BY [Version] DESC, Ord ASC) AS rn FROM st WHERE EventType IN (0, 1)),
+            q AS (SELECT Ord, TimeoutId, SentUtc, ROW_NUMBER() OVER (PARTITION BY TimeoutId ORDER BY SentUtc ASC, Ord ASC) AS rn FROM st WHERE EventType = 0)
+            SELECT w.TimeoutId, w.Ord AS WinnerOrd, c.Ord AS CarrierOrd, q.Ord AS RequestOrd, q.SentUtc AS RequestedUtc
             INTO #Net
-            FROM w LEFT JOIN c ON c.TimeoutId = w.TimeoutId AND c.rn = 1
+            FROM w
+            LEFT JOIN c ON c.TimeoutId = w.TimeoutId AND c.rn = 1
+            LEFT JOIN q ON q.TimeoutId = w.TimeoutId AND q.rn = 1
             WHERE w.rn = 1;
 
             CREATE UNIQUE CLUSTERED INDEX CX_Net ON #Net (TimeoutId);
@@ -102,6 +104,22 @@ sealed class SqlServerTimeoutsDialect(string schema) : TimeoutsSqlDialect(schema
             INNER LOOP JOIN $Timeouts a WITH (UPDLOCK, ROWLOCK) ON a.TimeoutId = n.TimeoutId
             ORDER BY n.TimeoutId
             OPTION (FORCE ORDER);
+            """),
+
+        // Rows are inserted before they are updated. A row that another writer inserted since the lock step makes the insert skip it, and the updates
+        // below then apply this batch to that row, so no change of a batch is dropped whichever writer inserted first.
+        new("insert-timeouts", IngestStepKind.StateChange, """
+            INSERT INTO $Timeouts (TimeoutId, [Version], [Rank], [State], EndpointName, SagaType, SagaId, TimeoutType, DueUtc, RequestedUtc,
+                                   LastChangedUtc, TerminalUtc, ControlQueue, ControlCommands, Routing, MessageId, CorrelationValue, PayloadContentType, Payload, DetailsVersion)
+            SELECT n.TimeoutId, w.[Version], w.Rnk, CASE w.EventType WHEN 2 THEN 1 WHEN 3 THEN 2 ELSE 0 END, w.EndpointName, w.SagaType, w.SagaId,
+                   c.TimeoutType, c.DueUtc, n.RequestedUtc, w.SentUtc, CASE WHEN w.Rnk = 1 THEN w.ReceivedUtc ELSE NULL END,
+                   w.ControlQueue, w.ControlCommands, w.Routing, c.MessageId, COALESCE(r.CorrelationValue, c.CorrelationValue), c.PayloadContentType, c.Payload, c.[Version]
+            FROM #Net n
+            INNER JOIN #TimeoutBatch w ON w.Ord = n.WinnerOrd
+            LEFT JOIN #TimeoutBatch c ON c.Ord = n.CarrierOrd
+            LEFT JOIN #TimeoutBatch r ON r.Ord = n.RequestOrd
+            WHERE NOT EXISTS (SELECT 1 FROM $Timeouts a WHERE a.TimeoutId = n.TimeoutId)
+            ORDER BY n.TimeoutId;
             """),
 
         new("update-state", IngestStepKind.StateChange, """
@@ -127,7 +145,7 @@ sealed class SqlServerTimeoutsDialect(string schema) : TimeoutsSqlDialect(schema
                 TimeoutType = c.TimeoutType,
                 DueUtc = c.DueUtc,
                 MessageId = c.MessageId,
-                CorrelationValue = COALESCE(c.CorrelationValue, a.CorrelationValue),
+                CorrelationValue = COALESCE(a.CorrelationValue, c.CorrelationValue),
                 PayloadContentType = c.PayloadContentType,
                 Payload = c.Payload,
                 DetailsVersion = c.[Version]
@@ -136,23 +154,14 @@ sealed class SqlServerTimeoutsDialect(string schema) : TimeoutsSqlDialect(schema
             INNER JOIN #TimeoutBatch c ON c.Ord = n.CarrierOrd
             WHERE a.DetailsVersion IS NULL OR c.[Version] > a.DetailsVersion;
 
-            UPDATE a SET RequestedUtc = n.RequestedUtc
+            -- What only the request carries is merged from the request whatever its version and whenever it arrives.
+            UPDATE a SET
+                RequestedUtc = COALESCE(a.RequestedUtc, n.RequestedUtc),
+                CorrelationValue = COALESCE(a.CorrelationValue, r.CorrelationValue)
             FROM $Timeouts a
             INNER JOIN #Net n ON n.TimeoutId = a.TimeoutId
-            WHERE a.RequestedUtc IS NULL AND n.RequestedUtc IS NOT NULL;
-            """),
-
-        new("insert-timeouts", IngestStepKind.StateChange, """
-            INSERT INTO $Timeouts (TimeoutId, [Version], [Rank], [State], EndpointName, SagaType, SagaId, TimeoutType, DueUtc, RequestedUtc,
-                                   LastChangedUtc, TerminalUtc, ControlQueue, ControlCommands, Routing, MessageId, CorrelationValue, PayloadContentType, Payload, DetailsVersion)
-            SELECT n.TimeoutId, w.[Version], w.Rnk, CASE w.EventType WHEN 2 THEN 1 WHEN 3 THEN 2 ELSE 0 END, w.EndpointName, w.SagaType, w.SagaId,
-                   c.TimeoutType, c.DueUtc, n.RequestedUtc, w.SentUtc, CASE WHEN w.Rnk = 1 THEN w.ReceivedUtc ELSE NULL END,
-                   w.ControlQueue, w.ControlCommands, w.Routing, c.MessageId, c.CorrelationValue, c.PayloadContentType, c.Payload, c.[Version]
-            FROM #Net n
-            INNER JOIN #TimeoutBatch w ON w.Ord = n.WinnerOrd
-            LEFT JOIN #TimeoutBatch c ON c.Ord = n.CarrierOrd
-            WHERE NOT EXISTS (SELECT 1 FROM $Timeouts a WHERE a.TimeoutId = n.TimeoutId)
-            ORDER BY n.TimeoutId;
+            LEFT JOIN #TimeoutBatch r ON r.Ord = n.RequestOrd
+            WHERE (a.RequestedUtc IS NULL AND n.RequestedUtc IS NOT NULL) OR (a.CorrelationValue IS NULL AND r.CorrelationValue IS NOT NULL);
             """),
 
         // A completion ends the pending timeouts of the saga, and records the tombstone that makes later requests harmless.

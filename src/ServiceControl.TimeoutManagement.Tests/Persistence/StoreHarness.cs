@@ -21,6 +21,7 @@ sealed class StoreHarness : IAsyncDisposable
         this.cleanup = cleanup;
     }
 
+    public IServiceProvider Provider => provider;
     public ITimeoutManagementStore Store => provider.GetRequiredService<ITimeoutManagementStore>();
     public IParkedMessageStore Parked => provider.GetRequiredService<IParkedMessageStore>();
     public ITimeoutMaintenanceStore Maintenance => provider.GetRequiredService<ITimeoutMaintenanceStore>();

@@ -139,6 +139,7 @@ public sealed class InMemoryTimeoutManagementStore : ITimeoutManagementStore, IP
                 }
 
                 row.RequestedUtc ??= requestedUtc;
+                row.CorrelationValue ??= group.Where(x => x.e.EventType == TimeoutEventType.Requested).OrderBy(x => x.e.SentUtc).ThenBy(x => x.index).Select(x => x.e.CorrelationValue).FirstOrDefault(v => v is not null);
 
                 if (carrier is not null && (row.DetailsVersion is null || carrier.Version > row.DetailsVersion))
                 {
@@ -146,7 +147,6 @@ public sealed class InMemoryTimeoutManagementStore : ITimeoutManagementStore, IP
                     row.TimeoutType = carrier.TimeoutType;
                     row.DueUtc = carrier.DueUtc;
                     row.MessageId = carrier.TimeoutMessageId;
-                    row.CorrelationValue = carrier.CorrelationValue ?? row.CorrelationValue;
                     row.Payload = carrier.Payload;
                 }
             }
@@ -248,13 +248,13 @@ public sealed class InMemoryTimeoutManagementStore : ITimeoutManagementStore, IP
             var failed = query.FailedTimeoutIds.ToHashSet(StringComparer.Ordinal);
             var cutoff = query.NowUtc - query.OverdueGracePeriod;
 
-            IEnumerable<Row> q = rows.Values.Where(r => r.State == TimeoutState.Pending);
+            IEnumerable<Row> q = rows.Values;
             q = query.Status switch
             {
-                TimeoutStatusFilter.Failed => q.Where(r => failed.Contains(r.TimeoutId)),
-                TimeoutStatusFilter.Pending => q.Where(r => !failed.Contains(r.TimeoutId) && (r.DueUtc is null || r.DueUtc >= cutoff)),
-                TimeoutStatusFilter.Overdue => q.Where(r => !failed.Contains(r.TimeoutId) && r.DueUtc < cutoff),
-                TimeoutStatusFilter.All => q,
+                TimeoutStatusFilter.Failed => q.Where(r => r.State == TimeoutState.Pending && failed.Contains(r.TimeoutId)),
+                TimeoutStatusFilter.Pending => q.Where(r => r.State == TimeoutState.Pending && !failed.Contains(r.TimeoutId) && (r.DueUtc is null || r.DueUtc >= cutoff)),
+                TimeoutStatusFilter.Overdue => q.Where(r => r.State == TimeoutState.Pending && !failed.Contains(r.TimeoutId) && r.DueUtc < cutoff),
+                TimeoutStatusFilter.All => q.Where(r => r.State != TimeoutState.Forgotten),
                 _ => throw new ArgumentOutOfRangeException(nameof(query), query.Status, null)
             };
 
@@ -345,8 +345,9 @@ public sealed class InMemoryTimeoutManagementStore : ITimeoutManagementStore, IP
 
             IReadOnlyList<TimeoutHistoryEntry> entries = history
                 .Where(h => h.TimeoutId == timeoutId)
-                .OrderBy(h => h.Version)
-                .ThenBy(h => h.SentUtc)
+                .OrderBy(h => h.SentUtc)
+                .ThenBy(h => h.Version)
+                .ThenBy(h => h.EventType)
                 .Select(h => new TimeoutHistoryEntry(h.EventType, h.Version, h.SentUtc, h.ReceivedUtc, h.DueUtc, h.OperationId, h.Reason, h.RequestedChange))
                 .ToList();
             return Task.FromResult<IReadOnlyList<TimeoutHistoryEntry>?>(entries);

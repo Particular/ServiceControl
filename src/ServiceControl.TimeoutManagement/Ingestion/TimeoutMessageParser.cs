@@ -220,20 +220,25 @@ static class TimeoutMessageParser
 
     static TimeoutEvent Common(WireTimeoutEvent m, TimeoutEventType type, ProtocolVersion version, DateTime receivedUtc)
     {
-        if (m.Version < 1)
+        // A rejection reports the stored version when the endpoint knows it and 0 when it does not, for example for a timeout it cannot find
+        // (contract 2.2). The version of a rejection never takes part in ordering, so 0 is accepted there and only there.
+        var rejection = type == TimeoutEventType.ChangeRejected;
+
+        if (m.Version < (rejection ? 0 : 1))
         {
-            throw new InvalidTimeoutEventException("The version of a timeout starts at 1.");
+            throw new InvalidTimeoutEventException(rejection ? "The version of a rejection is not negative." : "The version of a timeout starts at 1.");
         }
 
+        // An endpoint that rejects a change may not know the saga, so what describes the saga is optional on a rejection.
         return new TimeoutEvent
         {
             EventType = type,
             TimeoutId = Limit(m.TimeoutId, TimeoutFieldLimits.Id, "timeoutId"),
             Version = m.Version,
             EndpointName = Limit(m.EndpointName, TimeoutFieldLimits.Name, "endpointName"),
-            HostId = Limit(m.HostId, TimeoutFieldLimits.Id, "hostId"),
-            SagaType = Limit(m.SagaType, TimeoutFieldLimits.Name, "sagaType"),
-            SagaId = Limit(m.SagaId, TimeoutFieldLimits.Id, "sagaId"),
+            HostId = rejection ? LimitOptional(m.HostId, TimeoutFieldLimits.Id, "hostId") : Limit(m.HostId, TimeoutFieldLimits.Id, "hostId"),
+            SagaType = rejection ? LimitOptional(m.SagaType, TimeoutFieldLimits.Name, "sagaType") : Limit(m.SagaType, TimeoutFieldLimits.Name, "sagaType"),
+            SagaId = rejection ? LimitOptional(m.SagaId, TimeoutFieldLimits.Id, "sagaId") : Limit(m.SagaId, TimeoutFieldLimits.Id, "sagaId"),
             SentUtc = m.SentUtc.UtcDateTime,
             ControlQueue = LimitOptional(m.ControlQueue, TimeoutFieldLimits.Queue, "controlQueue"),
             ControlCommands = m.ControlCommands ?? true,

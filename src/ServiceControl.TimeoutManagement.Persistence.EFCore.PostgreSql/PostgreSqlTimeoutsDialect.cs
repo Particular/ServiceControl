@@ -109,12 +109,28 @@ sealed class PostgreSqlTimeoutsDialect(string schema) : TimeoutsSqlDialect(schem
                     SELECT * FROM timeout_batch WHERE NOT skip AND timeout_id IS NOT NULL AND event_type IN (0, 1, 2, 3)
                 ),
                 w AS (SELECT ord, timeout_id, ROW_NUMBER() OVER (PARTITION BY timeout_id ORDER BY version DESC, rnk DESC, ord ASC) AS rn FROM st),
-                c AS (SELECT ord, timeout_id, ROW_NUMBER() OVER (PARTITION BY timeout_id ORDER BY version DESC, ord ASC) AS rn FROM st WHERE event_type IN (0, 1))
-                SELECT w.timeout_id, w.ord AS winner_ord, c.ord AS carrier_ord,
-                       (SELECT MIN(r.sent_utc) FROM st r WHERE r.timeout_id = w.timeout_id AND r.event_type = 0) AS requested_utc
-                FROM w LEFT JOIN c ON c.timeout_id = w.timeout_id AND c.rn = 1
+                c AS (SELECT ord, timeout_id, ROW_NUMBER() OVER (PARTITION BY timeout_id ORDER BY version DESC, ord ASC) AS rn FROM st WHERE event_type IN (0, 1)),
+                q AS (SELECT ord, timeout_id, sent_utc, ROW_NUMBER() OVER (PARTITION BY timeout_id ORDER BY sent_utc ASC, ord ASC) AS rn FROM st WHERE event_type = 0)
+                SELECT w.timeout_id, w.ord AS winner_ord, c.ord AS carrier_ord, q.ord AS request_ord, q.sent_utc AS requested_utc
+                FROM w
+                LEFT JOIN c ON c.timeout_id = w.timeout_id AND c.rn = 1
+                LEFT JOIN q ON q.timeout_id = w.timeout_id AND q.rn = 1
                 WHERE w.rn = 1;
                 CREATE INDEX ON net (timeout_id);
+                """),
+
+            new("insert-timeouts", IngestStepKind.StateChange, """
+                INSERT INTO $Timeouts ("TimeoutId", "Version", "Rank", "State", "EndpointName", "SagaType", "SagaId", "TimeoutType", "DueUtc", "RequestedUtc",
+                                       "LastChangedUtc", "TerminalUtc", "ControlQueue", "ControlCommands", "Routing", "MessageId", "CorrelationValue", "PayloadContentType", "Payload", "DetailsVersion")
+                SELECT n.timeout_id, w.version, w.rnk, CASE w.event_type WHEN 2 THEN 1 WHEN 3 THEN 2 ELSE 0 END, w.endpoint_name, w.saga_type, w.saga_id,
+                       c.timeout_type, c.due_utc, n.requested_utc, w.sent_utc, CASE WHEN w.rnk = 1 THEN w.received_utc ELSE NULL END,
+                       w.control_queue, w.control_commands, w.routing, c.message_id, COALESCE(r.correlation_value, c.correlation_value), c.payload_content_type, c.payload, c.version
+                FROM net n
+                INNER JOIN timeout_batch w ON w.ord = n.winner_ord
+                LEFT JOIN timeout_batch c ON c.ord = n.carrier_ord
+                LEFT JOIN timeout_batch r ON r.ord = n.request_ord
+                WHERE NOT EXISTS (SELECT 1 FROM $Timeouts a WHERE a."TimeoutId" = n.timeout_id)
+                ORDER BY n.timeout_id;
                 """),
 
             new("update-state", IngestStepKind.StateChange, """
@@ -140,7 +156,7 @@ sealed class PostgreSqlTimeoutsDialect(string schema) : TimeoutsSqlDialect(schem
                     "TimeoutType" = c.timeout_type,
                     "DueUtc" = c.due_utc,
                     "MessageId" = c.message_id,
-                    "CorrelationValue" = COALESCE(c.correlation_value, a."CorrelationValue"),
+                    "CorrelationValue" = COALESCE(a."CorrelationValue", c.correlation_value),
                     "PayloadContentType" = c.payload_content_type,
                     "Payload" = c.payload,
                     "DetailsVersion" = c.version
@@ -148,22 +164,14 @@ sealed class PostgreSqlTimeoutsDialect(string schema) : TimeoutsSqlDialect(schem
                 INNER JOIN timeout_batch c ON c.ord = n.carrier_ord
                 WHERE n.timeout_id = a."TimeoutId" AND (a."DetailsVersion" IS NULL OR c.version > a."DetailsVersion");
 
-                UPDATE $Timeouts a SET "RequestedUtc" = n.requested_utc
+                -- What only the request carries is merged from the request whatever its version and whenever it arrives.
+                UPDATE $Timeouts a SET
+                    "RequestedUtc" = COALESCE(a."RequestedUtc", n.requested_utc),
+                    "CorrelationValue" = COALESCE(a."CorrelationValue", r.correlation_value)
                 FROM net n
-                WHERE n.timeout_id = a."TimeoutId" AND a."RequestedUtc" IS NULL AND n.requested_utc IS NOT NULL;
-                """),
-
-            new("insert-timeouts", IngestStepKind.StateChange, """
-                INSERT INTO $Timeouts ("TimeoutId", "Version", "Rank", "State", "EndpointName", "SagaType", "SagaId", "TimeoutType", "DueUtc", "RequestedUtc",
-                                       "LastChangedUtc", "TerminalUtc", "ControlQueue", "ControlCommands", "Routing", "MessageId", "CorrelationValue", "PayloadContentType", "Payload", "DetailsVersion")
-                SELECT n.timeout_id, w.version, w.rnk, CASE w.event_type WHEN 2 THEN 1 WHEN 3 THEN 2 ELSE 0 END, w.endpoint_name, w.saga_type, w.saga_id,
-                       c.timeout_type, c.due_utc, n.requested_utc, w.sent_utc, CASE WHEN w.rnk = 1 THEN w.received_utc ELSE NULL END,
-                       w.control_queue, w.control_commands, w.routing, c.message_id, c.correlation_value, c.payload_content_type, c.payload, c.version
-                FROM net n
-                INNER JOIN timeout_batch w ON w.ord = n.winner_ord
-                LEFT JOIN timeout_batch c ON c.ord = n.carrier_ord
-                WHERE NOT EXISTS (SELECT 1 FROM $Timeouts a WHERE a."TimeoutId" = n.timeout_id)
-                ORDER BY n.timeout_id;
+                LEFT JOIN timeout_batch r ON r.ord = n.request_ord
+                WHERE n.timeout_id = a."TimeoutId"
+                  AND ((a."RequestedUtc" IS NULL AND n.requested_utc IS NOT NULL) OR (a."CorrelationValue" IS NULL AND r.correlation_value IS NOT NULL));
                 """),
 
             new("tombstones", IngestStepKind.Other, """

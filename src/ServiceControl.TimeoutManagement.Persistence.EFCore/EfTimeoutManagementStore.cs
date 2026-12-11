@@ -21,6 +21,9 @@ public sealed class EfTimeoutManagementStore(ITimeoutsDbContextFactory contextFa
     : ITimeoutManagementStore, IParkedMessageStore, ITimeoutMaintenanceStore
 {
     const int MaxIngestAttempts = 5;
+
+    /// <summary>Called inside the ingest transaction after the staging and after each statement of the script. Tests use it to hold one writer still while another one runs.</summary>
+    internal Func<string, Task>? AfterIngestStep { get; set; }
     const string ParkedDroppedKey = "parked-dropped";
 
     // ---------------------------------------------------------------- ingest
@@ -63,6 +66,11 @@ public sealed class EfTimeoutManagementStore(ITimeoutsDbContextFactory contextFa
 
             await dialect.Stage(connection, dbTransaction, events, token).ConfigureAwait(false);
 
+            if (AfterIngestStep is { } afterStage)
+            {
+                await afterStage("stage").ConfigureAwait(false);
+            }
+
             var stateChanges = 0;
             var history = 0;
             var operations = 0;
@@ -75,6 +83,11 @@ public sealed class EfTimeoutManagementStore(ITimeoutsDbContextFactory contextFa
                 command.CommandTimeout = db.Database.GetCommandTimeout() ?? 30;
 
                 var rows = await command.ExecuteNonQueryAsync(token).ConfigureAwait(false);
+
+                if (AfterIngestStep is { } afterStep)
+                {
+                    await afterStep(step.Name).ConfigureAwait(false);
+                }
 
                 switch (step.Kind)
                 {
@@ -119,14 +132,15 @@ public sealed class EfTimeoutManagementStore(ITimeoutsDbContextFactory contextFa
         var cutoff = query.NowUtc - query.OverdueGracePeriod;
         var failed = query.FailedTimeoutIds.ToList();
 
-        IQueryable<TimeoutEntity> timeouts = db.Timeouts.AsNoTracking().Where(t => t.State == (byte)TimeoutState.Pending);
+        IQueryable<TimeoutEntity> timeouts = db.Timeouts.AsNoTracking();
 
+        // All is the active timeouts and the finished ones that retention still keeps. A forgotten timeout is no longer ServiceControl's.
         timeouts = query.Status switch
         {
-            TimeoutStatusFilter.Failed => timeouts.Where(t => failed.Contains(t.TimeoutId)),
-            TimeoutStatusFilter.Pending => timeouts.Where(t => (t.DueUtc == null || t.DueUtc >= cutoff) && !failed.Contains(t.TimeoutId)),
-            TimeoutStatusFilter.Overdue => timeouts.Where(t => t.DueUtc < cutoff && !failed.Contains(t.TimeoutId)),
-            TimeoutStatusFilter.All => timeouts,
+            TimeoutStatusFilter.Failed => timeouts.Where(t => t.State == (byte)TimeoutState.Pending && failed.Contains(t.TimeoutId)),
+            TimeoutStatusFilter.Pending => timeouts.Where(t => t.State == (byte)TimeoutState.Pending && (t.DueUtc == null || t.DueUtc >= cutoff) && !failed.Contains(t.TimeoutId)),
+            TimeoutStatusFilter.Overdue => timeouts.Where(t => t.State == (byte)TimeoutState.Pending && t.DueUtc < cutoff && !failed.Contains(t.TimeoutId)),
+            TimeoutStatusFilter.All => timeouts.Where(t => t.State != (byte)TimeoutState.Forgotten),
             _ => throw new ArgumentOutOfRangeException(nameof(query), query.Status, null)
         };
 
@@ -248,8 +262,8 @@ public sealed class EfTimeoutManagementStore(ITimeoutsDbContextFactory contextFa
 
         var entries = await db.History.AsNoTracking()
             .Where(h => h.TimeoutId == timeoutId)
-            .OrderBy(h => h.Version)
-            .ThenBy(h => h.SentUtc)
+            .OrderBy(h => h.SentUtc)
+            .ThenBy(h => h.Version)
             .ThenBy(h => h.EventType)
             .ToListAsync(cancellationToken)
             .ConfigureAwait(false);

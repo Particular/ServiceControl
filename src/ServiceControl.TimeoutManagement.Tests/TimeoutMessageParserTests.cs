@@ -7,6 +7,7 @@ using NUnit.Framework;
 using ServiceControl.TimeoutManagement.Ingestion;
 using ServiceControl.TimeoutManagement.Persistence;
 using ServiceControl.TimeoutManagement.Protocol;
+using static ServiceControl.TimeoutManagement.Protocol.SagaTimeoutsProtocol;
 
 [TestFixture]
 class TimeoutMessageParserTests
@@ -207,5 +208,42 @@ class TimeoutMessageParserTests
         var understood = Parse(TestData.Headers(SagaTimeoutsProtocol.WireNames.EndpointStarted), body) as ParseResult.Understood;
 
         Assert.That(understood.Event.ControlCommands, Is.False);
+    }
+
+    [TestCase("timeoutNotFound")]
+    [TestCase("sagaNotFound")]
+    [TestCase("unsupported")]
+    [TestCase("routingMissing")]
+    public void A_rejection_with_version_zero_and_no_saga_details_is_understood(string reason)
+    {
+        var body = "{\"timeoutId\":\"t1\",\"version\":0,\"endpointName\":\"Sales\",\"hostId\":\"\",\"sagaType\":\"\",\"sagaId\":\"\",\"sentUtc\":\"2026-12-01T12:00:00Z\",\"controlQueue\":\"\",\"operationId\":\"op-1\",\"reason\":\"" + reason + "\",\"requestedChange\":\"cancel\"}";
+
+        var understood = Parse(TestData.Headers(SagaTimeoutsProtocol.WireNames.TimeoutChangeRejected), body) as ParseResult.Understood;
+
+        Assert.That(understood, Is.Not.Null);
+        Assert.Multiple(() =>
+        {
+            Assert.That(understood.Event.Version, Is.EqualTo(0));
+            Assert.That(understood.Event.Reason, Is.EqualTo(reason));
+            Assert.That(understood.Event.OperationId, Is.EqualTo("op-1"));
+        });
+    }
+
+    [TestCase(WireNames.TimeoutRequested)]
+    [TestCase(WireNames.TimeoutCanceled)]
+    [TestCase(WireNames.TimeoutTriggered)]
+    public void Version_zero_is_invalid_for_every_event_but_a_rejection(string wireName)
+    {
+        var body = TestData.RequestedBody(version: 0);
+
+        Assert.That(Parse(TestData.Headers(wireName), body), Is.TypeOf<ParseResult.Invalid>());
+    }
+
+    [Test]
+    public void A_negative_rejection_version_is_invalid()
+    {
+        var body = "{\"timeoutId\":\"t1\",\"version\":-1,\"endpointName\":\"Sales\",\"hostId\":\"h\",\"sagaType\":\"S\",\"sagaId\":\"s\",\"sentUtc\":\"2026-12-01T12:00:00Z\",\"controlQueue\":\"q\",\"reason\":\"timeoutNotFound\",\"requestedChange\":\"cancel\"}";
+
+        Assert.That(Parse(TestData.Headers(SagaTimeoutsProtocol.WireNames.TimeoutChangeRejected), body), Is.TypeOf<ParseResult.Invalid>());
     }
 }

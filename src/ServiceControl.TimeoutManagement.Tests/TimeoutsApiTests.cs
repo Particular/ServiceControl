@@ -335,6 +335,23 @@ class TimeoutsApiTests
         Assert.That(Body<TimeoutDetailsModel>(await controller.Get("t1")).CanManage, Is.True);
     }
 
+    [Test]
+    public async Task Status_all_lists_active_and_finished_timeouts_with_their_status()
+    {
+        await store.Ingest([Event(TimeoutEventType.Requested, timeoutId: "c"), Event(TimeoutEventType.Canceled, timeoutId: "c"), Event(TimeoutEventType.Requested, timeoutId: "f"), Event(TimeoutEventType.Triggered, timeoutId: "f")]);
+
+        var all = Body<List<TimeoutItemModel>>(await controller.List("all", null, null, null, null));
+        var defaulted = Body<List<TimeoutItemModel>>(await controller.List(null, null, null, null, null));
+        var pending = Body<List<TimeoutItemModel>>(await controller.List("pending", null, null, null, null));
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(all.ToDictionary(i => i.TimeoutId, i => i.Status), Is.EqualTo(new Dictionary<string, string> { ["t1"] = "pending", ["c"] = "canceled", ["f"] = "triggered" }));
+            Assert.That(defaulted, Has.Count.EqualTo(3));
+            Assert.That(pending.Select(i => i.TimeoutId), Is.EqualTo(new[] { "t1" }));
+        });
+    }
+
     sealed class ThrowingDispatcher : NServiceBus.Transport.IMessageDispatcher
     {
         public Task Dispatch(NServiceBus.Transport.TransportOperations outgoingMessages, NServiceBus.Transport.TransportTransaction transaction, System.Threading.CancellationToken cancellationToken = default) =>
