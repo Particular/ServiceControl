@@ -115,3 +115,11 @@ The routes and response shapes are those of the shared contracts, sections 4 and
 A list item is `failed` when the host's `IFailedTimeoutLookup` names its timeout ID. The primary registers no lookup yet, so `failed` and `failedMessageId` stay empty. An item that `canManage` is false for carries `cannotManageReason`: `noPermission`, `notPending`, `operationPending`, `controlQueueUnknown`, `endpointProtocolUnknown` or `endpointProtocolUnsupported`.
 
 A request first checks the lowest protocol version of the endpoint's instances against the feature it needs, then records the operation, then dispatches the control command to the endpoint's control queue with the contract headers and the stored routing value. A dispatch failure rejects the operation with `dispatchFailed`. Operations expire after `Retention/Operation`.
+
+## Wire contract samples
+
+The approved files `src/ServiceControl.TimeoutManagement.Tests/ApprovalFiles/WireContractApprovals.*.approved.txt` hold the headers and the JSON body of every message of protocol `saga-timeouts/1.0`, in both directions. Core deserializes and handles the same files in its tests, so a change to one of them is a protocol change and needs both repositories.
+
+## Tests
+
+`ServiceControl.TimeoutManagement.Tests` holds the unit tests, the persistence contract suite, the migration approvals and the wire samples. The acceptance tests under `ServiceControl.AcceptanceTests/Timeouts` run on SQL Server and PostgreSQL only, send protocol messages to the timeout queue of a primary and read them back over the API. Each acceptance test gets its own timeout schema through `Settings.TimeoutManagementCustomization`.

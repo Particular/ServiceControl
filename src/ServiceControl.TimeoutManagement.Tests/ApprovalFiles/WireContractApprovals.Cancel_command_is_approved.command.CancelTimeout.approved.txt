@@ -1,0 +1,13 @@
+NServiceBus.ContentType: application/vnd.particular.control+json
+NServiceBus.EnclosedMessageTypes: NServiceBus.SagaTimeouts.CancelTimeout
+NServiceBus.SagaTimeouts.Control: true
+NServiceBus.SagaTimeouts.Protocol: saga-timeouts/1.0
+NServiceBus.SagaTimeouts.Routing: tenant-a
+
+{
+  "operationId": "op-42",
+  "sagaType": "Sales.OrderSaga",
+  "sagaId": "2f9c1a52-5d38-4a5b-8d0e-3b6d5a1c7e90",
+  "timeoutId": "0a1b2c3d4e5f60718293a4b5c6d7e8f9",
+  "expectedVersion": 2
+}

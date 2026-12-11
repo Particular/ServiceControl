@@ -152,7 +152,7 @@ public class TimeoutCommandService(
 
     static string Format(ProtocolVersion version) => SagaTimeoutsProtocol.Format(version);
 
-    static OutgoingMessage BuildCommand(TimeoutDetails timeout, string operationId, TimeoutOperationKind kind, DateTime? dueUtc, TimeoutPayload? payload)
+    internal static OutgoingMessage BuildCommand(TimeoutDetails timeout, string operationId, TimeoutOperationKind kind, DateTime? dueUtc, TimeoutPayload? payload)
     {
         var summary = timeout.Summary;
         var context = SagaTimeoutsJsonContext.Default;
