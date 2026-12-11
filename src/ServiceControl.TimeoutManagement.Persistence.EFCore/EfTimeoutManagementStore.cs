@@ -24,6 +24,11 @@ public sealed class EfTimeoutManagementStore(ITimeoutsDbContextFactory contextFa
 
     /// <summary>Called inside the ingest transaction after the staging and after each statement of the script. Tests use it to hold one writer still while another one runs.</summary>
     internal Func<string, Task>? AfterIngestStep { get; set; }
+
+    long retries;
+
+    /// <summary>How many batches were repeated after a deadlock or a key conflict since the store was created.</summary>
+    public long IngestRetries => Interlocked.Read(ref retries);
     const string ParkedDroppedKey = "parked-dropped";
 
     // ---------------------------------------------------------------- ingest
@@ -45,6 +50,7 @@ public sealed class EfTimeoutManagementStore(ITimeoutsDbContextFactory contextFa
             // second attempt finds the row and updates it. A deadlock victim is retried for the same reason.
             catch (Exception e) when (!cancellationToken.IsCancellationRequested && attempt < MaxIngestAttempts && (dialect.IsDuplicateKey(e) || dialect.IsDeadlock(e)))
             {
+                Interlocked.Increment(ref retries);
                 await Task.Delay(TimeSpan.FromMilliseconds(20 * attempt * attempt), cancellationToken).ConfigureAwait(false);
             }
         }
@@ -77,6 +83,11 @@ public sealed class EfTimeoutManagementStore(ITimeoutsDbContextFactory contextFa
 
             foreach (var step in dialect.IngestSteps)
             {
+                if (step.AppliesTo is { } appliesTo && !appliesTo(events))
+                {
+                    continue;
+                }
+
                 await using var command = connection.CreateCommand();
                 command.Transaction = dbTransaction;
                 command.CommandText = dialect.Expand(step.Sql);

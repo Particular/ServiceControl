@@ -15,6 +15,7 @@ public abstract class TimeoutsSqlDialect(string schema)
 
     /// <summary>Replaces the table tokens of a SQL template with the qualified table names.</summary>
     public string Expand(string template) => template
+        .Replace("$SchemaName", Schema, StringComparison.Ordinal)
         .Replace("$Timeouts", Table("ActiveTimeouts"), StringComparison.Ordinal)
         .Replace("$History", Table("TimeoutHistory"), StringComparison.Ordinal)
         .Replace("$Operations", Table("Operations"), StringComparison.Ordinal)
@@ -61,4 +62,5 @@ public enum IngestStepKind
     Operation
 }
 
-public sealed record IngestStep(string Name, IngestStepKind Kind, string Sql);
+/// <summary>One statement of the ingest script. A step with a condition runs only for batches that need it, which saves its round trip and its compile.</summary>
+public sealed record IngestStep(string Name, IngestStepKind Kind, string Sql, Func<IReadOnlyList<TimeoutEvent>, bool>? AppliesTo = null);

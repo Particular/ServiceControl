@@ -207,11 +207,6 @@ namespace ServiceControl.TimeoutManagement.Persistence.EFCore.SqlServer.Migratio
                 table: "TimeoutHistory",
                 columns: new[] { "ReceivedUtc", "TimeoutId" })
                 .Annotation("SqlServer:Clustered", true);
-
-            // A repeated event inserts the same history key. The key skips the duplicate row instead of failing the batch of the writer that lost the race.
-            // The option cannot be altered on a key, so the key is created again while the table is empty.
-            migrationBuilder.Sql("ALTER TABLE {schema}.[TimeoutHistory] DROP CONSTRAINT [PK_TimeoutHistory];");
-            migrationBuilder.Sql("ALTER TABLE {schema}.[TimeoutHistory] ADD CONSTRAINT [PK_TimeoutHistory] PRIMARY KEY NONCLUSTERED ([TimeoutId], [Version], [EventType], [OperationKey]) WITH (IGNORE_DUP_KEY = ON);");
         }
 
         /// <inheritdoc />

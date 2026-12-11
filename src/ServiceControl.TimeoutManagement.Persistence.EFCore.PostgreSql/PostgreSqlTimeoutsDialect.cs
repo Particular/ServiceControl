@@ -243,7 +243,11 @@ sealed class PostgreSqlTimeoutsDialect(string schema) : TimeoutsSqlDialect(schem
                     "ProtocolMinor" = CASE WHEN EXCLUDED."LastSentUtc" > i."LastSentUtc" THEN EXCLUDED."ProtocolMinor" ELSE i."ProtocolMinor" END,
                     "ControlCommands" = CASE WHEN EXCLUDED."LastSentUtc" > i."LastSentUtc" THEN EXCLUDED."ControlCommands" ELSE i."ControlCommands" END,
                     "LastSentUtc" = GREATEST(i."LastSentUtc", EXCLUDED."LastSentUtc"),
-                    "LastReceivedUtc" = GREATEST(i."LastReceivedUtc", EXCLUDED."LastReceivedUtc");
+                    "LastReceivedUtc" = GREATEST(i."LastReceivedUtc", EXCLUDED."LastReceivedUtc")
+                WHERE EXCLUDED."LastReceivedUtc" >= i."LastReceivedUtc" + interval '30 seconds'
+                   OR (EXCLUDED."LastSentUtc" > i."LastSentUtc"
+                       AND (EXCLUDED."ProtocolMajor" <> i."ProtocolMajor" OR EXCLUDED."ProtocolMinor" <> i."ProtocolMinor" OR EXCLUDED."ControlCommands" <> i."ControlCommands"
+                            OR EXCLUDED."LastSentUtc" >= i."LastSentUtc" + interval '30 seconds'));
                 """)
         ];
     }

@@ -29,17 +29,16 @@ class TimeoutIngestion : BackgroundService
     {
         this.settings = settings;
         this.transportCustomization = transportCustomization;
-        this.transportSettings = transportSettings;
         this.processor = processor;
         this.state = state;
         this.applicationLifetime = applicationLifetime;
         this.logger = logger;
 
-        transportSettings.MaxConcurrency ??= 10;
-
-        // Batches of one writer are not interleaved, so the settings decide, and relational storage is safe under concurrent writers.
+        // The receiver has a concurrency of its own. The primary's setting is tuned for handlers that take a message at a time, and a batch can only
+        // be as full as the number of messages in flight, so sharing it would cap the batches at a handful of events.
         var writers = settings.IngestionMaxParallelWriters ?? IngestionSettingsReader.DefaultMaxParallelWriters;
-        var batchSize = IngestionSettingsReader.ResolveBatchSize(settings.IngestionBatchSize, transportSettings.MaxConcurrency.Value, writers);
+        this.transportSettings = transportSettings.CopyWithMaxConcurrency(settings.IngestionMaxConcurrency);
+        var batchSize = IngestionSettingsReader.ResolveBatchSize(settings.IngestionBatchSize, settings.IngestionMaxConcurrency, writers);
 
         pipeline = new IngestionPipeline(
             new IngestionPipelineSettings

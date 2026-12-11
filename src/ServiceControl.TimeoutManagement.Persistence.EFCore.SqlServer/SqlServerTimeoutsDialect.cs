@@ -68,8 +68,34 @@ sealed class SqlServerTimeoutsDialect(string schema) : TimeoutsSqlDialect(schema
         CREATE UNIQUE CLUSTERED INDEX CX_TimeoutBatch ON #TimeoutBatch (Ord);
         """;
 
+    static bool HasSagaCompletion(IReadOnlyList<TimeoutEvent> events) => events.Any(e => e.EventType == TimeoutEventType.SagaCompleted);
+
     public override IReadOnlyList<IngestStep> IngestSteps { get; } =
     [
+        // Writers that touch the same timeout or saga must not interleave, and rows that do not exist yet cannot be locked, so each timeout and saga of the
+        // batch maps to one of 8192 application locks and the batch takes them in ascending order. Writers whose batches share no lock run side by side,
+        // and two writers can never wait on each other in opposite order, whatever rows they go on to touch.
+        new("lock-keys", IngestStepKind.Other, """
+            SELECT DISTINCT (CHECKSUM(k.LockKey) & 2147483647) % 8192 AS Stripe
+            INTO #Stripes
+            FROM (
+                SELECT CAST(N't:' + TimeoutId AS nvarchar(500)) COLLATE Latin1_General_100_BIN2 AS LockKey FROM #TimeoutBatch WHERE TimeoutId IS NOT NULL
+                UNION
+                SELECT CAST(N's:' + EndpointName + N'/' + SagaId AS nvarchar(500)) COLLATE Latin1_General_100_BIN2 FROM #TimeoutBatch WHERE EventType = 5 AND SagaId IS NOT NULL
+            ) k;
+
+            DECLARE @stripe int = -1, @resource nvarchar(255), @result int;
+            WHILE 1 = 1
+            BEGIN
+                SELECT TOP (1) @stripe = Stripe FROM #Stripes WHERE Stripe > @stripe ORDER BY Stripe;
+                IF @@ROWCOUNT = 0 BREAK;
+
+                SET @resource = N'timeouts:$SchemaName:' + CAST(@stripe AS nvarchar(10));
+                EXEC @result = sp_getapplock @Resource = @resource, @LockMode = 'Exclusive', @LockOwner = 'Transaction', @LockTimeout = 60000;
+                IF @result < 0 THROW 51000, 'The timeout locks of a batch could not be taken within 60 seconds.', 1;
+            END
+            """),
+
         // A request or reschedule for a saga that completed before this batch is late. It adds history and nothing else.
         new("mark-late", IngestStepKind.Other, """
             UPDATE b SET [Skip] = 1
@@ -95,15 +121,6 @@ sealed class SqlServerTimeoutsDialect(string schema) : TimeoutsSqlDialect(schema
             WHERE w.rn = 1;
 
             CREATE UNIQUE CLUSTERED INDEX CX_Net ON #Net (TimeoutId);
-            """),
-
-        // Existing timeouts are locked in key order: #Net is read by its clustered key and each row is looked up by a forced loop join.
-        new("lock-existing", IngestStepKind.Other, """
-            SELECT a.TimeoutId
-            FROM #Net n
-            INNER LOOP JOIN $Timeouts a WITH (UPDLOCK, ROWLOCK) ON a.TimeoutId = n.TimeoutId
-            ORDER BY n.TimeoutId
-            OPTION (FORCE ORDER);
             """),
 
         // Rows are inserted before they are updated. A row that another writer inserted since the lock step makes the insert skip it, and the updates
@@ -173,7 +190,7 @@ sealed class SqlServerTimeoutsDialect(string schema) : TimeoutsSqlDialect(schema
               AND NOT EXISTS (SELECT 1 FROM $Tombstones t WHERE t.EndpointName = b.EndpointName AND t.SagaId = b.SagaId)
             GROUP BY b.EndpointName, b.SagaId
             ORDER BY b.EndpointName, b.SagaId;
-            """),
+            """, HasSagaCompletion),
 
         new("complete-sagas", IngestStepKind.StateChange, """
             CREATE TABLE #Completed (TimeoutId nvarchar(64) COLLATE Latin1_General_100_BIN2 NOT NULL, [Version] bigint NOT NULL, SentUtc datetime2(7) NOT NULL, ReceivedUtc datetime2(7) NOT NULL);
@@ -186,16 +203,16 @@ sealed class SqlServerTimeoutsDialect(string schema) : TimeoutsSqlDialect(schema
                 FROM #TimeoutBatch WHERE EventType = 5 AND SagaId IS NOT NULL
                 GROUP BY EndpointName, SagaId) c ON c.EndpointName = a.EndpointName AND c.SagaId = a.SagaId
             WHERE a.[State] = 0;
-            """),
+            """, HasSagaCompletion),
 
         new("history-completed", IngestStepKind.History, """
             INSERT INTO $History (TimeoutId, [Version], EventType, OperationKey, ReceivedUtc, SentUtc)
             SELECT c.TimeoutId, c.[Version], 5, N'', c.ReceivedUtc, c.SentUtc
             FROM #Completed c
             WHERE NOT EXISTS (SELECT 1 FROM $History h WHERE h.TimeoutId = c.TimeoutId AND h.[Version] = c.[Version] AND h.EventType = 5 AND h.OperationKey = N'');
-            """),
+            """, HasSagaCompletion),
 
-        // The key of the history table ignores a duplicate insert, so two writers that append the same event leave one row.
+        // Two writers that append the same event are serialized by the application lock of its timeout, so the lookup finds the first one's row.
         new("history-events", IngestStepKind.History, """
             INSERT INTO $History (TimeoutId, [Version], EventType, OperationKey, ReceivedUtc, SentUtc, DueUtc, OperationId, Reason, RequestedChange)
             SELECT x.TimeoutId, x.[Version], x.EventType, x.OperationKey, x.ReceivedUtc, x.SentUtc, x.DueUtc, x.OperationId, x.Reason, x.RequestedChange
@@ -218,9 +235,10 @@ sealed class SqlServerTimeoutsDialect(string schema) : TimeoutsSqlDialect(schema
                 SELECT OperationId, EventType, Reason, ReceivedUtc, ROW_NUMBER() OVER (PARTITION BY OperationId ORDER BY Ord) AS rn
                 FROM #TimeoutBatch WHERE OperationId IS NOT NULL AND EventType <= 4) e ON e.OperationId = o.OperationId AND e.rn = 1
             WHERE o.[Status] = 0;
-            """),
+            """, events => events.Any(e => e.OperationId is not null)),
 
-        // An instance counts as seen on any message. Its protocol version follows the message that was sent last.
+        // An instance counts as seen on any message. Its protocol version follows the message that was sent last. Every batch of a busy endpoint carries a message of
+        // the same instance, so the row is written only when something changed or 30 seconds passed, which keeps it from serializing the writers.
         new("instances-seen", IngestStepKind.Other, """
             ;WITH latest AS (
                 SELECT EndpointName, HostId, MAX(ReceivedUtc) AS ReceivedUtc
@@ -229,7 +247,7 @@ sealed class SqlServerTimeoutsDialect(string schema) : TimeoutsSqlDialect(schema
             UPDATE i SET LastReceivedUtc = l.ReceivedUtc
             FROM $Instances i
             INNER JOIN latest l ON l.EndpointName = i.EndpointName AND l.HostId = i.HostId
-            WHERE l.ReceivedUtc > i.LastReceivedUtc;
+            WHERE l.ReceivedUtc >= DATEADD(second, 30, i.LastReceivedUtc);
             """),
 
         new("instances-protocol", IngestStepKind.Other, """
@@ -240,7 +258,8 @@ sealed class SqlServerTimeoutsDialect(string schema) : TimeoutsSqlDialect(schema
             UPDATE i SET ProtocolMajor = l.ProtocolMajor, ProtocolMinor = l.ProtocolMinor, ControlCommands = l.ControlCommands, LastSentUtc = l.SentUtc
             FROM $Instances i
             INNER JOIN latest l ON l.EndpointName = i.EndpointName AND l.HostId = i.HostId AND l.rn = 1
-            WHERE l.SentUtc > i.LastSentUtc;
+            WHERE l.SentUtc > i.LastSentUtc
+              AND (l.ProtocolMajor <> i.ProtocolMajor OR l.ProtocolMinor <> i.ProtocolMinor OR l.ControlCommands <> i.ControlCommands OR l.SentUtc >= DATEADD(second, 30, i.LastSentUtc));
 
             ;WITH latest AS (
                 SELECT EndpointName, HostId, ProtocolMajor, ProtocolMinor, ControlCommands, SentUtc, ReceivedUtc,

@@ -49,6 +49,12 @@ public sealed record TimeoutManagementSettings
 
     public TimeSpan ParkingMaxAge { get; init; } = TimeSpan.FromDays(30);
 
+    /// <summary>
+    /// How many messages the receiver works on at once. It decides how full a batch gets, because a batch is what the receiver has in flight divided
+    /// by the writers. Defaults to 256, which fills two batches of 128.
+    /// </summary>
+    public int IngestionMaxConcurrency { get; init; } = 256;
+
     public int? IngestionBatchSize { get; init; }
 
     public int? IngestionMaxParallelWriters { get; init; }
@@ -81,6 +87,7 @@ public sealed record TimeoutManagementSettings
             RetentionBatchSize = ReadValue(root, "Retention/BatchSize", 5000),
             ParkingMaxBytes = ReadValue(root, "Parking/MaxBytes", 100L * 1024 * 1024),
             ParkingMaxAge = ReadValue(root, "Parking/MaxAge", TimeSpan.FromDays(30)),
+            IngestionMaxConcurrency = ReadValue(root, "Ingestion/MaxConcurrency", 256),
             IngestionBatchSize = SettingsReader.Read<int?>(root, $"{Group}/Ingestion/BatchSize"),
             IngestionMaxParallelWriters = SettingsReader.Read<int?>(root, $"{Group}/Ingestion/MaxParallelWriters"),
             IngestionBatchTimeout = ReadValue(root, "Ingestion/BatchTimeout", TimeSpan.FromMilliseconds(100)),
@@ -105,6 +112,7 @@ public sealed record TimeoutManagementSettings
         Require(TombstoneRetention < TimeSpan.FromHours(1), "Retention/SagaTombstone", "must be at least one hour");
         Require(OperationRetention < TimeSpan.FromHours(1), "Retention/Operation", "must be at least one hour");
         Require(RetentionBatchSize < 1, "Retention/BatchSize", "must be at least 1");
+        Require(IngestionMaxConcurrency < 1, "Ingestion/MaxConcurrency", "must be at least 1");
         Require(ParkingMaxBytes < 1, "Parking/MaxBytes", "must be at least 1");
         Require(ParkingMaxAge <= TimeSpan.Zero, "Parking/MaxAge", "must be positive");
 

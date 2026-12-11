@@ -52,7 +52,10 @@ Every key is under `TimeoutManagement/` in the `ServiceControl` namespace.
 | `Retention/BatchSize` | 5000 |
 | `Parking/MaxBytes` | 100 MB |
 | `Parking/MaxAge` | 30 days |
-| `Ingestion/BatchSize`, `Ingestion/MaxParallelWriters`, `Ingestion/BatchTimeout`, `Ingestion/TimeToRestartAfterFailure` | As for error ingestion, with a 100 ms batch timeout |
+| `Ingestion/MaxConcurrency` | 256. Messages the receiver works on at once, independent of the primary's `MaximumConcurrencyLevel`. |
+| `Ingestion/BatchSize` | `Ingestion/MaxConcurrency` divided by the writers, 128 by default |
+| `Ingestion/MaxParallelWriters` | 2 |
+| `Ingestion/BatchTimeout`, `Ingestion/TimeToRestartAfterFailure` | 100 ms, 60 seconds |
 
 ## Connection details
 
@@ -76,9 +79,9 @@ Parked messages are stored raw with their headers, acknowledged, and bounded by 
 
 Before the receiver starts, a host replays the parked messages under the `parked-replay` lease. A message that this build understands goes through the regular ingestion with its original receive time and leaves the table. The rest stays, and the replay does not touch it again until the next start.
 
-Every event applies only when its `(version, rank)` is greater than the stored pair. Requested and rescheduled events have rank 0, and canceled, triggered and saga completed events have rank 1. A change rejection never changes a timeout, it only adds history and settles the operation that carries its operation ID. A saga completed event ends every pending timeout of the saga and records a tombstone, so a late request or reschedule of that saga adds history but no timeout.
+Every event applies only when its `(version, rank)` is greater than the stored pair. Requested and rescheduled events have rank 0, and canceled, triggered and saga completed events have rank 1. A change rejection never changes a timeout, it only adds history and settles the operation that carries its operation ID. A rejection reports version 0 when the endpoint does not know the stored version, for example for a timeout it cannot find. Version 0 is accepted on a rejection only, it takes no part in ordering, and the saga fields of a rejection may be empty. The history lists events by the time they were sent, then by version, so a rejection without a version follows the events it answers. A saga completed event ends every pending timeout of the saga and records a tombstone, so a late request or reschedule of that saga adds history but no timeout.
 
-Events that carry the details of a timeout (due time, payload, timeout type) update them when their version is higher than the version the stored details came from, so a terminal event that arrives first does not hide the details of an earlier version.
+Events that carry the details of a timeout (due time, payload, timeout type) update them when their version is higher than the version the stored details came from, so a terminal event that arrives first does not hide the details of an earlier version. What only the request carries, the correlation value and the time of the request, is merged from the request whatever its version and whenever it arrives.
 
 For each endpoint instance the component keeps the protocol version of the message sent last. The lowest version over the instances of an endpoint is the one commands are built for.
 
@@ -100,7 +103,44 @@ SQL Server and PostgreSQL keep the component in the `timeouts` schema, or the sc
 | `EndpointInstances` | The protocol version and the control commands flag of the message each instance sent last. |
 | `Leases`, `ComponentState` | Job leases and the parked-drop counter. |
 
-A batch is copied into a temporary table with bulk copy and applied with set-based statements in one transaction. The batch is reduced to one net change per timeout. SQL Server locks existing rows in key order through a forced loop join, and PostgreSQL takes advisory locks on the sorted timeout and saga keys. A writer that loses a race on a new key, or is a deadlock victim, repeats its batch.
+A batch is copied into a temporary table with bulk copy and applied with set-based statements in one transaction. The batch is reduced to one net change per timeout. Both databases take application locks first: each timeout and saga of the batch maps to a lock, and the batch takes them in ascending order (`sp_getapplock` on one of 8192 stripes on SQL Server, transaction advisory locks on the keys on PostgreSQL). Two writers whose batches share nothing run side by side, and writers that share a timeout run one after the other, so they never wait on each other in opposite order. Rows are inserted before they are updated, so a row inserted by another writer in the meantime still receives this batch's changes. A writer that still loses a race, or is a deadlock victim, repeats its batch.
+
+### Ingestion throughput
+
+The target is at least 40 events per second per vCPU on SQL Server and 75 on PostgreSQL, with retention keeping up. Retention running beside ingestion was not measured. The numbers below are events per second of the store, and of the whole path through the receiver, on database containers limited to 4 CPUs, on a 32 CPU docker host that other work shares, with the load generator on the same machine. They show the order of magnitude and the shape, not a guarantee.
+
+How they were measured:
+
+- Store only: `IngestionBenchmark` in `ServiceControl.TimeoutManagement.Tests`, run with `dotnet test --filter Category=Benchmark` against a database. It applies about 10,500 shuffled events, so the events of one timeout land in different batches, with 10 percent duplicates, in batches of a given size by a number of parallel writers.
+- Whole path: a load generator writes about 16,400 messages with the same mix into the timeout queue of the Learning transport, and the run times a primary with the settings under test until the queue is empty and the history stops growing.
+
+| Store, batch of events by writers | SQL Server | PostgreSQL |
+| --- | --- | --- |
+| 5 by 1 | 84 | 382 |
+| 32 by 1 | 469 | 1,985 |
+| 64 by 2 | 1,212 | 6,297 |
+| 128 by 1 | 1,434 | 6,560 |
+| 128 by 2 | 1,953 | 7,418 |
+| 128 by 4 | 1,862 | 7,380 |
+| 256 by 2 | not run | 7,002 |
+
+| Whole path on SQL Server, 4 CPUs | Messages per second | Per vCPU |
+| --- | --- | --- |
+| Defaults: 256 in flight, batch 128, 2 writers | 1,351 | 338 |
+| 256 in flight, 1 writer, batch 256 | 1,259 | 315 |
+| 256 in flight, 4 writers, batch 64 | 1,020 | 255 |
+| 512 in flight, 4 writers, batch 128 | 1,362 | 341 |
+| 1,024 in flight, 4 writers, batch 256 | 1,814 | 454 |
+| Concurrency of 10 as the primary has it, batch 5, 2 writers | 123 | 31 |
+
+What limits it:
+
+- A SQL Server batch costs about 60 ms before it holds any event, whatever its size, because each of its statements compiles again against the temporary table that the batch created. So throughput follows the batch size. A batch of 5 gives 84 events per second and a batch of 128 gives 1,434, which is why the receiver has a concurrency of its own. With the primary's concurrency of 10 the batch is 5 and the target is not reached, at 31 per vCPU.
+- PostgreSQL does the same work in about 12 ms, so it clears its target even with a batch of 5 and one writer (382 per second is 95 per vCPU).
+- Writers wait on each other when their batches contain the same timeout. Before the writers took application locks in order, four writers on SQL Server were slower than one (337 events per second at a batch of 128, with batches that took up to 19 seconds), because writers deadlocked on key-range locks and row locks, and the deadlock monitor takes seconds to pick a victim. Now two writers add about a third over one, and four add nothing on 4 CPUs, where the database is the limit.
+- The endpoint instance row was written by every batch, which made every writer queue on one row at the end of its transaction. It is written now when the protocol or the control commands flag changed, or 30 seconds after its last write.
+
+Defaults: 256 messages in flight and 2 writers, so a batch of 128. Raise `Ingestion/MaxConcurrency` for more throughput, and `Ingestion/MaxParallelWriters` only together with it, because more writers with the same messages in flight only make batches smaller.
 
 History retention differs by database. SQL Server clusters history on the receive time and deletes `Retention/BatchSize` rows at a time from the head of the key, so deletes stay away from ingestion at the tail. PostgreSQL partitions history by receive day. Ingestion creates the partitions it needs, and retention detaches and drops a partition when its whole day is older than `Retention/History`, so the effective history retention rounds up to a day. Finished timeouts, tombstones, operations and instances are deleted in batches on both. Overdue is never stored: a pending timeout is overdue when it is due more than `OverdueGracePeriod` ago.
 
@@ -113,7 +153,7 @@ The routes and response shapes are those of the shared contracts, sections 4 and
 | Route | Permission | Notes |
 | --- | --- | --- |
 | `GET /api/timeouts/protocol` | `timeouts:view` | Present whenever the component is active. |
-| `GET /api/timeouts` | `timeouts:view` | `Total-Count` header. `sort` is `dueUtc`, `-dueUtc`, `lastChangedUtc` or `-lastChangedUtc`. `perPage` is at most 200. |
+| `GET /api/timeouts` | `timeouts:view` | `status=all` and no status list the active timeouts and the finished ones that retention still keeps, but not forgotten ones. `Total-Count` header. `sort` is `dueUtc`, `-dueUtc`, `lastChangedUtc` or `-lastChangedUtc`. `perPage` is at most 200. |
 | `GET /api/timeouts/{id}`, `/{id}/history`, `/groups`, `/operations/{operationId}` | `timeouts:view` | |
 | `POST /api/timeouts/{id}/reschedule`, `/cancel`, `/trigger` | `timeouts:manage` | `202` with the operation ID, `409` for a version mismatch, a finished timeout or a pending operation, `422` when the endpoint protocol is unknown or too old or the endpoint takes no control commands, `503` when the receiver is down or the command could not be sent. |
 | `POST /api/timeouts/{id}/forget` | `timeouts:manage` | Checks `expectedVersion`, answers `204`, and sends nothing to the endpoint. |

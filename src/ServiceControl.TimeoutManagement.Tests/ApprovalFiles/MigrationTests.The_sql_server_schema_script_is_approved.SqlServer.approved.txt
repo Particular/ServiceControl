@@ -125,10 +125,6 @@ CREATE INDEX [IX_SagaTombstones_CreatedUtc] ON [SagaTombstones] ([CreatedUtc]);
 
 CREATE CLUSTERED INDEX [IX_TimeoutHistory_ReceivedUtc_TimeoutId] ON [TimeoutHistory] ([ReceivedUtc], [TimeoutId]);
 
-ALTER TABLE {schema}.[TimeoutHistory] DROP CONSTRAINT [PK_TimeoutHistory];
-
-ALTER TABLE {schema}.[TimeoutHistory] ADD CONSTRAINT [PK_TimeoutHistory] PRIMARY KEY NONCLUSTERED ([TimeoutId], [Version], [EventType], [OperationKey]) WITH (IGNORE_DUP_KEY = ON);
-
 INSERT INTO [__TimeoutsMigrationsHistory] ([MigrationId], [ProductVersion])
 VALUES (N'20261211113107_Initial', N'10.0.16');
 
