@@ -195,7 +195,7 @@
 <text x="790" y="1086" font-family="Consolas, 'Cascadia Mono', monospace" font-size="12" fill="#8fb4d8" font-weight="normal" text-anchor="start">from the retention periods</text>
 <rect x="400" y="960" width="350" height="140" rx="6" fill="#141f33" stroke="#3a4a66" stroke-width="1.5"/>
 <text x="420" y="990" font-family="'Segoe UI', Arial, sans-serif" font-size="17" fill="#e6edf7" font-weight="bold" text-anchor="start">Release check bypass</text>
-<text x="420" y="1014" font-family="Consolas, 'Cascadia Mono', monospace" font-size="12" fill="#8fb4d8" font-weight="normal" text-anchor="start">A Debug-only AllowUnreleasedMigration</text>
+<text x="420" y="1014" font-family="Consolas, 'Cascadia Mono', monospace" font-size="12" fill="#8fb4d8" font-weight="normal" text-anchor="start">AllowUnreleasedMigration</text>
 <text x="420" y="1032" font-family="Consolas, 'Cascadia Mono', monospace" font-size="12" fill="#8fb4d8" font-weight="normal" text-anchor="start">skips MigrationIsReleasedCheck when</text>
 <text x="420" y="1050" font-family="Consolas, 'Cascadia Mono', monospace" font-size="12" fill="#8fb4d8" font-weight="normal" text-anchor="start">the environment variable</text>
 <text x="420" y="1068" font-family="Consolas, 'Cascadia Mono', monospace" font-size="12" fill="#8fb4d8" font-weight="normal" text-anchor="start">SERVICECONTROL_MIGRATION_ALLOW_UNRELEASED</text>
