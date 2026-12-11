@@ -79,6 +79,7 @@
     "bodyStorage": "FileSystem",
     "RequiresWsl": true,
     "PostgreSQL": true,
-    "GoogleCloudLogin": true
+    "GoogleCloudLogin": true,
+    "MinimumVersion": "7.1"
   }
 ]
