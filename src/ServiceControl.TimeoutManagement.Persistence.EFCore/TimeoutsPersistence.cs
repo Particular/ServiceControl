@@ -51,6 +51,28 @@ public abstract partial class TimeoutsPersistence<TContext>(TimeoutManagementSto
         services.AddScoped<ITimeoutManagementDatabaseMigrator, TimeoutsDatabaseMigrator>();
     }
 
+    public async Task<bool> IsSetupComplete(CancellationToken cancellationToken = default)
+    {
+        // A host that starts without setup must find out without creating anything, so this reads through a context of its own.
+        var services = new ServiceCollection();
+        AddInstaller(services);
+        var provider = services.BuildServiceProvider();
+        await using (provider.ConfigureAwait(false))
+        {
+            var factory = provider.GetRequiredService<ITimeoutsDbContextFactory>();
+            await using var db = factory.Create();
+
+            if ((await db.Database.GetPendingMigrationsAsync(cancellationToken).ConfigureAwait(false)).Any())
+            {
+                return false;
+            }
+
+            return await db.ComponentState.AnyAsync(s => s.Key == SetupCompleteKey, cancellationToken).ConfigureAwait(false);
+        }
+    }
+
+    internal const string SetupCompleteKey = "setup-completed";
+
     void AddContext(IServiceCollection services)
     {
         services.AddDbContextFactory<TContext>(options =>
@@ -80,6 +102,29 @@ public abstract partial class TimeoutsPersistence<TContext>(TimeoutManagementSto
             await using var db = factory.Create();
             db.Database.SetCommandTimeout(TimeSpan.FromMinutes(40));
             await db.Database.MigrateAsync(cancellationToken).ConfigureAwait(false);
+        }
+
+        public async Task MarkSetupComplete(CancellationToken cancellationToken = default)
+        {
+            await using var db = factory.Create();
+
+            if (!await db.ComponentState.AnyAsync(s => s.Key == SetupCompleteKey, cancellationToken).ConfigureAwait(false))
+            {
+                db.ComponentState.Add(new ComponentStateEntity { Key = SetupCompleteKey, Value = 1 });
+
+                try
+                {
+                    await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+                }
+                catch (DbUpdateException)
+                {
+                    // Two setups that finish together both write the marker, and one of them loses on the key. The marker exists either way.
+                    if (!await db.ComponentState.AsNoTracking().AnyAsync(s => s.Key == SetupCompleteKey, cancellationToken).ConfigureAwait(false))
+                    {
+                        throw;
+                    }
+                }
+            }
         }
 
         public async Task<bool> HasPendingMigrations(CancellationToken cancellationToken = default)

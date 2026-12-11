@@ -15,7 +15,7 @@ The command refuses RavenDB storage, for the reason given in [the ingestion pipe
 
 ## What a timeout management host runs
 
-`TimeoutManagementOnlyCommand` builds a host from the [timeout management component](timeout-management.md) alone. It has no error store, no event log, no recoverability, heartbeat monitoring or integration events, and it serves only `/api/timeouts`, the permissions route and the health endpoints. The command sets `Settings.TimeoutManagementOnly`, which makes the component start even when `TimeoutManagement/Enabled` is false, and it refuses storage that has no timeout persister.
+`TimeoutManagementOnlyCommand` builds a host from the [timeout management component](timeout-management.md) alone. It has no error store, no event log, no recoverability, heartbeat monitoring or integration events, and it serves only `/api/timeouts`, the permissions route and the health endpoints. The command sets `Settings.TimeoutManagementOnly`, which makes the component start even when `TimeoutManagement/Enabled` is false. It refuses to start on storage that has no timeout persister, and before `--setup --timeout-management-only` has finished.
 
 Several `--timeout-management-only` hosts, and any number of primaries that host the component, can share one database and one `<primary queue>.timeouts` queue. The component keeps no state outside the database:
 

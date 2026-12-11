@@ -5,7 +5,9 @@ namespace ServiceControl.AcceptanceTests.Timeouts
     using System.Linq;
     using System.Runtime.Loader;
     using System.Threading.Tasks;
+    using Microsoft.AspNetCore.Mvc;
     using Microsoft.Extensions.DependencyInjection;
+    using Microsoft.Extensions.Options;
     using Microsoft.Extensions.Hosting;
     using Microsoft.Extensions.Logging;
     using NServiceBus;
@@ -13,10 +15,13 @@ namespace ServiceControl.AcceptanceTests.Timeouts
     using Particular.ServiceControl.Hosting;
     using ServiceBus.Management.Infrastructure.Settings;
     using ServiceControl.AcceptanceTesting;
+    using ServiceControl.Connection;
     using ServiceControl.Hosting.Commands;
     using ServiceControl.Infrastructure;
     using ServiceControl.Persistence;
+    using ServiceControl.TimeoutManagement;
     using ServiceControl.TimeoutManagement.Persistence;
+    using ServiceControl.Transports;
 
     class When_hosting_timeout_management_only : AcceptanceTest
     {
@@ -24,6 +29,7 @@ namespace ServiceControl.AcceptanceTests.Timeouts
         public async Task Should_run_only_the_timeout_component()
         {
             var settings = await CreateSettings();
+            await new SetupCommand().Execute(new HostArguments([]), settings);
 
             var host = TimeoutManagementOnlyCommand.BuildHost(settings);
 
@@ -46,6 +52,50 @@ namespace ServiceControl.AcceptanceTests.Timeouts
             finally
             {
                 await host.DisposeAsync();
+            }
+        }
+
+        [Test]
+        public async Task Should_refuse_to_start_before_setup_and_create_nothing()
+        {
+            var settings = await CreateSettings();
+
+            var exception = Assert.Throws<Exception>(() => TimeoutManagementOnlyCommand.BuildHost(settings));
+
+            Assert.That(exception.Message, Does.Contain("--setup --timeout-management-only"));
+        }
+
+        [Test]
+        public async Task A_primary_that_started_before_setup_leaves_the_component_inactive()
+        {
+            var settings = await CreateSettings();
+            var hostBuilder = Host.CreateApplicationBuilder();
+            var transport = TransportFactory.Create(settings.ToTransportSettings(new Particular.ServiceControl.ComponentInstallationContext()));
+
+            new TimeoutManagementComponent().Configure(settings, transport, hostBuilder);
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(hostBuilder.Services.Any(d => d.ServiceType == typeof(ITimeoutManagementStore)), Is.False);
+                Assert.That(hostBuilder.Services.Any(d => d.ServiceType == typeof(IProvidePlatformConnectionDetails)), Is.False, "no timeout queue is advertised");
+                Assert.That(hostBuilder.Services.Any(d => d.ServiceType == typeof(IConfigureOptions<MvcOptions>)), Is.True, "the routes are removed");
+            }
+        }
+
+        [Test]
+        public async Task A_primary_that_started_after_setup_runs_the_component()
+        {
+            var settings = await CreateSettings();
+            await new SetupCommand().Execute(new HostArguments([]), settings);
+            var hostBuilder = Host.CreateApplicationBuilder();
+            var transport = TransportFactory.Create(settings.ToTransportSettings(new Particular.ServiceControl.ComponentInstallationContext()));
+
+            new TimeoutManagementComponent().Configure(settings, transport, hostBuilder);
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(hostBuilder.Services.Any(d => d.ServiceType == typeof(ITimeoutManagementStore)), Is.True);
+                Assert.That(hostBuilder.Services.Any(d => d.ServiceType == typeof(IProvidePlatformConnectionDetails)), Is.True);
             }
         }
 

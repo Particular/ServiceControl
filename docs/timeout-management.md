@@ -24,7 +24,9 @@ It has its own endpoint identity and queue, its own settings group, its own sche
 
 The component starts only on a storage type whose persister names a `TimeoutManagementTypeName`. That is SQL Server and PostgreSQL. On other storage a primary logs why the component is inactive, advertises no timeout queue and serves no `/api/timeouts` routes, and `--timeout-management-only` refuses to start.
 
-`--setup` creates the queue and applies the timeout migrations after the primary migrations. `--setup --timeout-management-only` does only the timeout part.
+`--setup` applies the timeout migrations after the primary migrations, creates the timeout queue, and then records in the timeouts schema that setup finished. In a primary a failure of either step is a warning that names the schema or queue and what to grant, and the setup of the error component still succeeds. `--setup --timeout-management-only` does only the timeout part and fails on an error.
+
+A host that starts activates the component only when that record exists. Otherwise the component is inactive: the host creates nothing, logs a warning with the reason, advertises no `TimeoutManagementQueue`, and removes the `/api/timeouts` routes, so `GET /api/timeouts/protocol` answers 404. The same holds when `TimeoutManagement/Enabled` is `false` and when the storage cannot store timeouts, where the log message is informational. `--timeout-management-only` refuses to start instead. The record is checked once, when the host is built, so a restart is needed after setup.
 
 The ingestion receiver is raw transport infrastructure, as the error ingestion receiver is, and not an NServiceBus endpoint with handlers. A handler pipeline takes one message at a time, and ingestion writes batches. Command dispatch uses the dispatcher of the same infrastructure.
 
@@ -112,7 +114,7 @@ The routes and response shapes are those of the shared contracts, sections 4 and
 | `POST /api/timeouts/{id}/reschedule`, `/cancel`, `/trigger` | `timeouts:manage` | `202` with the operation ID, `409` for a version mismatch, a finished timeout or a pending operation, `422` when the endpoint protocol is unknown or too old, `503` when the receiver is down or the command could not be sent. |
 | `POST /api/timeouts/{id}/forget` | `timeouts:manage` | Checks `expectedVersion`, answers `204`, and sends nothing to the endpoint. |
 
-A list item is `failed` when the host's `IFailedTimeoutLookup` names its timeout ID. The primary registers no lookup yet, so `failed` and `failedMessageId` stay empty. An item that `canManage` is false for carries `cannotManageReason`: `noPermission`, `notPending`, `operationPending`, `controlQueueUnknown`, `endpointProtocolUnknown` or `endpointProtocolUnsupported`.
+A list item is `failed` when the host's `IFailedTimeoutLookup` names its timeout ID. The primary registers no lookup, because the error stores keep message headers in a JSON column or a document and have no way to find a failed message by one header, so `failed` and `failedMessageId` stay empty. An item that `canManage` is false for carries `cannotManageReason`: `noPermission`, `notPending`, `operationPending`, `controlQueueUnknown`, `endpointProtocolUnknown` or `endpointProtocolUnsupported`.
 
 A request first checks the lowest protocol version of the endpoint's instances against the feature it needs, then records the operation, then dispatches the control command to the endpoint's control queue with the contract headers and the stored routing value. A dispatch failure rejects the operation with `dispatchFailed`. Operations expire after `Retention/Operation`.
 
@@ -123,3 +125,18 @@ The approved files `src/ServiceControl.TimeoutManagement.Tests/ApprovalFiles/Wir
 ## Tests
 
 `ServiceControl.TimeoutManagement.Tests` holds the unit tests, the persistence contract suite, the migration approvals and the wire samples. The acceptance tests under `ServiceControl.AcceptanceTests/Timeouts` run on SQL Server and PostgreSQL only, send protocol messages to the timeout queue of a primary and read them back over the API. Each acceptance test gets its own timeout schema through `Settings.TimeoutManagementCustomization`.
+
+## Upgrading to a version with timeout management
+
+The component is on by default, so `--setup` of an existing instance on SQL Server or PostgreSQL storage does the following when it runs against the upgraded version:
+
+- Creates the schema `timeouts`, or the schema of `TimeoutManagement/Database/Schema`, in the database of the instance, with the tables listed under Storage and the history table `__TimeoutsMigrationsHistory`. The tables are new and no existing table changes.
+- Creates the queue `<primary queue>.timeouts`, or `TimeoutManagement/Queue`, unless `--skip-queue-creation` is given. Then the queue has to exist before setup finishes.
+
+The login of the setup needs these rights beyond the ones the instance already needs: create a schema in the database (`CREATE SCHEMA` on SQL Server, `CREATE` on the database on PostgreSQL) and create tables in it, and create queues on the transport. A login without them does not fail the setup. Setup logs a warning that names the schema or the queue, and the component stays inactive. Grant the right, or create the schema and the queue yourself and grant the login rights to create tables in the schema, and run `--setup` again. Running the setup with another login for this one step works as well.
+
+Without a successful setup the instance starts as before. The log says that timeout management is inactive and why, and no timeout queue appears in the connection details. Endpoints that report timeouts to this instance start sending after the next restart that finds the finished setup.
+
+To keep the component off, set `TimeoutManagement/Enabled` to `false`. Setup then creates neither the schema nor the queue. Setting it back to `true` and running `--setup` turns the component on.
+
+This entry belongs in the public ServiceControl upgrade guide for the first release that ships the component, together with the release notes, as the database schema guideline requires.

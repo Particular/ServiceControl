@@ -42,6 +42,11 @@ namespace ServiceControl.Hosting.Commands
             var runtime = TimeoutManagementRuntime.For(settings);
             runtime.RequireActiveForDedicatedHost();
 
+            if (!runtime.IsReady(LoggerUtil.CreateStaticLogger<TimeoutManagementOnlyCommand>(settings.LoggingSettings.LogLevel)))
+            {
+                throw new Exception($"--timeout-management-only cannot run: {runtime.NotReadyReason}. Run --setup --timeout-management-only first.");
+            }
+
             var hostBuilder = WebApplication.CreateBuilder();
 
             hostBuilder.Logging.ClearProviders();

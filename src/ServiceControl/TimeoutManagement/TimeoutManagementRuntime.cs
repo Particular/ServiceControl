@@ -4,6 +4,7 @@ using System;
 using System.IO;
 using System.Linq;
 using System.Runtime.CompilerServices;
+using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
 using ServiceBus.Management.Infrastructure.Settings;
 using ServiceControl.Infrastructure;
@@ -28,6 +29,8 @@ sealed class TimeoutManagementRuntime
     public ITimeoutManagementPersistence Persistence { get; }
 
     public string InactiveReason { get; }
+
+    public string Schema { get; private init; }
 
     public bool IsActive => Persistence is not null;
 
@@ -63,20 +66,62 @@ sealed class TimeoutManagementRuntime
             var configuration = (ITimeoutManagementPersistenceConfiguration)Activator.CreateInstance(type)!;
 
             var storage = timeoutSettings.ToStorageSettings(settings.PersisterSpecificSettings?.RelationalConnectionString);
+            var schema = storage.Schema ?? configuration.DefaultSchema;
             storage = new TimeoutManagementStorageSettings
             {
                 ConnectionString = storage.ConnectionString,
-                Schema = storage.Schema ?? configuration.DefaultSchema,
+                Schema = schema,
                 CommandTimeoutSeconds = storage.CommandTimeoutSeconds
             };
 
-            return new TimeoutManagementRuntime(timeoutSettings, configuration.Create(storage), null);
+            return new TimeoutManagementRuntime(timeoutSettings, configuration.Create(storage), null) { Schema = schema };
         }
         catch (Exception e)
         {
             throw new Exception($"Could not load the timeout management persistence of the {settings.StorageType} storage type.", e);
         }
     }
+
+    /// <summary>
+    /// Whether setup has created the schema and the queue. A host that starts without it leaves the component inactive and creates nothing,
+    /// as the other components create nothing outside setup. The answer is read once, when the host is built.
+    /// </summary>
+    public bool IsReady(ILogger logger)
+    {
+        if (!IsActive)
+        {
+            return false;
+        }
+
+        if (ready is null)
+        {
+            try
+            {
+                ready = Task.Run(() => Persistence.IsSetupComplete()).GetAwaiter().GetResult();
+
+                if (!ready.Value)
+                {
+                    NotReadyReason = $"setup has not created the schema '{Schema}' and the queue '{TimeoutSettings.Queue}'. Run --setup with a login that may create them, or set TimeoutManagement/Enabled to false";
+                }
+            }
+            catch (Exception e)
+            {
+                ready = false;
+                NotReadyReason = $"the schema '{Schema}' cannot be read: {e.Message}";
+            }
+
+            if (!ready.Value)
+            {
+                logger.LogWarning("Timeout management is inactive: {Reason}. No timeout queue is advertised and /api/timeouts is not served. The error component is not affected", NotReadyReason);
+            }
+        }
+
+        return ready.Value;
+    }
+
+    public string NotReadyReason { get; private set; }
+
+    bool? ready;
 
     static TimeoutManagementRuntime Inactive(TimeoutManagementSettings timeoutSettings, string reason) => new(timeoutSettings, null, reason);
 
@@ -93,7 +138,7 @@ sealed class TimeoutManagementRuntime
     {
         if (!IsActive)
         {
-            logger.LogInformation("Timeout management is not active: {Reason}", InactiveReason);
+            logger.LogInformation("Timeout management is inactive: {Reason}. No timeout queue is advertised and /api/timeouts is not served", InactiveReason);
         }
     }
 

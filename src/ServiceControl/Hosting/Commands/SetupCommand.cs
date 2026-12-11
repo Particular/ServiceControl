@@ -15,6 +15,7 @@
     using ServiceControl.Persistence;
     using ServiceControl.TimeoutManagement;
     using ServiceControl.TimeoutManagement.Persistence;
+    using ServiceControl.TimeoutManagement.Setup;
     using Transports;
 
     class SetupCommand : AbstractCommand
@@ -90,7 +91,20 @@
 
                 if (scope.ServiceProvider.GetService<ITimeoutManagementDatabaseMigrator>() is { } timeoutMigrator)
                 {
-                    await timeoutMigrator.ApplyMigrations(cancellationToken);
+                    // The component is an addition to an install that already works, so a failure to provision it is a warning and not a failed setup.
+                    // The dedicated host exists only for the component, so there a failure fails the setup.
+                    var provisioner = new TimeoutManagementProvisioner(timeoutMigrator, LoggerUtil.CreateStaticLogger<SetupCommand>());
+
+                    Func<string, CancellationToken, Task> provisionQueue = args.SkipQueueCreation
+                        ? null
+                        : async (queue, token) =>
+                        {
+                            var queueSettings = settings.ToTransportSettings(componentSetupContext);
+                            queueSettings.RunCustomChecks = false;
+                            await TransportFactory.Create(queueSettings).ProvisionQueues(queueSettings, [queue], token);
+                        };
+
+                    await provisioner.Provision(timeoutManagement.TimeoutSettings, timeoutManagement.Schema, provisionQueue, args.TimeoutManagementOnly, cancellationToken);
                 }
             }
 

@@ -24,6 +24,12 @@ public interface ITimeoutManagementPersistence
 
     /// <summary>Registers what setup needs to create or upgrade the storage.</summary>
     void AddInstaller(IServiceCollection services);
+
+    /// <summary>
+    /// Whether setup finished for this storage: the migrations are applied and setup recorded that it completed. A host that
+    /// starts without it leaves the component inactive and does not create anything.
+    /// </summary>
+    Task<bool> IsSetupComplete(CancellationToken cancellationToken = default);
 }
 
 /// <summary>Created by a persister assembly. The host finds the type through the persister manifest.</summary>
@@ -39,6 +45,9 @@ public interface ITimeoutManagementDatabaseMigrator
     Task ApplyMigrations(CancellationToken cancellationToken = default);
 
     Task<bool> HasPendingMigrations(CancellationToken cancellationToken = default);
+
+    /// <summary>Records that setup completed, after the migrations were applied and the queue was provisioned or left to the operator.</summary>
+    Task MarkSetupComplete(CancellationToken cancellationToken = default);
 }
 
 /// <summary>
