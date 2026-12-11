@@ -16,6 +16,7 @@
     using ServiceControl.Infrastructure.Settings;
     using ServiceControl.Infrastructure.WebApi;
     using ServiceControl.Persistence;
+    using ServiceControl.TimeoutManagement;
     using ServiceControl.Transports;
     using ServicePulse;
     using JsonSerializer = System.Text.Json.JsonSerializer;
@@ -194,6 +195,13 @@
 
         // Set by the --error-ingestion-only command, never read from configuration.
         public bool ErrorIngestionOnly { get; set; }
+
+        // Set by the --timeout-management-only command, never read from configuration.
+        public bool TimeoutManagementOnly { get; set; }
+
+        //HINT: acceptance tests only
+        [JsonIgnore]
+        public Func<TimeoutManagementSettings, TimeoutManagementSettings> TimeoutManagementCustomization { get; set; }
 
         public TimeSpan ErrorRetentionPeriod { get; }
 

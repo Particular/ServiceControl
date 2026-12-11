@@ -63,6 +63,15 @@ namespace Particular.ServiceControl.Hosting
                 }
             };
 
+            var timeoutManagementOnlyOptions = new OptionSet
+            {
+                {
+                    "timeout-management-only",
+                    "Run only timeout management: its queue ingestion, API and background jobs",
+                    s => TimeoutManagementOnly = true
+                }
+            };
+
             var abandon = new List<string>();
             var retry = new List<string>();
             Abandon = abandon;
@@ -105,6 +114,12 @@ namespace Particular.ServiceControl.Hosting
             {
                 // Parsed before setup returns, so setup can refuse to provision an ingestion-only worker.
                 errorIngestionOnlyOptions.Parse(args);
+                timeoutManagementOnlyOptions.Parse(args);
+
+                if (ErrorIngestionOnly && TimeoutManagementOnly)
+                {
+                    throw new Exception("--error-ingestion-only and --timeout-management-only cannot be combined. Start one process for each.");
+                }
 
                 externalInstallerOptions.Parse(args);
 
@@ -131,9 +146,9 @@ namespace Particular.ServiceControl.Hosting
 
                 if (Command == typeof(MigrateCommand))
                 {
-                    if (ErrorIngestionOnly)
+                    if (ErrorIngestionOnly || TimeoutManagementOnly)
                     {
-                        throw new Exception("--start-data-migration cannot run with --error-ingestion-only. Stop every instance before running the offline migration.");
+                        throw new Exception("--start-data-migration cannot run with --error-ingestion-only or --timeout-management-only. Stop every instance before running the offline migration.");
                     }
                     return;
                 }
@@ -148,6 +163,12 @@ namespace Particular.ServiceControl.Hosting
                 if (ErrorIngestionOnly)
                 {
                     Command = typeof(ErrorIngestionOnlyCommand);
+                    return;
+                }
+
+                if (TimeoutManagementOnly)
+                {
+                    Command = typeof(TimeoutManagementOnlyCommand);
                     return;
                 }
 
@@ -167,6 +188,8 @@ namespace Particular.ServiceControl.Hosting
         public bool SkipQueueCreation { get; private set; }
 
         public bool ErrorIngestionOnly { get; private set; }
+
+        public bool TimeoutManagementOnly { get; private set; }
 
         public bool NonInteractive { get; private set; }
 

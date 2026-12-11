@@ -36,7 +36,8 @@ This section points to sources that explain why ServiceControl is designed the w
 - [Throughput collection](throughput-collection.md) — how usage data is collected and why the throughput queue has a fixed name
 - [SQL persister schemas](sql-persister-schemas.md) — which schema each SQL persister uses by default and why a primary and an audit instance cannot share one
 - [Usage report contents](usage-report.md): every key the usage report carries, every setting it leaves out, and why
-- [Primary instance scale-out](primary-instance-scale-out.md): what an error ingestion worker leaves out, which paths tolerate several processes, and which components assume a single full instance
+- [Primary instance scale-out](primary-instance-scale-out.md): what an error ingestion worker or a timeout management host leaves out, which paths tolerate several processes, and which components assume a single full instance
+- [Timeout management](timeout-management.md): where the saga timeout component ends and the error domain begins, which hosts run it, which settings it reads, and how endpoints learn its queue
 
 ## Guidelines
 

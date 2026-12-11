@@ -23,6 +23,12 @@
 
         public string? TypeName { get; set; }
 
+        /// <summary>
+        /// The type that creates the storage of the timeout management component, in the persister's own assembly folder.
+        /// Absent when the persister cannot store timeouts, which disables the component on that storage.
+        /// </summary>
+        public string? TimeoutManagementTypeName { get; set; }
+
         public bool IsSupported { get; set; } = true;
 
         public string[] Aliases { get; set; } = [];

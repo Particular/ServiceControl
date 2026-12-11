@@ -37,6 +37,7 @@
             controllers.AddApplicationPart(Assembly.GetExecutingAssembly());
             controllers.AddApplicationPart(typeof(LicensingController).Assembly);
             controllers.AddApplicationPart(typeof(ServiceControl.Hosting.Auth.MyRoutesController).Assembly);
+            controllers.AddApplicationPart(typeof(ServiceControl.TimeoutManagement.TimeoutManagementSettings).Assembly);
             controllers.AddJsonOptions(options => options.JsonSerializerOptions.CustomizeDefaults());
         }
 

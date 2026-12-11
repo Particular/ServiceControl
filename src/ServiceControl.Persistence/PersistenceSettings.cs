@@ -17,6 +17,12 @@ namespace ServiceControl.Persistence
         public bool MaintenanceMode { get; set; }
 
         /// <summary>
+        /// The connection string of a relational database that other components in the same host can share, or null when
+        /// the persister keeps its data elsewhere. The timeout component uses it unless it has its own connection string.
+        /// </summary>
+        public virtual string? RelationalConnectionString => null;
+
+        /// <summary>
         /// The directory that holds the database files, or null when this host holds none. The RavenDB
         /// persister fills it in from its DbPath setting, and its disk space checks measure the drive that
         /// this path names. The SQL persisters leave it null, because their files live on the database server.
