@@ -11,12 +11,12 @@ using ServiceControl.TimeoutManagement.Protocol;
 /// so the route answers whenever the component is active, with or without storage.
 /// </summary>
 [ApiController]
-[Route("api/timeouts")]
+[Route("api")]
 public class ProtocolController : ControllerBase
 {
     [Authorize(Policy = Permissions.TimeoutsView)]
     [HttpGet]
-    [Route("protocol")]
+    [Route("timeouts/protocol")]
     public ProtocolsResponse Get() => new([new ProtocolEntry(SagaTimeoutsProtocol.Name, SupportedVersions())]);
 
     static string[] SupportedVersions()

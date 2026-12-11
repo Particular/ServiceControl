@@ -17,7 +17,7 @@ using ServiceControl.TimeoutManagement.Protocol;
 
 /// <summary>The timeout API, shared contracts sections 4 and 4.1. Listed routes need <c>timeouts:view</c> and actions need <c>timeouts:manage</c>.</summary>
 [ApiController]
-[Route("api/timeouts")]
+[Route("api")]
 public class TimeoutsController(
     ITimeoutManagementStore store,
     IFailedTimeoutLookup failedLookup,
@@ -30,7 +30,7 @@ public class TimeoutsController(
 
     [Authorize(Policy = Permissions.TimeoutsView)]
     [HttpGet]
-    [Route("")]
+    [Route("timeouts")]
     public async Task<IActionResult> List(
         [FromQuery] string? status,
         [FromQuery] string? endpoint,
@@ -82,7 +82,7 @@ public class TimeoutsController(
 
     [Authorize(Policy = Permissions.TimeoutsView)]
     [HttpGet]
-    [Route("{id}")]
+    [Route("timeouts/{id}")]
     public async Task<IActionResult> Get(string id, CancellationToken cancellationToken = default)
     {
         var now = timeProvider.GetUtcNow().UtcDateTime;
@@ -122,7 +122,7 @@ public class TimeoutsController(
 
     [Authorize(Policy = Permissions.TimeoutsView)]
     [HttpGet]
-    [Route("{id}/history")]
+    [Route("timeouts/{id}/history")]
     public async Task<IActionResult> History(string id, CancellationToken cancellationToken = default)
     {
         var history = await store.GetHistory(id, cancellationToken);
@@ -133,7 +133,7 @@ public class TimeoutsController(
 
     [Authorize(Policy = Permissions.TimeoutsView)]
     [HttpGet]
-    [Route("groups")]
+    [Route("timeouts/groups")]
     public async Task<IActionResult> Groups([FromQuery] string? by, CancellationToken cancellationToken = default)
     {
         TimeoutGroupBy groupBy;
@@ -155,7 +155,7 @@ public class TimeoutsController(
 
     [Authorize(Policy = Permissions.TimeoutsView)]
     [HttpGet]
-    [Route("operations/{operationId}")]
+    [Route("timeouts/operations/{operationId}")]
     public async Task<IActionResult> Operation(string operationId, CancellationToken cancellationToken = default)
     {
         var operation = await store.GetOperation(operationId, cancellationToken);
@@ -172,7 +172,7 @@ public class TimeoutsController(
 
     [Authorize(Policy = Permissions.TimeoutsManage)]
     [HttpPost]
-    [Route("{id}/reschedule")]
+    [Route("timeouts/{id}/reschedule")]
     public async Task<IActionResult> Reschedule(string id, [FromBody] RescheduleBody body, CancellationToken cancellationToken = default)
     {
         if (body.ExpectedVersion is null || body.DueUtc is null)
@@ -186,19 +186,19 @@ public class TimeoutsController(
 
     [Authorize(Policy = Permissions.TimeoutsManage)]
     [HttpPost]
-    [Route("{id}/cancel")]
+    [Route("timeouts/{id}/cancel")]
     public async Task<IActionResult> Cancel(string id, [FromBody] VersionBody body, CancellationToken cancellationToken = default) =>
         body.ExpectedVersion is null ? MissingVersion() : ToResponse(await commands.Cancel(id, body.ExpectedVersion.Value, cancellationToken));
 
     [Authorize(Policy = Permissions.TimeoutsManage)]
     [HttpPost]
-    [Route("{id}/trigger")]
+    [Route("timeouts/{id}/trigger")]
     public async Task<IActionResult> Trigger(string id, [FromBody] VersionBody body, CancellationToken cancellationToken = default) =>
         body.ExpectedVersion is null ? MissingVersion() : ToResponse(await commands.Trigger(id, body.ExpectedVersion.Value, cancellationToken));
 
     [Authorize(Policy = Permissions.TimeoutsManage)]
     [HttpPost]
-    [Route("{id}/forget")]
+    [Route("timeouts/{id}/forget")]
     public async Task<IActionResult> Forget(string id, [FromBody] VersionBody body, CancellationToken cancellationToken = default)
     {
         if (body.ExpectedVersion is null)

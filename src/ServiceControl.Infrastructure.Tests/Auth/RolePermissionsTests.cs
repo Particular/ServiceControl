@@ -19,4 +19,20 @@ class RolePermissionsTests
         Assert.That(unassigned, Is.Empty,
             $"Every permission constant must be assigned to a role group in RolePermissions. Unassigned: [{string.Join(", ", unassigned)}]");
     }
+
+    [TestCase(RolePermissions.Reader, true, false)]
+    [TestCase(RolePermissions.Writer, true, false)]
+    [TestCase(RolePermissions.Admin, true, true)]
+    public void Timeout_permissions_follow_the_roles(string role, bool canView, bool canManage)
+    {
+        Assert.Multiple(() =>
+        {
+            Assert.That(RolePermissions.IsGranted([role], Permissions.TimeoutsView), Is.EqualTo(canView));
+            Assert.That(RolePermissions.IsGranted([role], Permissions.TimeoutsManage), Is.EqualTo(canManage));
+        });
+    }
+
+    [Test]
+    public void Timeout_permissions_are_in_the_catalogue_with_their_contract_values() =>
+        Assert.That(Permissions.All, Is.SupersetOf(new[] { "timeouts:view", "timeouts:manage" }));
 }
