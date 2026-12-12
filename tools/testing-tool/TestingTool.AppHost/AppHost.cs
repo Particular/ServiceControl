@@ -23,7 +23,7 @@ var platform = builder.AddParticularPlatform("particular");
 var transport = platform.AddTransport(options.GetValue("transport", TransportType.RabbitMq));
 
 //need to add this unconditionally because the aspire plugin doens't support sql natively yet.
-var raven = platform.AddPersistenceRavenDb("raven");
+var raven = platform.AddStorageRavenDB("raven");
 
 var primaryErrorInstance = platform
     .AddServiceControlErrorInstance("error", raven)
