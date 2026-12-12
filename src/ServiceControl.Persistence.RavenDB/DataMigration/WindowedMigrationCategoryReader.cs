@@ -5,6 +5,7 @@ namespace ServiceControl.Persistence.RavenDB.DataMigration;
 using System;
 using System.Collections.Generic;
 using System.Threading;
+using System.Threading.Tasks;
 using Raven.Client.Documents.Commands;
 using Raven.Client.Documents.Indexes;
 using Raven.Client.Documents.Session;
@@ -26,6 +27,19 @@ abstract class WindowedMigrationCategoryReader<TDocument>(RavenReadOnlySourceLif
     public Type DocumentType => typeof(TDocument);
 
     public abstract IAsyncEnumerable<MigrationBatch> ReadNewestFirst(MigrationDateCursor? resumeAfter, DateTime? copiesFrom, int batchSize, CancellationToken cancellationToken = default);
+
+    public abstract Task<string?> CheckIndexBeforeTheMigration(CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Checks the primary database's <typeparamref name="TIndex" /> through
+    /// <see cref="RavenDocumentStream.CheckIndexBeforeTheMigration{TIndexEntry, TIndex}" />, with the same collection and
+    /// <paramref name="everyCopiedDocument" /> that <see cref="NewestFirst{TIndexEntry, TIndex}" /> is given.
+    /// </summary>
+    protected Task<string?> CheckIndex<TIndexEntry, TIndex>(
+        string collectionName,
+        Func<IAsyncDocumentQuery<TIndexEntry>, IAsyncDocumentQuery<TIndexEntry>> everyCopiedDocument,
+        CancellationToken cancellationToken = default) where TIndex : AbstractIndexCreationTask, new() =>
+        RavenDocumentStream.CheckIndexBeforeTheMigration<TIndexEntry, TIndex>(Lifecycle, CategoryId, Lifecycle.Settings.DatabaseName, collectionName, everyCopiedDocument, cancellationToken);
 
     /// <summary>
     /// Walks the primary database's <typeparamref name="TIndex" /> newest first through

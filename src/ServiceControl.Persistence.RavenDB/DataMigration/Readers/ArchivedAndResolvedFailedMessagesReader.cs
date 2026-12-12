@@ -7,7 +7,9 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Runtime.CompilerServices;
 using System.Threading;
+using System.Threading.Tasks;
 using Raven.Client;
+using Raven.Client.Documents.Session;
 using ServiceControl.MessageFailures;
 using ServiceControl.MessageFailures.Api;
 using ServiceControl.Persistence.DataMigration;
@@ -32,7 +34,7 @@ sealed class ArchivedAndResolvedFailedMessagesReader(RavenReadOnlySourceLifecycl
             FailedMessageIdGenerator.CollectionName,
             Field,
             query => query.WhereIn(nameof(FailedMessage.Status), StatusValues(MigrationCategoryRegistry.ArchivedAndResolvedStatuses)),
-            query => query.WhereIn(nameof(FailedMessage.Status), StatusValues(FailedMessageStream.CopiedStatuses)),
+            EveryCopiedDocument,
             resumeAfter,
             copiesFrom,
             batchSize,
@@ -42,6 +44,12 @@ sealed class ArchivedAndResolvedFailedMessagesReader(RavenReadOnlySourceLifecycl
             yield return batch;
         }
     }
+
+    public override Task<string?> CheckIndexBeforeTheMigration(CancellationToken cancellationToken = default) =>
+        CheckIndex<FailedMessageViewIndex.SortAndFilterOptions, FailedMessageViewIndex>(FailedMessageIdGenerator.CollectionName, EveryCopiedDocument, cancellationToken);
+
+    static IAsyncDocumentQuery<FailedMessageViewIndex.SortAndFilterOptions> EveryCopiedDocument(IAsyncDocumentQuery<FailedMessageViewIndex.SortAndFilterOptions> query) =>
+        query.WhereIn(nameof(FailedMessage.Status), StatusValues(FailedMessageStream.CopiedStatuses));
 
     static object[] StatusValues(IEnumerable<FailedMessageStatus> statuses) => [.. statuses.Select(status => (object)(int)status)];
 

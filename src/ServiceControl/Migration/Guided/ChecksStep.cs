@@ -75,6 +75,13 @@ sealed class ChecksStep : IMigrationStep
             throw new Exception($"{exception.Message} {MigrationStartup.NoWayOutWithoutTheSource(run.Settings)}", exception.InnerException);
         }
 
+        // A settled run copies nothing, and these checks send the operator back to RavenDB, which is unsafe once ServiceControl has opened on SQL.
+        if (run.State == MigrationRunState.RequiredSettled)
+        {
+            WriteSkipped(run, sourceChecks.Select(check => check.Name));
+            return null;
+        }
+
         await RunInOrder(run, sourceChecks, [], cancellationToken);
 
         return null;

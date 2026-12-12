@@ -178,22 +178,75 @@ static class RavenDocumentStream
     }
 
     /// <summary>
-    /// Refuses an index this source cannot walk because it is missing, or because it was deployed with other maps than this
-    /// build defines, which a database last run by another version of ServiceControl holds. Only the maps are compared,
-    /// because ServiceControl deploys each index with its own search engine configuration. The read-only source cannot
-    /// deploy it. Throws <see cref="InvalidOperationException" /> naming the index, the database, the category and the remedy.
+    /// Checks, before the migration starts, that the background copy of <paramref name="categoryId" /> will be able to walk
+    /// <typeparamref name="TIndex" /> newest first. Returns a note when the index is still catching up, which only delays that
+    /// copy, or null. Throws <see cref="InvalidOperationException" /> naming the remedy when the index is missing, from another
+    /// version, errored, disabled or holds fewer documents than the collection.
+    /// </summary>
+    public static async Task<string?> CheckIndexBeforeTheMigration<TIndexEntry, TIndex>(
+        RavenReadOnlySourceLifecycle lifecycle,
+        string categoryId,
+        string databaseName,
+        string collectionName,
+        Func<IAsyncDocumentQuery<TIndexEntry>, IAsyncDocumentQuery<TIndexEntry>> everyCopiedDocument,
+        CancellationToken cancellationToken = default) where TIndex : AbstractIndexCreationTask, new()
+    {
+        var index = new TIndex();
+
+        if (!await IsDeployedAsDefined(lifecycle, databaseName, index, cancellationToken))
+        {
+            throw new InvalidOperationException(
+                $"The RavenDB index {index.IndexName} in {databaseName} is missing or was deployed by another version of ServiceControl, so the background copy cannot read {categoryId}. Start ServiceControl on RavenDB so it deploys the index, wait until RavenDB has finished indexing, stop ServiceControl, and run --start-data-migration again.");
+        }
+
+        var statistics = await lifecycle.DocumentStore.Maintenance.ForDatabase(databaseName).SendAsync(new GetStatisticsOperation(), cancellationToken);
+        var deployed = statistics.Indexes.Single(candidate => candidate.Name == index.IndexName);
+
+        if (deployed.State is IndexState.Error or IndexState.Disabled)
+        {
+            throw new InvalidOperationException(
+                $"The RavenDB index {index.IndexName} in {databaseName} is {deployed.State}, so the background copy cannot read {categoryId}. RavenDB Studio shows why. Fix or enable the index there, wait until RavenDB has finished indexing, and run --start-data-migration again.");
+        }
+
+        if (deployed.IsStale || await CountIndexed<TIndexEntry, TIndex>(lifecycle, databaseName, collectionName, everyCopiedDocument, cancellationToken) is not { } count)
+        {
+            return $"{index.IndexName} is still indexing, and the background copy of {categoryId} waits for it";
+        }
+
+        if (count.Indexed != count.Stored)
+        {
+            throw new InvalidOperationException(
+                $"The RavenDB index {index.IndexName} in {databaseName} holds {count.Indexed} of the {count.Stored} documents in {collectionName} that a category copies, so the background copy would leave documents out of {categoryId}. RavenDB Studio lists the documents it could not index. Fix them in RavenDB, wait until RavenDB has finished indexing, and run --start-data-migration again.");
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// Refuses an index this source cannot walk because <see cref="IsDeployedAsDefined" /> says no. The read-only source
+    /// cannot deploy it. Throws <see cref="InvalidOperationException" /> naming the index, the database, the category and the remedy.
     /// </summary>
     static async Task RefuseUndeployedIndex(RavenReadOnlySourceLifecycle lifecycle, string databaseName, AbstractIndexCreationTask index, string categoryId, CancellationToken cancellationToken)
+    {
+        if (!await IsDeployedAsDefined(lifecycle, databaseName, index, cancellationToken))
+        {
+            throw new InvalidOperationException(
+                $"The RavenDB index {index.IndexName} in {databaseName} is missing or was deployed by another version of ServiceControl, so {categoryId} cannot be copied newest first. ServiceControl cannot run on RavenDB again once it has opened on SQL, so abandon {categoryId}.");
+        }
+    }
+
+    /// <summary>
+    /// False when the index is missing, or was deployed with other maps than this build defines, which a database last run
+    /// by another version of ServiceControl holds. Only the maps are compared, because ServiceControl deploys each index with
+    /// its own search engine configuration.
+    /// </summary>
+    static async Task<bool> IsDeployedAsDefined(RavenReadOnlySourceLifecycle lifecycle, string databaseName, AbstractIndexCreationTask index, CancellationToken cancellationToken)
     {
         var deployed = await lifecycle.DocumentStore.Maintenance.ForDatabase(databaseName).SendAsync(new GetIndexOperation(index.IndexName), cancellationToken);
 
         index.Conventions ??= lifecycle.DocumentStore.Conventions;
 
-        if (deployed is null || deployed.Compare(index.CreateIndexDefinition()).HasFlag(IndexDefinitionCompareDifferences.Maps))
-        {
-            throw new InvalidOperationException(
-                $"The RavenDB index {index.IndexName} in {databaseName} is missing or was deployed by another version of ServiceControl, so {categoryId} cannot be copied newest first. ServiceControl cannot run on RavenDB again once it has opened on SQL, so abandon {categoryId}.");
-        }
+        return deployed is not null && !deployed.Compare(index.CreateIndexDefinition()).HasFlag(IndexDefinitionCompareDifferences.Maps);
     }
 
     // A streaming query does not wait for indexing, and an index that left a document out would hide it from the walk
@@ -211,34 +264,48 @@ static class RavenDocumentStream
         {
             await WaitUntilCaughtUp(lifecycle, categoryId, databaseName, indexName, CatchUpLimit, cancellationToken);
 
-            // Expiration keeps deleting documents during the copy, so the collection is counted before and after the index.
-            var storedBefore = await StoredDocuments(lifecycle, databaseName, collectionName, cancellationToken);
-            int indexed;
-            QueryStatistics statistics;
-
-            using (var session = lifecycle.OpenSession(databaseName))
-            {
-                indexed = await everyCopiedDocument(session.Advanced.AsyncDocumentQuery<TIndexEntry, TIndex>()).Statistics(out statistics).CountAsync(cancellationToken);
-            }
-
-            var storedAfter = await StoredDocuments(lifecycle, databaseName, collectionName, cancellationToken);
-
-            if (statistics.IsStale || storedBefore != storedAfter)
+            if (await CountIndexed<TIndexEntry, TIndex>(lifecycle, databaseName, collectionName, everyCopiedDocument, cancellationToken) is not { } count)
             {
                 continue;
             }
 
-            if (indexed == storedBefore)
+            if (count.Indexed == count.Stored)
             {
                 return;
             }
 
             throw new InvalidOperationException(
-                $"The RavenDB index {indexName} in {databaseName} holds {indexed} of the {storedBefore} documents in {collectionName} that a category copies, so walking it would leave documents out of {categoryId}. RavenDB Studio lists the documents it could not index. Fix them in RavenDB, or abandon {categoryId}.");
+                $"The RavenDB index {indexName} in {databaseName} holds {count.Indexed} of the {count.Stored} documents in {collectionName} that a category copies, so walking it would leave documents out of {categoryId}. RavenDB Studio lists the documents it could not index. Fix them in RavenDB, or abandon {categoryId}.");
         }
 
         throw new InvalidOperationException(
             $"The documents in {collectionName} kept changing while the RavenDB index {indexName} in {databaseName} was counted, so {categoryId} cannot check that the index holds them all. The next run tries again.");
+    }
+
+    /// <summary>
+    /// Counts the copied documents the index holds and the documents the collection holds. Returns null when the index is
+    /// stale or the collection changed during the count, because the two numbers cannot be compared then.
+    /// </summary>
+    static async Task<(long Indexed, long Stored)?> CountIndexed<TIndexEntry, TIndex>(
+        RavenReadOnlySourceLifecycle lifecycle,
+        string databaseName,
+        string collectionName,
+        Func<IAsyncDocumentQuery<TIndexEntry>, IAsyncDocumentQuery<TIndexEntry>> everyCopiedDocument,
+        CancellationToken cancellationToken) where TIndex : AbstractIndexCreationTask, new()
+    {
+        // Expiration keeps deleting documents during the copy, so the collection is counted before and after the index.
+        var storedBefore = await StoredDocuments(lifecycle, databaseName, collectionName, cancellationToken);
+        int indexed;
+        QueryStatistics statistics;
+
+        using (var session = lifecycle.OpenSession(databaseName))
+        {
+            indexed = await everyCopiedDocument(session.Advanced.AsyncDocumentQuery<TIndexEntry, TIndex>()).Statistics(out statistics).CountAsync(cancellationToken);
+        }
+
+        var storedAfter = await StoredDocuments(lifecycle, databaseName, collectionName, cancellationToken);
+
+        return statistics.IsStale || storedBefore != storedAfter ? null : (indexed, storedBefore);
     }
 
     /// <summary>

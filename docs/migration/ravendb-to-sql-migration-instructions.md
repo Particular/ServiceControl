@@ -92,7 +92,7 @@ In an environment variable, you can leave out the `SERVICECONTROL_` prefix. You 
 > [!IMPORTANT]
 >
 > - Upgrade the instance to the latest version in the usual way, and keep it on RavenDB. The version that copies the data must be the version that last ran against RavenDB.
-> - Start the upgraded instance on RavenDB once, and let RavenDB finish indexing. The background copy walks RavenDB indexes that the new version defines, and the migration cannot create them, because it only reads RavenDB. Nothing checks this before ServiceControl opens on SQL. After that, the only remedy for a missing index is to abandon the category, see [A background category stops with an index error](#a-background-category-stops-with-an-index-error).
+> - Start the upgraded instance on RavenDB once, and let RavenDB finish indexing. The background copy walks RavenDB indexes that the new version defines, and the migration cannot create them, because it only reads RavenDB. `--start-data-migration` refuses to copy while one of these indexes is missing or unusable, see [An index the background copy reads is not usable](#an-index-the-background-copy-reads-is-not-usable). Once ServiceControl has opened on SQL, the only remedy for a missing index is to abandon the category, see [A background category stops with an index error](#a-background-category-stops-with-an-index-error).
 > - Do not start ServiceControl on the new SQL database until step 5. If ServiceControl starts on the new database before `--start-data-migration`, it writes rows to the database, and the migration then refuses that database. If this happens, start again from a new, empty database.
 > - Do not run ServiceControl on RavenDB again between two runs of the copy, because rows that change there after they were copied are not copied again.
 
@@ -204,7 +204,7 @@ The migration is finished when every category is Done or Abandoned. ServicePulse
 
 An administrator acknowledges the finished migration from the Data migration page, or with `POST /api/migration/acknowledge`. Acknowledging hides the Data migration page, its nav item and the Dashboard banner. The checkpoints stay, so `--migration-status` still shows them. Acknowledge is available only when the migration is finished.
 
-To check the required data again, stop ServiceControl and run `--start-data-migration`. Every required category is Done or Abandoned, so it shows the configuration, runs the checks and verifies. Then start ServiceControl.
+To check the required data again, stop ServiceControl and run `--start-data-migration`. Every required category is Done or Abandoned, so it shows the configuration, runs the checks and verifies. The two checks on the RavenDB data, for unfinished operations and for the indexes, show `[skip]`, because this run copies nothing. Then start ServiceControl.
 
 Verify gives each required category a verdict: `OK`, `ABANDONED, loss accepted`, `ROWS NOT READ` or `INCOMPLETE`. It also lists the skipped rows by reason, and the rows that each abandoned category did not read. Merged and changed rows are not listed. Each one is a warning in the log of the copy run that merged or changed it, and that run's summary counts them. The overview explains [what verify compares](ravendb-to-sql-migration-overview.md#the-offline-command).
 
@@ -234,6 +234,7 @@ The offline command shows `[FAIL]` next to the check, prints why it failed, and 
 | `message body storage is writable` | The body storage did not accept the test body, or did not return it. | Check the `ServiceControl/MessageBody/StorageType` settings and that the host can reach the body storage. |
 | `the migration source opens` | RavenDB would not open. | See [Errors from the RavenDB source](#errors-from-the-ravendb-source). |
 | `RavenDB holds no unfinished retry, archive or unarchive operations` | RavenDB holds operation documents. | See [RavenDB holds unfinished operations](#ravendb-holds-unfinished-operations). |
+| `RavenDB indexes the background copy reads are usable` | An index the background copy walks is missing, from another version, errored, disabled, or does not hold every document. | See [An index the background copy reads is not usable](#an-index-the-background-copy-reads-is-not-usable). |
 
 ### RavenDB holds unfinished operations
 
@@ -248,6 +249,22 @@ The offline command makes this refusal before it copies anything. The refusal re
 7. Run `--start-data-migration` again.
 
 If the refusal persists, contact support rather than deleting operation documents. A batch document can remain without its operation document.
+
+### An index the background copy reads is not usable
+
+The offline command makes this refusal before it copies anything. It checks the two indexes that the background copy walks: `EventLogItems/ByRaisedAt` for the event log, and `FailedMessageViewIndex` for the archived and resolved failed messages. The migration only reads RavenDB, so it cannot create or repair an index.
+
+- `The RavenDB index ... is missing or was deployed by another version of ServiceControl`: this version was not started on RavenDB, as [step 1](#step-1-upgrade-servicecontrol) asks.
+  1. Set `ServiceControl/StorageType` back to RavenDB.
+  2. Start ServiceControl.
+  3. Wait until RavenDB has finished indexing.
+  4. Stop ServiceControl.
+  5. Set `ServiceControl/StorageType` back to the SQL target.
+  6. Run `--start-data-migration` again.
+- `The RavenDB index ... is Error` or `The RavenDB index ... is Disabled`: RavenDB Studio shows why. Fix or enable the index there, wait until RavenDB has finished indexing, and run `--start-data-migration` again.
+- `The RavenDB index ... holds ... of the ... documents in ...`: RavenDB could not index some documents, so the background copy would leave them out. RavenDB Studio lists the documents it could not index. Fix them in RavenDB, wait until RavenDB has finished indexing, and run `--start-data-migration` again.
+
+An index that is still indexing does not cause this refusal. The check shows `[ok]` with the index in brackets, for example `(EventLogItems/ByRaisedAt is still indexing, and the background copy of EventLog waits for it)`. RavenDB keeps indexing while ServiceControl is stopped, so this only delays the background copy.
 
 ### ServiceControl or a worker will not start
 
@@ -336,7 +353,7 @@ The copier moves on to the next category when one fails, and the other categorie
 
 The Data migration page shows one of these errors on the event log or the archived and resolved failed messages, and the category stops until you resume it:
 
-- `The RavenDB index ... is missing or was deployed by another version of ServiceControl`: RavenDB does not hold the index this version walks, or holds an older definition of it. This happens when this version was not started on RavenDB before the migration, as [step 1](#step-1-upgrade-servicecontrol) asks. Do not start ServiceControl on RavenDB to fix it, because ServiceControl has already written new data to SQL. Abandon the category.
+- `The RavenDB index ... is missing or was deployed by another version of ServiceControl`: RavenDB does not hold the index this version walks, or holds an older definition of it. `--start-data-migration` refuses this before it copies, so the index changed on RavenDB after that check. Do not start ServiceControl on RavenDB to fix it, because ServiceControl has already written new data to SQL. Abandon the category.
 - `The RavenDB index ... holds ... of the ... documents in ...`: RavenDB could not index some documents, so the copy would leave them out. RavenDB Studio lists the documents it could not index. Fix them in RavenDB and resume the category, or abandon it.
 - `The RavenDB index ... is still catching up after ...`: the index was still being built when the copy waited for it. RavenDB Studio shows the indexing progress. Resume the category to wait again.
 
