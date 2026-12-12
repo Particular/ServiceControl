@@ -299,8 +299,9 @@ In this order, cheapest first. `--start-data-migration` prints one line for each
    If every required category is already Done or Abandoned, the offline command goes on without the source: this check shows `[skip]` with the error, verify is skipped, and the command exits with 2. Normal startup does not need the source; only the online copier opens it.
 
 8. The source holds no persisted retry batches, forwarding marker, archive operations or batches, or unarchive operations or batches. The check names an example document from each unfinished family. Completed retry history and outstanding retry claims do not cause this refusal. It runs only in the offline command. If persisted operations remain, start ServiceControl on RavenDB again, let them finish, stop it, and rerun `--start-data-migration`.
+9. The RavenDB indexes the background copy walks, `EventLogItems/ByRaisedAt` and `FailedMessageViewIndex`, are deployed as this build defines them, are not errored or disabled, and hold every document the copy needs. The read-only source cannot deploy or repair an index, and the background copy cannot walk a category without one, so the check finds a broken index while ServiceControl can still go back to RavenDB to fix it. A stale index passes, and the check names it in brackets: RavenDB keeps indexing while ServiceControl is stopped, and the background copy waits for it. It runs only in the offline command.
 
-The first `[FAIL]` stops the run and says why. The checks after it show `[skip]`.
+The first `[FAIL]` stops the run and says why. The checks after it show `[skip]`. When every required category is already Done or Abandoned, checks 8 and 9 show `[skip]`: the run copies nothing, and their remedies need ServiceControl back on RavenDB, which is unsafe once it has opened on SQL.
 
 ```mermaid
 flowchart LR

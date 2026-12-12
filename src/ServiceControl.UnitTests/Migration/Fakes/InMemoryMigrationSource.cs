@@ -124,7 +124,12 @@ public sealed class InMemoryMigrationSource : IMigrationSource
         return OpenFailure is { } failure ? Task.FromException(failure) : Task.CompletedTask;
     }
 
-    public IReadOnlyList<IMigrationStartupCheck> ContributedChecks(MigrationCategoryKind copying) => [];
+    /// <summary>
+    /// The checks this source contributes to every copy.
+    /// </summary>
+    public IReadOnlyList<IMigrationStartupCheck> Checks { get; set; } = [];
+
+    public IReadOnlyList<IMigrationStartupCheck> ContributedChecks(MigrationCategoryKind copying) => Checks;
 
     Task<string> IMigrationSource.Version(CancellationToken cancellationToken) => Task.FromResult(Version);
 

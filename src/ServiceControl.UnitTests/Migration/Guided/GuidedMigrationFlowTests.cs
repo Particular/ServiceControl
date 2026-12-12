@@ -3,6 +3,7 @@ namespace ServiceControl.UnitTests.Migration.Guided;
 using System;
 using System.IO;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using NUnit.Framework;
 using ServiceBus.Management.Infrastructure.Settings;
@@ -97,6 +98,24 @@ class GuidedMigrationFlowTests
     }
 
     [Test]
+    public async Task A_failing_source_check_stops_a_first_run_but_not_a_settled_one()
+    {
+        var harness = new GuidedMigrationHarness();
+        harness.Source.Checks = [new FailingCheck()];
+
+        Assert.That(async () => await harness.Run(GuidedMigrationArguments.Unattended), Throws.Exception.With.Message.Contain("Start ServiceControl on RavenDB"));
+
+        await harness.SettleEveryRequiredCategory();
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(await harness.Run(GuidedMigrationArguments.Unattended), Is.Zero, "ServiceControl may have opened on SQL by then, and going back to RavenDB would split the data");
+            Assert.That(harness.Output, Does.Match(@"(?m)^   \[skip\] the source is fit to copy"));
+            Assert.That(harness.StepHeadings, Is.EqualTo(new[] { "1. Configuration", "2. Checks", "3. Verify" }));
+        }
+    }
+
+    [Test]
     public async Task The_offline_command_seeds_no_optional_row_and_a_settled_run_still_exits_0()
     {
         var harness = new GuidedMigrationHarness();
@@ -127,4 +146,11 @@ class GuidedMigrationFlowTests
         Assert.That(async () => await MigrateCommand.Run(new Settings(storageType: PersistenceFactory.MigrationSourcePersistenceType), GuidedMigrationArguments.Unattended,
                 new MigrationConsole(TextReader.Null, new StringWriter(), inputRedirected: true, canRedraw: false)),
             Throws.Exception.With.Message.Contain("StorageType"), "the RavenDB persistence registers no migration target, so resolving one first would hide the advice");
+
+    sealed class FailingCheck : IMigrationStartupCheck
+    {
+        public string Name => "the source is fit to copy";
+
+        public Task Run(CancellationToken cancellationToken = default) => Task.FromException(new InvalidOperationException("Start ServiceControl on RavenDB"));
+    }
 }

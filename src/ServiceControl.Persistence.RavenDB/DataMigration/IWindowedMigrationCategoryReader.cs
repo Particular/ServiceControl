@@ -5,6 +5,7 @@ namespace ServiceControl.Persistence.RavenDB.DataMigration;
 using System;
 using System.Collections.Generic;
 using System.Threading;
+using System.Threading.Tasks;
 using ServiceControl.Persistence.DataMigration;
 
 /// <summary>
@@ -23,4 +24,10 @@ interface IWindowedMigrationCategoryReader
     Type DocumentType { get; }
 
     IAsyncEnumerable<MigrationBatch> ReadNewestFirst(MigrationDateCursor? resumeAfter, DateTime? copiesFrom, int batchSize, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Checks, before the migration starts, that <see cref="ReadNewestFirst" /> will be able to walk this category's index.
+    /// Returns a note when the index is still catching up, or null, and throws when the operator must fix the index first.
+    /// </summary>
+    Task<string?> CheckIndexBeforeTheMigration(CancellationToken cancellationToken = default);
 }

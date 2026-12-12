@@ -62,9 +62,9 @@ sealed class RavenMigrationSource(RavenReadOnlySourceLifecycle lifecycle, TimePr
 
     public Task Open(CancellationToken cancellationToken = default) => lifecycle.Open(cancellationToken);
 
-    // The index check guards the offline command, because the read-only source cannot deploy an index once ServiceControl has opened on SQL.
+    // Only the offline command runs these, so a refusal comes while the operator can still fix RavenDB, which ServiceControl cannot go back to once it has opened on SQL.
     public IReadOnlyList<IMigrationStartupCheck> ContributedChecks(MigrationCategoryKind copying) =>
-        copying == MigrationCategoryKind.Required ? [new UnfinishedOperationsCheck(lifecycle)] : [];
+        copying == MigrationCategoryKind.Required ? [new UnfinishedOperationsCheck(lifecycle), new BackgroundCopyIndexesCheck([.. windowedReaders.Values])] : [];
 
     // Read once at creation, so each origin matches the settings the lifecycle was built from.
     public IReadOnlyList<MigrationSettingValue> Configuration { get; } = ReadConfiguration(lifecycle.Settings, lifecycle.SettingsRoot);
