@@ -6,6 +6,7 @@ on:
 defaults:
   run:
     shell: pwsh
+permissions: {}
 jobs:
   clean:
     name: Delete leaked buckets
