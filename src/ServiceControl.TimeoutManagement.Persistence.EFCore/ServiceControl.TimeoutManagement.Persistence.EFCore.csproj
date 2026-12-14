@@ -27,9 +27,9 @@
   </ItemGroup>
 
   <ItemGroup>
-    <InternalsVisibleTo Include="ServiceControl.TimeoutManagement.Tests" />
-    <InternalsVisibleTo Include="ServiceControl.TimeoutManagement.Persistence.EFCore.SqlServer" />
     <InternalsVisibleTo Include="ServiceControl.TimeoutManagement.Persistence.EFCore.PostgreSql" />
+    <InternalsVisibleTo Include="ServiceControl.TimeoutManagement.Persistence.EFCore.SqlServer" />
+    <InternalsVisibleTo Include="ServiceControl.TimeoutManagement.Tests" />
   </ItemGroup>
 
 </Project>
