@@ -9,7 +9,6 @@ using Microsoft.Extensions.DependencyInjection;
 using NUnit.Framework;
 using ServiceControl.MessageFailures;
 using ServiceControl.Persistence.DataMigration;
-using ServiceControl.Persistence.EFCore.DataMigration;
 
 class ArchivedFailedMessageRetentionTests : ErrorIngestionTestBase
 {
@@ -23,12 +22,11 @@ class ArchivedFailedMessageRetentionTests : ErrorIngestionTestBase
     static readonly MigrationCategory RequiredCategory = MigrationCategoryRegistry.Find(MigrationCategoryIds.RecentAndRetriedFailedMessages);
 
     [Test]
-    public async Task A_message_past_the_sweepers_cutoff_is_skipped_and_a_kept_one_survives_the_sweep()
+    public async Task A_message_past_the_sweepers_cutoff_is_copied_and_the_sweep_after_the_copy_deletes_it_and_its_body()
     {
         var cutoff = Now - EFSettings.ErrorRetentionPeriod;
         var expired = new IngestedFailure();
         var kept = new IngestedFailure();
-        var sweptByTheSweeper = new IngestedFailure();
         var body = OverTheCap();
 
         var result = await Target.Write(
@@ -36,17 +34,17 @@ class ArchivedFailedMessageRetentionTests : ErrorIngestionTestBase
             new MigrationBatch([ArchivedRow(expired, cutoff.AddMinutes(-1), body), ArchivedRow(kept, cutoff.AddMinutes(1), body)], "FailedMessages/last"),
             Checkpoint(MigrationCategoryIds.ArchivedAndResolvedFailedMessages));
 
-        await Store(((FailedMessageDocumentTranslation.Translated)FailedMessageDocumentTranslator.Translate(ArchivedRow(sweptByTheSweeper, cutoff.AddMinutes(-1), body))).Row);
         await SetCheckpoint(MigrationCategoryIds.ArchivedAndResolvedFailedMessages, MigrationCategoryState.Complete);
         await RunRetentionSweep();
 
         using (Assert.EnterMultipleScope())
         {
-            Assert.That(result.Copied, Is.EqualTo(1));
-            Assert.That(result.SkippedRows, Is.EqualTo(new[] { new MigrationSkippedRow($"FailedMessages/{expired.UniqueMessageIdString}", MigrationSkipReason.PastRetention) }));
-            Assert.That(RecordedBodies.Written.Select(stored => stored.BodyId), Is.EqualTo(new[] { kept.UniqueMessageId.ToString() }), "a body written for a skipped row is never read and never swept");
-            Assert.That(await FindFailedMessage(sweptByTheSweeper.UniqueMessageId), Is.Null, "the sweep deleted nothing, so the kept row surviving proves nothing");
-            Assert.That(await FindFailedMessage(kept.UniqueMessageId), Is.Not.Null, "the sweep deleted a row the copy kept, so the copy and the sweep use different cutoffs");
+            Assert.That((result.Copied, result.Skipped), Is.EqualTo((2, 0)), "a row past the cutoff is copied, and the sweep removes it");
+            Assert.That(RecordedBodies.Written.Select(stored => stored.BodyId), Is.EquivalentTo(new[] { expired.UniqueMessageId.ToString(), kept.UniqueMessageId.ToString() }));
+            Assert.That(await FindFailedMessage(expired.UniqueMessageId), Is.Null, "the sweep after the copy deletes a copied row past the cutoff");
+            Assert.That(RecordedBodies.Deleted, Does.Contain(expired.UniqueMessageId.ToString()), "the sweep deletes the external body with the row");
+            Assert.That(await FindFailedMessage(kept.UniqueMessageId), Is.Not.Null, "the sweep deleted a row inside retention");
+            Assert.That(RecordedBodies.Deleted, Does.Not.Contain(kept.UniqueMessageId.ToString()));
         }
     }
 

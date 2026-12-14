@@ -1,6 +1,6 @@
-#:package Aspire.Hosting.AppHost@17.0.0
+#:package Aspire.Hosting.AppHost@17.0.1
 #:package Particular.Aspire.Hosting.ServicePlatform@1.*
-#:package Aspire.Hosting.RabbitMQ@17.0.0
+#:package Aspire.Hosting.RabbitMQ@17.0.1
 
 using Aspire.Hosting;
 using Particular.Aspire.Hosting.ServicePlatform.Transport;
@@ -14,10 +14,13 @@ var transport = builder.AddRabbitMQ("transport", transportUserName, transportPas
     .WithManagementPlugin(15672)
     .WithUrlForEndpoint("management", url => url.DisplayText = "RabbitMQ Management");
 
-builder
+var platform = builder
     .AddParticularPlatform("particular")
-    .WithTransportRabbitMQ(RabbitMqRouting.QuorumConventionalRouting, transport)
-    .AddDefaultComponents();
+    .WithTransportRabbitMQ(RabbitMqRouting.QuorumConventionalRouting, transport);
+
+platform.AddStorageRavenDB("particular-persistence");
+
+platform.AddDefaultComponents();
 
 //using positional param for now since there's only one
 if (args.Length > 1)

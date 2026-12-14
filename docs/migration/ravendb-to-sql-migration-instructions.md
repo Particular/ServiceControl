@@ -70,7 +70,7 @@ Get the data ready:
 Keep these settings as they are:
 
 - Keep `ServiceControl/RetryHistoryDepth` above 0. If it is 0 or less, the migration refuses to start, because the first completed retry after the move would delete all the copied retry history.
-- Do not change `ServiceControl/ErrorRetentionPeriod` or `ServiceControl/EventRetentionPeriod` until the migration is finished. The migration uses them to decide which rows are too old to copy. A change does not move the date that a started category copies from, but it changes how long SQL keeps the rows, so SQL can delete copied rows soon after the copy writes them.
+- Do not change `ServiceControl/ErrorRetentionPeriod` or `ServiceControl/EventRetentionPeriod` until the migration is finished. The migration uses them for the default copies-from date and to rebuild `StatusChangedAt` for archived and resolved messages. A change does not move the date that a started category copies from, but it changes how long SQL keeps the rows. A lower value makes the first retention sweep after the migration delete more of the copied rows.
 
 ## Keep the RavenDB settings
 
@@ -123,11 +123,11 @@ Use the row counts of the required categories to plan the outage. The failed mes
    - First it asks you to confirm that ServiceControl and every ingestion worker are stopped.
    - Configuration: it shows every value the migration uses and where each came from, with passwords masked, and asks "Is this correct?".
    - Checks: it runs the startup checks and shows `[ok]`, `[FAIL]` or `[skip]` for each. The first `[FAIL]` stops the run, see [A startup check fails](#a-startup-check-fails).
-   - Rows to copy: it counts the rows of each required category that is not finished.
+   - Rows to copy: it counts the rows of each required category that is not finished. Below the counts it names the optional categories, which copy in the background after ServiceControl starts.
    - Start the copy: it asks "Start the copy?". Nothing is copied before you answer yes.
    - Copying required data: it copies each required category and shows its progress. When the copy ends, it lists the skipped rows: each row skipped as a fault with its id and reason, and the harmless skips as a count. The log file of the run also has a warning for every skipped row, harmless skips included, with its id, reason and detail, unless the log level is above Warning. In a container the log goes to the console, so keep the console output.
    - Failed categories: if a required category is Failed, it asks you to retry it, abandon it or stop, see [A category is Failed](#a-category-is-failed).
-   - Verify: it counts the RavenDB rows again and compares them with the rows the copy read. This reads every required category once more, so it adds to the outage. It judges only the required categories. ServicePulse shows the optional ones.
+   - Verify: it counts the RavenDB rows again and compares them with the rows the copy read. This reads every required category once more, so it adds to the outage. It judges only the required categories. When none is `INCOMPLETE`, it ends with the optional categories that still have to copy and a reminder to keep RavenDB running until ServicePulse shows each one as Done or Abandoned.
 4. If the command fails or you stop it, correct the reported cause. Run `--start-data-migration` again to resume. The next run continues from where the migration is, and skips the steps that do not apply.
 
 The command exits without starting ServiceControl. It exits with 0 when the required data is copied and verify is clean. Then start ServiceControl. It exits with 1 when you answer no or stop, a check fails, a category is Failed, or the run is cancelled. It exits with 2 when nothing is outstanding but verify found rows that the copy did not read.
@@ -147,7 +147,7 @@ If ServiceControl or a worker refuses to start, see [ServiceControl or a worker 
 
 ServiceControl is open and works as usual while the optional categories copy. It starts every optional category by itself, so you start nothing. A started category carries on after a restart. A restart starts no category twice, and never starts one you abandoned.
 
-The unresolved failed messages and the group comments have no date, so every unresolved message is copied however old. Group comments wait until the unresolved failed messages are Done or Abandoned, see [A category shows Waiting](#a-category-shows-waiting). The event log and the archived and resolved failed messages copy from a date, which defaults to one retention period ago, so everything RavenDB still holds is copied. The overview explains the [copy windows](ravendb-to-sql-migration-overview.md#optional-data-windows). If you do not want a category, abandon it in ServicePulse. It keeps any rows it copied before you did.
+The unresolved failed messages and the group comments have no date, so every unresolved message is copied however old. Group comments wait until the unresolved failed messages are Done or Abandoned, see [A category shows Waiting](#a-category-shows-waiting). The event log and the archived and resolved failed messages copy from a date, which defaults to one retention period ago, so everything RavenDB still holds is copied. Rows past the retention period are copied too, and show in ServicePulse until the retention sweep removes them after every category is Done or Abandoned. The overview explains the [copy windows](ravendb-to-sql-migration-overview.md#optional-data-windows). If you do not want a category, abandon it in ServicePulse. It keeps any rows it copied before you did.
 
 You can see the progress in four places:
 
