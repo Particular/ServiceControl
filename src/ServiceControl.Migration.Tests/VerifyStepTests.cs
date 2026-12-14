@@ -122,6 +122,7 @@ class VerifyStepTests(string persisterType)
             Assert.That(lines.SingleOrDefault(text => text.StartsWith("CategoryFromANewerBuild")) ?? "", Does.Contain("INCOMPLETE"));
             Assert.That(report, Does.Contain("2 categories are INCOMPLETE"), "the start guard refuses the unknown row too, so it is a fault of its own");
             Assert.That(exitCode, Is.EqualTo(1), "an unfinished migration outranks a finished one that needs a look");
+            Assert.That(report, Does.Not.Contain("in the background"), "ServiceControl refuses to start until these categories are finished");
         }
     }
 
