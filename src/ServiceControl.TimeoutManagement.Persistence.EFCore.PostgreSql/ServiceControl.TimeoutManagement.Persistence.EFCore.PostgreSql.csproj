@@ -32,6 +32,17 @@
   </ItemGroup>
 
   <ItemGroup>
+    <PackageReference Include="AWSSDK.RDS" />
+    <!-- AWSSDK.Core loads it by name for web identity (EKS IRSA) and assume-role credentials -->
+    <PackageReference Include="AWSSDK.SecurityToken" />
+    <PackageReference Include="Azure.Identity" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Compile Include="../ServiceControl.PostgreSql.TokenAuthentication/*.cs" LinkBase="TokenAuthentication" />
+  </ItemGroup>
+
+  <ItemGroup>
     <InternalsVisibleTo Include="ServiceControl.TimeoutManagement.Tests" />
   </ItemGroup>
 
