@@ -491,11 +491,11 @@ The background copy is steered from the Data migration page in ServicePulse, whi
 | --- | --- | --- |
 | Configuration | Prints every value the migration will use and where it came from, with passwords masked, then asks "Is this correct?" | Every run |
 | Checks | Runs the [startup checks](#startup-checks), one line each | Every run |
-| Rows to copy | Counts each required category that is not finished | Until every required category is Done or Abandoned |
+| Rows to copy | Counts each required category that is not finished, then names the optional categories that copy in the background | Until every required category is Done or Abandoned |
 | Start the copy | Asks "Start the copy?". Nothing is copied before the answer | Before the copy has started |
 | Copying required data | Copies each required category with progress, then lists the rows it skipped | Until every required category is Done or Abandoned |
 | Failed categories | Offers [retry, abandon or stop](#retry-and-abandon) for each Failed required category | When one is Failed |
-| Verify | Compares RavenDB with the rows the copy read | Every run that gets this far |
+| Verify | Compares RavenDB with the rows the copy read. When no required category is `INCOMPLETE`, names the optional categories that still have to copy | Every run that gets this far |
 
 - **No migration data is written before "Start the copy?"**, so a run that stops there leaves the SQL database as it was. The probe body of the body storage check is the one write, and it is deleted again. This is how to see the counts before booking the outage.
 - **How the rows step counts.** It reads every required category in full, as the copy reads it. The recent and retried failed messages are read through a RavenDB index, so the archived and resolved messages outside that set are not read. When the index is broken or incomplete, it reads every failed message instead. Counting failed error imports reads their bodies, because RavenDB keeps each one inside its document.

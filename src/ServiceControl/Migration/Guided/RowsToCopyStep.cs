@@ -44,6 +44,8 @@ sealed class RowsToCopyStep : IMigrationStep
             run.Console.WriteLine($"{count,12:N0}");
         }
 
+        BackgroundCopyNote.Write(run.Console, run.CheckpointsAtStart, "   Not counted here, because they copy in the background after ServiceControl starts:");
+
         return null;
     }
 }

@@ -123,11 +123,11 @@ Use the row counts of the required categories to plan the outage. The failed mes
    - First it asks you to confirm that ServiceControl and every ingestion worker are stopped.
    - Configuration: it shows every value the migration uses and where each came from, with passwords masked, and asks "Is this correct?".
    - Checks: it runs the startup checks and shows `[ok]`, `[FAIL]` or `[skip]` for each. The first `[FAIL]` stops the run, see [A startup check fails](#a-startup-check-fails).
-   - Rows to copy: it counts the rows of each required category that is not finished.
+   - Rows to copy: it counts the rows of each required category that is not finished. Below the counts it names the optional categories, which copy in the background after ServiceControl starts.
    - Start the copy: it asks "Start the copy?". Nothing is copied before you answer yes.
    - Copying required data: it copies each required category and shows its progress. When the copy ends, it lists the skipped rows: each row skipped as a fault with its id and reason, and the harmless skips as a count. The log file of the run also has a warning for every skipped row, harmless skips included, with its id, reason and detail, unless the log level is above Warning. In a container the log goes to the console, so keep the console output.
    - Failed categories: if a required category is Failed, it asks you to retry it, abandon it or stop, see [A category is Failed](#a-category-is-failed).
-   - Verify: it counts the RavenDB rows again and compares them with the rows the copy read. This reads every required category once more, so it adds to the outage. It judges only the required categories. ServicePulse shows the optional ones.
+   - Verify: it counts the RavenDB rows again and compares them with the rows the copy read. This reads every required category once more, so it adds to the outage. It judges only the required categories. When none is `INCOMPLETE`, it ends with the optional categories that still have to copy and a reminder to keep RavenDB running until ServicePulse shows each one as Done or Abandoned.
 4. If the command fails or you stop it, correct the reported cause. Run `--start-data-migration` again to resume. The next run continues from where the migration is, and skips the steps that do not apply.
 
 The command exits without starting ServiceControl. It exits with 0 when the required data is copied and verify is clean. Then start ServiceControl. It exits with 1 when you answer no or stop, a check fails, a category is Failed, or the run is cancelled. It exits with 2 when nothing is outstanding but verify found rows that the copy did not read.
