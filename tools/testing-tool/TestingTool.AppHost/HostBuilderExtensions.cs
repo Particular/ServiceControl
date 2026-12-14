@@ -43,88 +43,45 @@ public static class HostBuilderExtensions
         return postgres.AddDatabase(databaseResource, databaseName);
     }
 
-    public static IResourceBuilder<ServiceControlErrorInstanceResource> WithStorageType(
-        this IResourceBuilder<ServiceControlErrorInstanceResource> error, StorageType type, string? azureBlobConnectionString = null, S3BodyStorageOptions? s3 = null)
+    /// <summary>
+    /// Registers the ServiceControl storage on the platform. The Aspire package gives the error and audit instances that
+    /// use the returned resource its storage type, connection string, and message body storage.
+    /// </summary>
+    public static IResourceBuilder<IResource> AddStorage(this IResourceBuilder<ParticularPlatformResource> platform, StorageOptions storage)
     {
-        if (type == StorageType.RavenDb)
+        var builder = platform.ApplicationBuilder;
+        switch (storage.Type)
         {
-            //ravenDB is currently set up explicitly even if you aren't using it
-            return error;
+            case StorageType.RavenDb:
+                return platform.AddStorageRavenDB("raven");
+            case StorageType.SqlServer:
+                var sqlServer = builder.AddSqlServerPersistence("ServiceControl");
+                platform.WithStorageSqlServer(sqlServer, storage.BodyStorage());
+                return sqlServer;
+            case StorageType.PostgreSql:
+                var postgres = builder.AddPostgresPersistence("servicecontrol");
+                platform.WithStoragePostgreSql(postgres, storage.BodyStorage());
+                return postgres;
+            default:
+                throw new ArgumentOutOfRangeException(nameof(storage), storage.Type, null);
         }
-
-        var db = type switch
-        {
-            StorageType.SqlServer => error.ApplicationBuilder.AddSqlServerPersistence("ServiceControl"),
-            StorageType.PostgreSql => error.ApplicationBuilder.AddPostgresPersistence("servicecontrol"),
-            _ => throw new ArgumentOutOfRangeException(nameof(type), type, null)
-        };
-
-        // The primary and its scale-out units share one database and body storage location.
-        error = azureBlobConnectionString is not null
-            ? error
-                .WithEnvironment("SERVICECONTROL_MESSAGEBODY_STORAGETYPE", "AzureBlob")
-                .WithEnvironment("SERVICECONTROL_MESSAGEBODY_AZURE_CONNECTIONSTRING", azureBlobConnectionString)
-            : s3 is not null
-                ? error
-                    .WithEnvironment("SERVICECONTROL_MESSAGEBODY_STORAGETYPE", "S3")
-                    .WithS3Environment("SERVICECONTROL_MESSAGEBODY_S3_", s3)
-                : error
-                    .WithEnvironment("SERVICECONTROL_MESSAGEBODY_STORAGETYPE", "FileSystem")
-                    .WithEnvironment("SERVICECONTROL_MESSAGEBODY_FILESYSTEM_STORAGEPATH", "/tmp/ServiceControlBodyStorage");
-
-        return error
-            .WaitFor(db)
-            .WithEnvironment("SERVICECONTROL_STORAGETYPE", StorageTypeName(type))
-            .WithEnvironment("SERVICECONTROL_DATABASE_CONNECTIONSTRING", db);
-    }   
-    
-    
+    }
 
     /// <summary>
-    /// Points an Audit instance at the primary's database container with the configured body storage.
+    /// Keeps the error instance's message bodies in the Azure Blob container or under the S3 key prefix named
+    /// <paramref name="location"/>. RavenDB storage keeps bodies itself.
     /// </summary>
-    /// <remarks>
-    /// The setting root namespace is "ServiceControl.Audit", and the settings reader rewrites both
-    /// the dot and the slash to an underscore, so ServiceControl.Audit/Database/ConnectionString is
-    /// SERVICECONTROL_AUDIT_DATABASE_CONNECTIONSTRING. The unprefixed names the audit container's
-    /// Dockerfile bakes in (StorageType, AuditRetentionPeriod) are later in the lookup order,
-    /// so the namespaced form wins.
-    /// </remarks>
-    public static IResourceBuilder<ServiceControlAuditInstanceResource> WithStorageType(
-        this IResourceBuilder<ServiceControlAuditInstanceResource> audit, StorageType type, string? azureBlobConnectionString = null, S3BodyStorageOptions? s3 = null)
-    {
-        if (type == StorageType.RavenDb)
-        {
-            return audit;
-        }
+    public static IResourceBuilder<ServiceControlErrorInstanceResource> WithBodyStorageLocation(
+        this IResourceBuilder<ServiceControlErrorInstanceResource> error, StorageOptions storage, string location) =>
+        storage.Type == StorageType.RavenDb ? error : error.WithMessageBodyStorage(storage.BodyStorage(location));
 
-        var db = type switch
-        {
-            StorageType.SqlServer => audit.ApplicationBuilder.AddSqlServerPersistence("ServiceControl"),
-            StorageType.PostgreSql => audit.ApplicationBuilder.AddPostgresPersistence("servicecontrol"),
-            _ => throw new ArgumentOutOfRangeException(nameof(type), type, null)
-        };
-
-        // Audit instances need separate body storage locations; see docs/message-body-storage.md.
-        audit = azureBlobConnectionString is not null
-            ? audit
-                .WithEnvironment("SERVICECONTROL_AUDIT_MESSAGEBODY_STORAGETYPE", "AzureBlob")
-                .WithEnvironment("SERVICECONTROL_AUDIT_MESSAGEBODY_AZURE_CONNECTIONSTRING", azureBlobConnectionString)
-                .WithEnvironment("SERVICECONTROL_AUDIT_MESSAGEBODY_AZURE_CONTAINERNAME", "audit-bodies-" + audit.Resource.Name)
-            : s3 is not null
-                ? audit
-                    .WithEnvironment("SERVICECONTROL_AUDIT_MESSAGEBODY_STORAGETYPE", "S3")
-                    .WithS3Environment("SERVICECONTROL_AUDIT_MESSAGEBODY_S3_", s3)
-                    .WithEnvironment("SERVICECONTROL_AUDIT_MESSAGEBODY_S3_KEYPREFIX", "audit-bodies-" + audit.Resource.Name + "/")
-                : audit
-                    .WithEnvironment("SERVICECONTROL_AUDIT_MESSAGEBODY_STORAGETYPE", "FileSystem")
-                    .WithEnvironment("SERVICECONTROL_AUDIT_MESSAGEBODY_FILESYSTEM_STORAGEPATH", "/tmp/ServiceControlAuditBodyStorage");
-
-        return audit
-            .WaitFor(db)
-            .WithEnvironment("SERVICECONTROL_AUDIT_STORAGETYPE", StorageTypeName(type))
-            .WithEnvironment("SERVICECONTROL_AUDIT_DATABASE_CONNECTIONSTRING", db);
-    }
+    /// <summary>
+    /// Keeps the audit instance's message bodies in the Azure Blob container or under the S3 key prefix named
+    /// <paramref name="location"/>. RavenDB storage keeps bodies itself.
+    /// </summary>
+    public static IResourceBuilder<ServiceControlAuditInstanceResource> WithBodyStorageLocation(
+        this IResourceBuilder<ServiceControlAuditInstanceResource> audit, StorageOptions storage, string location) =>
+        storage.Type == StorageType.RavenDb ? audit : audit.WithMessageBodyStorage(storage.BodyStorage(location));
 
     /// <summary>
     /// The audit equivalent of the ingestion tuning the primary carries. The setting names are
@@ -164,36 +121,4 @@ public static class HostBuilderExtensions
                 throw new ArgumentOutOfRangeException(nameof(type), type, null);
         }
     }   
-
-    
-    static IResourceBuilder<T> WithS3Environment<T>(this IResourceBuilder<T> builder, string prefix, S3BodyStorageOptions s3)
-        where T : IResourceWithEnvironment
-    {
-        builder = builder.WithEnvironment(prefix + "BUCKETNAME", s3.Bucket);
-        if (s3.Region is not null)
-        {
-            builder = builder.WithEnvironment(prefix + "REGION", s3.Region);
-        }
-
-        if (s3.ServiceUrl is not null)
-        {
-            builder = builder.WithEnvironment(prefix + "SERVICEURL", s3.ServiceUrl);
-        }
-
-        if (s3.AccessKeyId is not null && s3.SecretAccessKey is not null)
-        {
-            builder = builder
-                .WithEnvironment(prefix + "ACCESSKEYID", s3.AccessKeyId)
-                .WithEnvironment(prefix + "SECRETACCESSKEY", s3.SecretAccessKey);
-        }
-
-        return builder;
-    }
-
-    static string StorageTypeName(StorageType storage) => storage switch
-    {
-        StorageType.SqlServer => "SQLServer",
-        StorageType.PostgreSql => "PostgreSQL",
-        _ => throw new ArgumentOutOfRangeException(nameof(storage))
-    };
 }
