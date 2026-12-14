@@ -226,7 +226,6 @@ The offline command shows `[FAIL]` next to the check, prints why it failed, and 
 
 | Check shown | What it means | Action |
 | --- | --- | --- |
-| `this build carries the whole migration` | The build refuses production copies. | Keep the instance on RavenDB. |
 | `the source and target are the supported pair` | `ServiceControl/StorageType` is RavenDB. RavenDB is only ever the source. | Set `ServiceControl/StorageType` to `SQLServer` or `PostgreSQL`. |
 | `the retry history depth will not empty a migrated table` | `ServiceControl/RetryHistoryDepth` is 0 or less. | Set it to a positive number, or clear it to use the default of 10. |
 | `the target schema is current` | The message reads `The database is missing <n> schema migration(s)`. | Run `ServiceControl.exe --setup` against the SQL database. |

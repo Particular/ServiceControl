@@ -30,7 +30,7 @@ class When_an_optional_category_is_started : MigrationAcceptanceTest
         // Two batches, and the second write is held, so the event log is still copying after its first batch.
         var parked = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        await ExpectExitCode(MigrateCommand.Run(MigrationSettings(), AllowingAnUnreleasedMigration()));
+        await ExpectExitCode(MigrateCommand.Run(MigrationSettings()));
         await StartCategory(MigrationCategoryIds.EventLog);
         await StartCategory(MigrationCategoryIds.ArchivedAndResolvedFailedMessages);
 
@@ -74,7 +74,7 @@ class When_an_optional_category_is_started : MigrationAcceptanceTest
         await SeedEventLogItems(3);
         await SeedArchived(archived);
 
-        await ExpectExitCode(MigrateCommand.Run(MigrationSettings(), AllowingAnUnreleasedMigration()));
+        await ExpectExitCode(MigrateCommand.Run(MigrationSettings()));
         await StartOptionalCategory(MigrationCategoryIds.UnresolvedFailedMessages);
         await RunHostUntilTheApiAnswers(builder => builder.MakeMigrationCategoriesUncopyable(
             MigrationCategoryIds.GroupComments, MigrationCategoryIds.EventLog, MigrationCategoryIds.ArchivedAndResolvedFailedMessages));
@@ -108,7 +108,7 @@ class When_an_optional_category_is_started : MigrationAcceptanceTest
         await SeedSource(EventLogItem(0, DateTime.UtcNow.AddHours(-1)), EventLogItem(1, DateTime.UtcNow.AddDays(-30)));
         await SeedArchived(archived);
 
-        await ExpectExitCode(MigrateCommand.Run(MigrationSettings(), AllowingAnUnreleasedMigration()));
+        await ExpectExitCode(MigrateCommand.Run(MigrationSettings()));
         await RunHostUntilTheApiAnswers();
         await WaitUntilEveryOptionalCategoryIsFinished();
 
@@ -135,7 +135,7 @@ class When_an_optional_category_is_started : MigrationAcceptanceTest
     [Test]
     public async Task A_category_started_after_the_host_opened_is_copied_without_a_restart()
     {
-        await ExpectExitCode(MigrateCommand.Run(MigrationSettings(), AllowingAnUnreleasedMigration()));
+        await ExpectExitCode(MigrateCommand.Run(MigrationSettings()));
         await RunHostUntilTheApiAnswers(builder => builder.MakeMigrationCategoriesUncopyable(MigrationCategoryIds.GroupComments));
         await WaitUntilEveryOptionalCategoryIsFinished(MigrationCategoryIds.GroupComments);
 
@@ -162,7 +162,7 @@ class When_an_optional_category_is_started : MigrationAcceptanceTest
         // Two batches, and the second write is held, so the abandon lands between the event log's batches.
         var parked = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        await ExpectExitCode(MigrateCommand.Run(MigrationSettings(), AllowingAnUnreleasedMigration()));
+        await ExpectExitCode(MigrateCommand.Run(MigrationSettings()));
         await StartCategory(MigrationCategoryIds.EventLog);
         await StartCategory(MigrationCategoryIds.ArchivedAndResolvedFailedMessages);
         await RunHostUntilTheApiAnswers(builder => builder.ParkMigrationWrite(MigrationCategoryIds.EventLog, 2, parked, release.Task));
@@ -196,7 +196,7 @@ class When_an_optional_category_is_started : MigrationAcceptanceTest
         // Two batches, and the second write is held, so the pause from ServicePulse lands between the event log's batches.
         var parked = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        await ExpectExitCode(MigrateCommand.Run(MigrationSettings(), AllowingAnUnreleasedMigration()));
+        await ExpectExitCode(MigrateCommand.Run(MigrationSettings()));
         await StartCategory(MigrationCategoryIds.EventLog);
         await StartCategory(MigrationCategoryIds.ArchivedAndResolvedFailedMessages);
         await RunHostUntilTheApiAnswers(builder => builder.ParkMigrationWrite(MigrationCategoryIds.EventLog, 2, parked, release.Task));
@@ -250,7 +250,7 @@ class When_an_optional_category_is_started : MigrationAcceptanceTest
         await SeedEventLogItems(3);
         await SeedArchived(archived);
 
-        await ExpectExitCode(MigrateCommand.Run(MigrationSettings(), AllowingAnUnreleasedMigration()));
+        await ExpectExitCode(MigrateCommand.Run(MigrationSettings()));
         await StartCategory(MigrationCategoryIds.EventLog);
         await StartCategory(MigrationCategoryIds.ArchivedAndResolvedFailedMessages);
         // The event log copies before the archive, so its failure is the one that could stop the archive.
@@ -293,7 +293,7 @@ class When_an_optional_category_is_started : MigrationAcceptanceTest
 
         try
         {
-            await MigrationStatusCommand.Report(Settings, AllowingAnUnreleasedMigration());
+            await MigrationStatusCommand.Report(Settings);
         }
         finally
         {

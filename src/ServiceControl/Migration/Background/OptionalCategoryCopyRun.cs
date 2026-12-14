@@ -10,7 +10,6 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using ServiceBus.Management.Infrastructure.Settings;
 using ServiceControl.Infrastructure.DomainEvents;
-using ServiceControl.Migration.Checks;
 using ServiceControl.Persistence.DataMigration;
 
 /// <summary>
@@ -87,8 +86,6 @@ static class OptionalCategoryCopyRun
 
     static async Task<IReadOnlyList<MigrationCheckpoint>> StartUnstarted(IServiceProvider services, IMigrationSourceFactory sourceFactory, IMigrationCheckpointStore store, IMigrationTargetReadiness readiness, TimeProvider timeProvider, IReadOnlyList<MigrationCheckpoint> rows, ILogger logger, CancellationToken cancellationToken)
     {
-        await new MigrationIsReleasedCheck(services.GetService<AllowUnreleasedMigration>()).Run(cancellationToken);
-
         var settings = services.GetRequiredService<Settings>();
         var domainEvents = services.GetRequiredService<IDomainEvents>();
         var target = services.GetRequiredService<IMigrationTarget>();
@@ -134,8 +131,6 @@ static class OptionalCategoryCopyRun
 
     static async Task<Plan> PlanRun(IServiceProvider services, IMigrationSourceFactory sourceFactory, IMigrationCheckpointStore store, TimeProvider timeProvider, IReadOnlyList<MigrationCheckpoint> rows, CancellationToken cancellationToken)
     {
-        await new MigrationIsReleasedCheck(services.GetService<AllowUnreleasedMigration>()).Run(cancellationToken);
-
         var target = services.GetRequiredService<IMigrationTarget>();
         var source = sourceFactory.CreateSource(Settings.SettingsRootNamespace);
         var planned = false;

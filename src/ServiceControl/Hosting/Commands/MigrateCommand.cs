@@ -98,13 +98,8 @@ class MigrateCommand : AbstractCommand
         var builder = MigrationCommandHost.CreateBuilder(settings);
         customize?.Invoke(builder);
 
-        RunCommand.AllowUnreleasedMigrationWhenAsked(builder.Services, Environment.GetEnvironmentVariable(RunCommand.AllowUnreleasedMigrationVariable));
-
         // Never start this host: only the copier may write during the offline phase.
         await using var app = builder.Build();
-
-        // Before the banner and the prompt, so an operator is never asked to stop ServiceControl for a copy this build refuses.
-        await MigrationStartupCheckRunner.Run([new MigrationIsReleasedCheck(app.Services.GetService<AllowUnreleasedMigration>())], cancellationToken);
 
         await using var source = PersistenceFactory.CreateMigrationSource(settings);
 

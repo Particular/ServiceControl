@@ -1,7 +1,7 @@
 # The background copy of the RavenDB to SQL migration is controlled from ServicePulse
 
 - Date: 2026-11-18
-- Status: Proposed
+- Status: Accepted
 - Implementation: ServiceControl [#6242](https://github.com/Particular/ServiceControl/pull/6242), [#6244](https://github.com/Particular/ServiceControl/pull/6244), [#6245](https://github.com/Particular/ServiceControl/pull/6245) and [#6247](https://github.com/Particular/ServiceControl/pull/6247), and ServicePulse [#3220](https://github.com/Particular/ServicePulse/pull/3220).
 - Builds on: [Migration overview](../migration/ravendb-to-sql-migration-overview.md), [Migration instructions](../migration/ravendb-to-sql-migration-instructions.md).
 
@@ -83,7 +83,6 @@ A reader sees `has_error`, and only a caller with `error:migration:manage` sees 
 - `MigrationApi` resolves `IMigrationCheckpointStore`, `IMigrationTarget` and `IMigrationTargetReadiness` through `IServiceProvider.GetService`, because the RavenDB persister registers none of them. This follows `OptionalCategoryCopier` and `MigrationBeforeTheHostOpens`, and it is not a documented exception to the explicit container registration guideline. Accepted and named in the pull request.
 - Nothing checks that the build that resumes a paused category is the build that last ran against RavenDB. Mitigation: the instructions say to finish or cancel the background copy before an upgrade. Recording the ServiceControl version on the checkpoint row is open with the engine owner.
 - Ingestion-only workers and SQL imports are unaffected, because they neither serve the API nor copy, and they do not read the cancel request.
-- The feature ships dark. `MigrationIsReleasedCheck` refuses every copy in Release builds, so the page stays hidden until the pull request that removes the check. That pull request must also bump the embedded ServicePulse to a release that contains the page.
 - Two repositories share one contract. Mitigation: the ServiceControl pull request approves JSON fixtures rendered through the real serializer. There is one for every phase, one for a copier stopped on an error, one for the action outcomes and one for the date change outcomes, and the error cases also have a version as a reader sees them. ServicePulse copies them verbatim as its test preconditions.
 
 ## Alternative approaches

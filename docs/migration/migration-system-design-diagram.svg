@@ -18,12 +18,11 @@
 <rect x="353" y="108" width="290" height="160" rx="6" fill="#141f33" stroke="#3a4a66" stroke-width="1.5"/>
 <text x="369" y="134" font-family="'Segoe UI', Arial, sans-serif" font-size="15" fill="#e6edf7" font-weight="bold" text-anchor="start">Startup checks</text>
 <text x="369" y="156" font-family="Consolas, 'Cascadia Mono', monospace" font-size="12" fill="#8fb4d8" font-weight="normal" text-anchor="start">MigrationStartupCheckRunner</text>
-<text x="369" y="172" font-family="Consolas, 'Cascadia Mono', monospace" font-size="12" fill="#8fb4d8" font-weight="normal" text-anchor="start">MigrationIsReleasedCheck runs first</text>
-<text x="369" y="188" font-family="Consolas, 'Cascadia Mono', monospace" font-size="12" fill="#8fb4d8" font-weight="normal" text-anchor="start">MigrationPairIsSupportedCheck</text>
-<text x="369" y="204" font-family="Consolas, 'Cascadia Mono', monospace" font-size="12" fill="#8fb4d8" font-weight="normal" text-anchor="start">RetryHistoryDepthIsSafeCheck</text>
-<text x="369" y="220" font-family="Consolas, 'Cascadia Mono', monospace" font-size="12" fill="#8fb4d8" font-weight="normal" text-anchor="start">plus the checks the source and</text>
-<text x="369" y="236" font-family="Consolas, 'Cascadia Mono', monospace" font-size="12" fill="#8fb4d8" font-weight="normal" text-anchor="start">the target contribute</text>
-<text x="369" y="252" font-family="Consolas, 'Cascadia Mono', monospace" font-size="12" fill="#8fb4d8" font-weight="normal" text-anchor="start">the first refusal stops the run</text>
+<text x="369" y="172" font-family="Consolas, 'Cascadia Mono', monospace" font-size="12" fill="#8fb4d8" font-weight="normal" text-anchor="start">MigrationPairIsSupportedCheck</text>
+<text x="369" y="188" font-family="Consolas, 'Cascadia Mono', monospace" font-size="12" fill="#8fb4d8" font-weight="normal" text-anchor="start">RetryHistoryDepthIsSafeCheck</text>
+<text x="369" y="204" font-family="Consolas, 'Cascadia Mono', monospace" font-size="12" fill="#8fb4d8" font-weight="normal" text-anchor="start">plus the checks the source and</text>
+<text x="369" y="220" font-family="Consolas, 'Cascadia Mono', monospace" font-size="12" fill="#8fb4d8" font-weight="normal" text-anchor="start">the target contribute</text>
+<text x="369" y="236" font-family="Consolas, 'Cascadia Mono', monospace" font-size="12" fill="#8fb4d8" font-weight="normal" text-anchor="start">the first refusal stops the run</text>
 <rect x="654" y="108" width="290" height="160" rx="6" fill="#141f33" stroke="#3a4a66" stroke-width="1.5"/>
 <text x="670" y="134" font-family="'Segoe UI', Arial, sans-serif" font-size="15" fill="#e6edf7" font-weight="bold" text-anchor="start">Start gate</text>
 <text x="670" y="156" font-family="Consolas, 'Cascadia Mono', monospace" font-size="12" fill="#8fb4d8" font-weight="normal" text-anchor="start">MigrationBeforeTheHostOpens</text>
@@ -37,10 +36,9 @@
 <text x="971" y="156" font-family="Consolas, 'Cascadia Mono', monospace" font-size="12" fill="#8fb4d8" font-weight="normal" text-anchor="start">OptionalCategoryCopier</text>
 <text x="971" y="172" font-family="Consolas, 'Cascadia Mono', monospace" font-size="12" fill="#8fb4d8" font-weight="normal" text-anchor="start">waits for ApplicationStarted,</text>
 <text x="971" y="188" font-family="Consolas, 'Cascadia Mono', monospace" font-size="12" fill="#8fb4d8" font-weight="normal" text-anchor="start">then runs a pass on each Wake()</text>
-<text x="971" y="204" font-family="Consolas, 'Cascadia Mono', monospace" font-size="12" fill="#8fb4d8" font-weight="normal" text-anchor="start">MigrationIsReleasedCheck first</text>
-<text x="971" y="220" font-family="Consolas, 'Cascadia Mono', monospace" font-size="12" fill="#8fb4d8" font-weight="normal" text-anchor="start">RunCategoryAsync per Copying row</text>
-<text x="971" y="236" font-family="Consolas, 'Cascadia Mono', monospace" font-size="12" fill="#8fb4d8" font-weight="normal" text-anchor="start">skips Paused rows; a version</text>
-<text x="971" y="252" font-family="Consolas, 'Cascadia Mono', monospace" font-size="12" fill="#8fb4d8" font-weight="normal" text-anchor="start">conflict skips that category</text>
+<text x="971" y="204" font-family="Consolas, 'Cascadia Mono', monospace" font-size="12" fill="#8fb4d8" font-weight="normal" text-anchor="start">RunCategoryAsync per Copying row</text>
+<text x="971" y="220" font-family="Consolas, 'Cascadia Mono', monospace" font-size="12" fill="#8fb4d8" font-weight="normal" text-anchor="start">skips Paused rows; a version</text>
+<text x="971" y="236" font-family="Consolas, 'Cascadia Mono', monospace" font-size="12" fill="#8fb4d8" font-weight="normal" text-anchor="start">conflict skips that category</text>
 <rect x="1256" y="108" width="290" height="160" rx="6" fill="#141f33" stroke="#3a4a66" stroke-width="1.5"/>
 <text x="1272" y="134" font-family="'Segoe UI', Arial, sans-serif" font-size="15" fill="#e6edf7" font-weight="bold" text-anchor="start">Host opened</text>
 <text x="1272" y="156" font-family="Consolas, 'Cascadia Mono', monospace" font-size="12" fill="#8fb4d8" font-weight="normal" text-anchor="start">RecordHostOpenedOnTarget</text>
@@ -51,11 +49,10 @@
 <rect x="1557" y="108" width="290" height="160" rx="6" fill="#141f33" stroke="#3a4a66" stroke-width="1.5"/>
 <text x="1573" y="134" font-family="'Segoe UI', Arial, sans-serif" font-size="15" fill="#e6edf7" font-weight="bold" text-anchor="start">Status and progress</text>
 <text x="1573" y="156" font-family="Consolas, 'Cascadia Mono', monospace" font-size="12" fill="#8fb4d8" font-weight="normal" text-anchor="start">--migration-status</text>
-<text x="1573" y="172" font-family="Consolas, 'Cascadia Mono', monospace" font-size="12" fill="#8fb4d8" font-weight="normal" text-anchor="start">MigrationIsReleasedCheck first</text>
-<text x="1573" y="188" font-family="Consolas, 'Cascadia Mono', monospace" font-size="12" fill="#8fb4d8" font-weight="normal" text-anchor="start">MigrationOperatorCommands</text>
-<text x="1573" y="204" font-family="Consolas, 'Cascadia Mono', monospace" font-size="12" fill="#8fb4d8" font-weight="normal" text-anchor="start">Retry, Abandon</text>
-<text x="1573" y="220" font-family="Consolas, 'Cascadia Mono', monospace" font-size="12" fill="#8fb4d8" font-weight="normal" text-anchor="start">CopyProgress: one console line</text>
-<text x="1573" y="236" font-family="Consolas, 'Cascadia Mono', monospace" font-size="12" fill="#8fb4d8" font-weight="normal" text-anchor="start">per required category</text>
+<text x="1573" y="172" font-family="Consolas, 'Cascadia Mono', monospace" font-size="12" fill="#8fb4d8" font-weight="normal" text-anchor="start">MigrationOperatorCommands</text>
+<text x="1573" y="188" font-family="Consolas, 'Cascadia Mono', monospace" font-size="12" fill="#8fb4d8" font-weight="normal" text-anchor="start">Retry, Abandon</text>
+<text x="1573" y="204" font-family="Consolas, 'Cascadia Mono', monospace" font-size="12" fill="#8fb4d8" font-weight="normal" text-anchor="start">CopyProgress: one console line</text>
+<text x="1573" y="220" font-family="Consolas, 'Cascadia Mono', monospace" font-size="12" fill="#8fb4d8" font-weight="normal" text-anchor="start">per required category</text>
 <rect x="36" y="300" width="352" height="590" rx="6" fill="#0f1829" stroke="#d9a066" stroke-width="1.5" stroke-dasharray="6 5"/>
 <text x="52" y="328" font-family="'Segoe UI', Arial, sans-serif" font-size="17" fill="#e6edf7" font-weight="bold" text-anchor="start">Source persister</text>
 <text x="52" y="348" font-family="Consolas, 'Cascadia Mono', monospace" font-size="12" fill="#8fb4d8" font-weight="normal" text-anchor="start">RavenDB persister</text>
@@ -193,13 +190,6 @@
 <text x="790" y="1050" font-family="Consolas, 'Cascadia Mono', monospace" font-size="12" fill="#8fb4d8" font-weight="normal" text-anchor="start">windows come from the checkpoint</text>
 <text x="790" y="1068" font-family="Consolas, 'Cascadia Mono', monospace" font-size="12" fill="#8fb4d8" font-weight="normal" text-anchor="start">row that ServicePulse writes, not</text>
 <text x="790" y="1086" font-family="Consolas, 'Cascadia Mono', monospace" font-size="12" fill="#8fb4d8" font-weight="normal" text-anchor="start">from the retention periods</text>
-<rect x="400" y="960" width="350" height="140" rx="6" fill="#141f33" stroke="#3a4a66" stroke-width="1.5"/>
-<text x="420" y="990" font-family="'Segoe UI', Arial, sans-serif" font-size="17" fill="#e6edf7" font-weight="bold" text-anchor="start">Release check bypass</text>
-<text x="420" y="1014" font-family="Consolas, 'Cascadia Mono', monospace" font-size="12" fill="#8fb4d8" font-weight="normal" text-anchor="start">AllowUnreleasedMigration</text>
-<text x="420" y="1032" font-family="Consolas, 'Cascadia Mono', monospace" font-size="12" fill="#8fb4d8" font-weight="normal" text-anchor="start">skips MigrationIsReleasedCheck when</text>
-<text x="420" y="1050" font-family="Consolas, 'Cascadia Mono', monospace" font-size="12" fill="#8fb4d8" font-weight="normal" text-anchor="start">the environment variable</text>
-<text x="420" y="1068" font-family="Consolas, 'Cascadia Mono', monospace" font-size="12" fill="#8fb4d8" font-weight="normal" text-anchor="start">SERVICECONTROL_MIGRATION_ALLOW_UNRELEASED</text>
-<text x="420" y="1086" font-family="Consolas, 'Cascadia Mono', monospace" font-size="12" fill="#8fb4d8" font-weight="normal" text-anchor="start">is true. Test hosts register it too.</text>
 <polyline points="950,958 950,892" fill="none" stroke="#c8d3e6" stroke-width="1.5" marker-end="url(#head)"/>
 <text x="962" y="935" font-family="Consolas, 'Cascadia Mono', monospace" font-size="12" fill="#c8d3e6" font-weight="normal" text-anchor="start">SettingsReader</text>
 <path d="M1520,974 v102 a160.0,14 0 0 0 320,0 v-102" fill="#141f33" stroke="#5b8fd9" stroke-width="1.5"/>

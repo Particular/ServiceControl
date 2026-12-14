@@ -5,9 +5,7 @@
     using System.Threading.Tasks;
     using Infrastructure.WebApi;
     using Microsoft.AspNetCore.Builder;
-    using Microsoft.Extensions.DependencyInjection;
     using Microsoft.Extensions.Hosting;
-    using Microsoft.Extensions.Logging;
     using NServiceBus;
     using Particular.ServiceControl;
     using Particular.ServiceControl.Hosting;
@@ -15,28 +13,10 @@
     using ServiceControl;
     using ServiceControl.Hosting.Auth;
     using ServiceControl.Hosting.Https;
-    using ServiceControl.Infrastructure;
-    using ServiceControl.Migration;
-    using ServiceControl.Migration.Checks;
     using ServicePulse;
 
     class RunCommand : AbstractCommand
     {
-        internal const string AllowUnreleasedMigrationVariable = "SERVICECONTROL_MIGRATION_ALLOW_UNRELEASED";
-
-        /// <summary>
-        /// When <paramref name="variableValue"/> is "true" in any letter case, registers <see cref="AllowUnreleasedMigration"/>
-        /// so a build can copy past the release check for a developer's smoke test, and logs a warning so the bypass shows in the log.
-        /// </summary>
-        internal static void AllowUnreleasedMigrationWhenAsked(IServiceCollection services, string variableValue)
-        {
-            if (string.Equals(variableValue, "true", StringComparison.OrdinalIgnoreCase))
-            {
-                services.AddSingleton<AllowUnreleasedMigration>();
-                LoggerUtil.CreateStaticLogger<RunCommand>().LogWarning("{Variable} is true, so this build skips the check that the build carries the whole migration and will copy for real", AllowUnreleasedMigrationVariable);
-            }
-        }
-
         public override Task Execute(HostArguments args, Settings settings, CancellationToken cancellationToken = default) =>
             Run(settings, customize: null, cancellationToken);
 
@@ -60,8 +40,6 @@
             hostBuilder.AddServiceControlApi(settings.CorsSettings);
 
             customize?.Invoke(hostBuilder);
-
-            AllowUnreleasedMigrationWhenAsked(hostBuilder.Services, Environment.GetEnvironmentVariable(AllowUnreleasedMigrationVariable));
 
             // A start that refuses would otherwise leave everything the host built undisposed.
             await using var app = hostBuilder.Build();
