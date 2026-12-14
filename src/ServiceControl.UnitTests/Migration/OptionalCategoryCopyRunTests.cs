@@ -15,7 +15,6 @@ using ServiceBus.Management.Infrastructure.Settings;
 using ServiceControl.Infrastructure.Api;
 using ServiceControl.Infrastructure.DomainEvents;
 using ServiceControl.Migration;
-using ServiceControl.Migration.Checks;
 using ServiceControl.Persistence.DataMigration;
 using ServiceControl.UnitTests.Migration.Fakes;
 using ServiceControl.UnitTests.Operations;
@@ -789,7 +788,6 @@ class OptionalCategoryCopyRunTests
                 .AddSingleton<IMigrationTarget>(Target)
                 .AddSingleton<IMigrationTargetReadiness>(Readiness)
                 .AddSingleton<TimeProvider>(Clock)
-                .AddSingleton<AllowUnreleasedMigration>()
                 .AddSingleton(NewSettings())
                 .AddSingleton<ILogger<MigrationEngine>>(NullLogger<MigrationEngine>.Instance)
                 .AddSingleton<IDomainEvents>(DomainEvents)

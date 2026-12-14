@@ -11,7 +11,6 @@ using Microsoft.Extensions.Logging;
 using Particular.ServiceControl.Hosting;
 using ServiceBus.Management.Infrastructure.Settings;
 using ServiceControl.Infrastructure;
-using ServiceControl.Migration.Checks;
 using ServiceControl.Migration.Guided;
 using ServiceControl.Persistence.DataMigration;
 
@@ -41,12 +40,8 @@ class MigrationStatusCommand : AbstractCommand
         var builder = MigrationCommandHost.CreateBuilder(settings);
         customize?.Invoke(builder);
 
-        RunCommand.AllowUnreleasedMigrationWhenAsked(builder.Services, Environment.GetEnvironmentVariable(RunCommand.AllowUnreleasedMigrationVariable));
-
         // Never start this host, because starting it would run the retention sweeper the persistence registers.
         await using var app = builder.Build();
-
-        await new MigrationIsReleasedCheck(app.Services.GetService<AllowUnreleasedMigration>()).Run(cancellationToken);
 
         var checkpointStore = app.Services.GetService<IMigrationCheckpointStore>()
             ?? throw new InvalidOperationException($"There is no migration to report: the {settings.StorageType} persistence keeps no migration checkpoints.");
