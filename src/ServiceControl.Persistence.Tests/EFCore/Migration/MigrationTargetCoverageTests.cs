@@ -104,7 +104,7 @@ class MigrationTargetCoverageTests : PersistenceTestBase
         [MigrationCategoryIds.RetryOperations] = nameof(RetryOperationsMigrationTargetTests.A_retry_operation_with_a_value_longer_than_its_column_is_skipped_as_value_too_long_and_the_rest_copy),
         [MigrationCategoryIds.PendingIntegrationEvents] = nameof(PendingIntegrationEventsMigrationTargetTests.A_request_whose_context_type_name_is_longer_than_its_column_is_skipped_as_value_too_long_and_the_rest_copy),
         [MigrationCategoryIds.GroupComments] = nameof(GroupCommentsMigrationTargetTests.A_comment_whose_group_id_is_longer_than_its_column_is_skipped_as_value_too_long_and_the_rest_copy),
-        [MigrationCategoryIds.EventLog] = nameof(EventLogMigrationTargetTests.An_item_whose_category_is_longer_than_its_column_is_skipped_as_value_too_long_and_the_rest_copy)
+        [MigrationCategoryIds.EventLog] = nameof(EventLogMigrationTargetTests.An_item_whose_category_is_longer_than_its_column_is_skipped_as_value_too_long_and_an_item_past_retention_is_copied)
     };
 
     // Their keys come from the source, but a re-read adds its counts to the stored ones, so a re-read cannot find them already present.

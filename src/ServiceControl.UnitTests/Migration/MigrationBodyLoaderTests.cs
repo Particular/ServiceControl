@@ -185,30 +185,6 @@ class MigrationBodyLoaderTests
         }
     }
 
-    [Test]
-    public async Task Skips_a_row_the_source_says_has_expired_as_PastRetention_without_reading_its_body()
-    {
-        var clock = new FakeTimeProvider(new DateTimeOffset(2026, 11, 16, 12, 0, 0, TimeSpan.Zero));
-        var now = clock.GetUtcNow().UtcDateTime;
-        var source = SourceWithBodies("FailedMessages/kept");
-        var batch = new MigrationBatch(
-            [
-                new MigrationRow("FailedMessages/expired", new object(), new Dictionary<string, object?> { [MigrationMetadataKeys.ExpiresAt] = now.AddMinutes(-1) }),
-                new MigrationRow("FailedMessages/kept", new object(), new Dictionary<string, object?> { [MigrationMetadataKeys.ExpiresAt] = now.AddMinutes(1) })
-            ],
-            "FailedMessages/kept");
-
-        var result = await new MigrationBodyLoader(source, clock, TimeSpan.Zero, NullLogger.Instance)
-            .Load(MigrationCategoryRegistry.Find(MigrationCategoryIds.ArchivedAndResolvedFailedMessages)!, batch, TestContext.CurrentContext.CancellationToken);
-
-        using (Assert.EnterMultipleScope())
-        {
-            Assert.That(source.BodyReadAttempts("FailedMessages/expired"), Is.Zero, "the source holds no body for this row, so reading it skips the row as BodyMissing, which fails the category");
-            Assert.That(result.Skipped, Is.EqualTo(new[] { ("FailedMessages/expired", MigrationSkipReason.PastRetention) }));
-            Assert.That(result.Rows.Select(row => row.SourceId), Is.EqualTo(new[] { "FailedMessages/kept" }), "a row whose expiry is still ahead is read and kept as before");
-        }
-    }
-
     static InMemoryMigrationSource SourceWithBodies(params string[] sourceIds)
     {
         var source = new InMemoryMigrationSource();

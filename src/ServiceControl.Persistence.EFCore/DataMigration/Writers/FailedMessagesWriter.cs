@@ -27,11 +27,6 @@ abstract class FailedMessagesWriterBase(IMigrationSqlDialect migrationDialect, I
 
     protected virtual bool SourceMayOmitRetryClaim => false;
 
-    /// <summary>
-    /// Whether a message the retention sweeper would delete on its next pass is skipped as PastRetention before its body is placed.
-    /// </summary>
-    protected virtual bool SkipsPastRetention => false;
-
     public override int BatchSize(ServiceControlDbContext dbContext) => migrationDialect.RowsPerStatementFor<FailedMessageEntity>(dbContext);
 
     public override Task<long> Count(ServiceControlDbContext dbContext, CancellationToken cancellationToken = default) =>
@@ -48,18 +43,12 @@ abstract class FailedMessagesWriterBase(IMigrationSqlDialect migrationDialect, I
         List<(string SourceId, Guid UniqueMessageId, string Detail)> changes = [];
         HashSet<Guid> heldClaims = [];
         var groupIds = migrationDialect.KeyComparer(typeof(FailedMessageGroupEntity), nameof(FailedMessageGroupEntity.GroupId));
-        // The sweeper's own cutoff and predicate, so a row skipped here is one its next pass would delete.
         var now = timeProvider.GetUtcNow().UtcDateTime;
-        var cutoff = now - persisterSettings.ErrorRetentionPeriod;
-        var pastRetention = SkipsPastRetention ? RetentionSweeper.IsExpired(cutoff).Compile() : _ => false;
 
         foreach (var (row, document) in documents)
         {
             switch (NamingTheDocument(row, () => FailedMessageDocumentTranslator.Translate(row)))
             {
-                case FailedMessageDocumentTranslation.Translated translation when pastRetention(translation.Row):
-                    skips.Add((row.SourceId, MigrationSkipReason.PastRetention, $"StatusChangedAt {translation.Row.StatusChangedAt:O} is before the retention cutoff {cutoff:O}"));
-                    break;
                 case FailedMessageDocumentTranslation.Translated translation:
                     var body = row.Body ?? throw new InvalidOperationException($"Row '{row.SourceId}' in category {CategoryId} reached the writer without a body. The engine attaches a body to every row of a category that carries bodies, or skips the row.");
                     // Set before the length check, because the stored content type is a text column with a limit.
@@ -241,7 +230,7 @@ sealed class UnresolvedFailedMessagesWriter(IMigrationSqlDialect migrationDialec
 }
 
 /// <summary>
-/// Writes the archived and resolved failed messages. A message the retention sweeper would delete on its next pass is skipped as PastRetention.
+/// Writes the archived and resolved failed messages.
 /// </summary>
 sealed class ArchivedAndResolvedFailedMessagesWriter(IMigrationSqlDialect migrationDialect, IBodyStoragePersistence storagePersistence, EFPersisterSettings persisterSettings, TimeProvider timeProvider)
     : FailedMessagesWriterBase(migrationDialect, storagePersistence, persisterSettings, timeProvider)
@@ -249,8 +238,6 @@ sealed class ArchivedAndResolvedFailedMessagesWriter(IMigrationSqlDialect migrat
     public override string CategoryId => MigrationCategoryIds.ArchivedAndResolvedFailedMessages;
 
     protected override bool SourceMayOmitRetryClaim => true;
-
-    protected override bool SkipsPastRetention => true;
 
     protected override IQueryable<FailedMessageEntity> Copied(ServiceControlDbContext dbContext) =>
         dbContext.FailedMessages.Where(message => message.Status == FailedMessageStatus.Archived || message.Status == FailedMessageStatus.Resolved);
