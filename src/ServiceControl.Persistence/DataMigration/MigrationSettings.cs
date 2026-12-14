@@ -6,10 +6,8 @@ namespace ServiceControl.Persistence.DataMigration;
 /// </summary>
 public static class MigrationSettings
 {
-    public const string ThrottlePauseMillisecondsKey = "Migration/ThrottlePauseMilliseconds";
     public const string HaltThresholdPercentKey = "Migration/HaltThresholdPercent";
     public const string HaltThresholdMinimumKey = "Migration/HaltThresholdMinimum";
-    public const int DefaultThrottlePauseMilliseconds = 100;
     public const int DefaultHaltThresholdPercent = 5;
     public const int DefaultHaltThresholdMinimum = 100;
 }

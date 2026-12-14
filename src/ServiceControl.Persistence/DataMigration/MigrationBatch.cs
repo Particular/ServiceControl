@@ -12,7 +12,8 @@ public enum MigrationCategoryKind { Required, Optional }
 /// <summary>
 /// One kind of data, such as endpoint settings, copied as a unit and resumed from its own cursor. It waits as
 /// <see cref="MigrationCategoryState.Blocked" /> while its MustFollow category is unfinished. With MustFollowIsDataLink its rows
-/// need that category's rows, so abandoning that category abandons this one too.
+/// need that category's rows, so abandoning that category abandons this one too. An optional category with HasWindow
+/// copies only the rows dated at or after the date its row holds, and is walked newest first with a <see cref="MigrationDateCursor" />.
 /// </summary>
 public sealed record MigrationCategory(
     string Id,
@@ -20,7 +21,8 @@ public sealed record MigrationCategory(
     bool CarriesBodies,
     int Order,
     string? MustFollow = null,
-    bool MustFollowIsDataLink = false);
+    bool MustFollowIsDataLink = false,
+    bool HasWindow = false);
 
 /// <summary>A message body read from the source, as bytes plus its content type.</summary>
 public sealed record MigrationBody(ReadOnlyMemory<byte> Content, string ContentType);

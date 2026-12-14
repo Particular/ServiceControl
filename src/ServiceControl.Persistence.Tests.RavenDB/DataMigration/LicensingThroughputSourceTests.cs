@@ -120,6 +120,6 @@ class LicensingThroughputSourceTests : RavenMigrationSourceTestBase
         var batches = await CollectBatches(source, category);
 
         Assert.That(batches, Has.Count.EqualTo(endpointCount), "each endpoint's series is its own request, and one session refuses this many");
-        Assert.That(await source.Count(category, null), Is.Zero);
+        Assert.That(await source.Count(category), Is.Zero);
     }
 }

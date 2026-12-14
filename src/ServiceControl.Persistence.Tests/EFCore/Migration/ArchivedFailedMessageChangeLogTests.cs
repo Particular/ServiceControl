@@ -10,7 +10,6 @@ using Microsoft.Extensions.Logging;
 using NUnit.Framework;
 using ServiceControl.MessageFailures;
 using ServiceControl.Persistence.DataMigration;
-using ServiceControl.Persistence.EFCore.Abstractions;
 
 class ArchivedFailedMessageChangeLogTests : PersistenceTestBase
 {
@@ -28,33 +27,30 @@ class ArchivedFailedMessageChangeLogTests : PersistenceTestBase
     [Test]
     public async Task Each_copied_message_whose_status_time_changes_gets_one_line_naming_it()
     {
-        var retention = ((EFPersisterSettings)PersistenceSettings).ErrorRetentionPeriod;
         var substituted = new IngestedFailure();
         var afterNow = new IngestedFailure();
         var beforeLastAttempt = new IngestedFailure();
         var clean = new IngestedFailure();
-        var skippedAsExpired = new IngestedFailure();
 
         var batch = new MigrationBatch(
         [
             Row(substituted, FailedMessageStatus.Archived, substituted.AttemptedAt, MigrationMetadataKeys.StatusChangedAtFromLastAttempt),
             Row(afterNow, FailedMessageStatus.Resolved, Now.AddDays(1)),
             Row(beforeLastAttempt, FailedMessageStatus.Archived, beforeLastAttempt.AttemptedAt.AddDays(-1)),
-            Row(clean, FailedMessageStatus.Archived, clean.AttemptedAt.AddDays(1)),
-            Row(skippedAsExpired, FailedMessageStatus.Archived, Now - retention - TimeSpan.FromDays(1), MigrationMetadataKeys.StatusChangedAtFromLastAttempt)
+            Row(clean, FailedMessageStatus.Archived, clean.AttemptedAt.AddDays(1))
         ], "FailedMessages/last");
 
         var result = await Target.Write(ArchivedCategory, batch, new MigrationCheckpoint(ArchivedCategory.Id, MigrationCategoryState.InProgress, null, 0, 0, null, null, null, null, null, null));
 
         using (Assert.EnterMultipleScope())
         {
-            Assert.That((result.Copied, result.Skipped, result.Changed), Is.EqualTo((4, 1, 3)));
+            Assert.That((result.Copied, result.Skipped, result.Changed), Is.EqualTo((4, 0, 3)));
             Assert.That(targetWarnings.Messages.Where(line => line.StartsWith("Changed ")), Is.EquivalentTo(new[]
             {
                 Line(substituted, $"It is Archived with no RavenDB expiry, so the copy took {substituted.AttemptedAt:O}, its last attempt, as the time its status changed. SQL will expire it counting from then."),
                 Line(afterNow, $"Its RavenDB expiry minus ServiceControl/ErrorRetentionPeriod gives {Now.AddDays(1):O}, which is after now, so the retention period has changed since RavenDB set it. SQL stores that as the time its status changed, and still expires it when RavenDB would have."),
                 Line(beforeLastAttempt, $"Its RavenDB expiry minus ServiceControl/ErrorRetentionPeriod gives {beforeLastAttempt.AttemptedAt.AddDays(-1):O}, which is before its last attempt, so the retention period has changed since RavenDB set it. SQL stores that as the time its status changed, and still expires it when RavenDB would have.")
-            }), "a clean message and one skipped as past retention change nothing in SQL, so neither gets a line");
+            }), "a clean message changes nothing in SQL, so it gets no line");
         }
     }
 

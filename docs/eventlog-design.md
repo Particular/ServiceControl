@@ -50,6 +50,8 @@ Items age out on their own after `EventRetentionPeriod`, 14 days by default. An 
 
 Recording is **in-band, not best-effort**. Domain event dispatch rethrows, so if storage is unreachable the failure propagates to whatever raised the event and that operation fails. There is no retry, no queue and no buffer in front of the write.
 
+Events raised while a database migration runs are the exception. They are raised best-effort after their action has taken effect, so a failed write is logged and the action still succeeds.
+
 ## Known limits
 
 - The feed is per error instance. A federated deployment gets no aggregation and nothing in the response says which instance answered.

@@ -7,6 +7,7 @@ using System.IO;
 using System.Linq;
 using System.Net.Http;
 using System.Net.Http.Json;
+using System.Reflection;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Builder;
@@ -52,6 +53,7 @@ using ServiceControl.Transports.BrokerThroughput;
 using TestHelper;
 // Aliased rather than imported: Raven.Client.Documents carries LINQ extensions that collide with EF Core's.
 using IDocumentStore = Raven.Client.Documents.IDocumentStore;
+using IndexCreation = Raven.Client.Documents.Indexes.IndexCreation;
 
 // No base class: the persistence test bases sit in projects that cannot see RavenDB.
 abstract class MigrationAcceptanceTest
@@ -91,10 +93,8 @@ abstract class MigrationAcceptanceTest
         SetSourceVariable("SERVICECONTROL_RAVENDB_DATABASENAME", Source.PrimaryDatabase);
         SetSourceVariable("LICENSINGCOMPONENT_RAVENDB_THROUGHPUTDATABASENAME", Source.ThroughputDatabase);
         SetSourceVariable("SERVICECONTROL_ERRORRETENTIONPERIOD", "10.00:00:00");
-#if DEBUG
         // Cleared because a developer who set it to smoke test the migration would let every test past the release check, which only the test host's own AllowUnreleasedMigration registration may do.
         SetSourceVariable(RunCommand.AllowUnreleasedMigrationVariable, null);
-#endif
 
         // Settings.Port has no public setter, so the port has to come in as the environment variable a customer would set.
         SetSourceVariable("SERVICECONTROL_PORT", PortUtility.GetAssignedOrAvailablePort(33500).ToString(CultureInfo.InvariantCulture));
@@ -111,6 +111,9 @@ abstract class MigrationAcceptanceTest
         };
 
         await StorageConfiguration.CustomizeSettings(Settings);
+
+        // The migration reads indexes that only a run of ServiceControl on RavenDB deploys.
+        await IndexCreation.CreateIndexesAsync(await SourcePersisterAssembly(), SourceStore, database: Source.PrimaryDatabase);
         await new SetupCommand().Execute(new HostArguments([]), Settings);
 
         HttpClient = new HttpClient { BaseAddress = new Uri(Settings.RootUrl) };
@@ -147,12 +150,23 @@ abstract class MigrationAcceptanceTest
             HttpClient?.Dispose();
             SourceStore?.Dispose();
 
-            if (targetServices is not null)
+            try
             {
-                await targetServices.DisposeAsync();
+                // Every source database holds the persister's indexes, and the embedded server runs out of file handles if they pile up.
+                if (Source.PrimaryDatabase is not null)
+                {
+                    await MigrationSourceServer.DeleteDatabases(Source.PrimaryDatabase, Source.ThroughputDatabase);
+                }
             }
+            finally
+            {
+                if (targetServices is not null)
+                {
+                    await targetServices.DisposeAsync();
+                }
 
-            await StorageConfiguration.Cleanup();
+                await StorageConfiguration.Cleanup();
+            }
         }
     }
 
@@ -363,6 +377,18 @@ abstract class MigrationAcceptanceTest
         PersistenceFactory.OpenMigrationSource(Settings, cancellationToken);
 
     static IReadOnlyCollection<string> sourceSupportedCategoryIds;
+    static Assembly sourcePersisterAssembly;
+
+    async Task<Assembly> SourcePersisterAssembly()
+    {
+        if (sourcePersisterAssembly is null)
+        {
+            await using var source = PersistenceFactory.CreateMigrationSource(Settings);
+            sourcePersisterAssembly = source.GetType().Assembly;
+        }
+
+        return sourcePersisterAssembly;
+    }
 
     // SupportedCategoryIds answers before Open and cannot change across it, so one source built once for the
     // whole run answers it for every test instead of loading the persister assembly again per test.
@@ -395,6 +421,23 @@ abstract class MigrationAcceptanceTest
 
     // Stands in for ServicePulse starting an optional category with no window, which the host copies once it opens.
     protected Task StartOptionalCategory(string categoryId) => SeedCheckpoint(categoryId, MigrationCategoryState.NotStarted);
+
+    protected Task WaitUntilEveryOptionalCategoryIsFinished(params string[] except) =>
+        WaitUntil(
+            async () =>
+            {
+                foreach (var category in MigrationCategoryRegistry.All.Where(category => category.Kind == MigrationCategoryKind.Optional && !except.Contains(category.Id)))
+                {
+                    if (await ReadCheckpoint(category.Id) is not { } row || !row.State.IsFinished())
+                    {
+                        return false;
+                    }
+                }
+
+                return true;
+            },
+            "the background copy finished every optional category",
+            TimeSpan.FromMinutes(2));
 
     protected static async Task ExpectExitCode(Task<int> migration) =>
         Assert.That(await migration, Is.Zero, "the exit code of --start-data-migration, which its verify step sets");
@@ -614,7 +657,7 @@ abstract class MigrationAcceptanceTest
         var category = MigrationCategoryRegistry.Find(categoryId) ?? throw new ArgumentException($"'{categoryId}' is not a migration category.", nameof(categoryId));
         var before = await targetCheckpointStore.Read(categoryId, cancellationToken);
         var target = new RecordingMigrationTarget(Target);
-        var options = new MigrationEngineOptions(TimeSpan.Zero, Persistence.DataMigration.MigrationSettings.DefaultHaltThresholdPercent, Persistence.DataMigration.MigrationSettings.DefaultHaltThresholdMinimum) { BodyRetryBackoff = TimeSpan.Zero };
+        var options = new MigrationEngineOptions(Persistence.DataMigration.MigrationSettings.DefaultHaltThresholdPercent, Persistence.DataMigration.MigrationSettings.DefaultHaltThresholdMinimum) { BodyRetryBackoff = TimeSpan.Zero };
 
         await using var source = await OpenSource(cancellationToken);
         var engine = new MigrationEngine(source, target, targetCheckpointStore, TimeProvider.System, options, NullLogger<MigrationEngine>.Instance);
@@ -637,17 +680,8 @@ abstract class MigrationAcceptanceTest
 
 
     // Makes the target look like a database a migration has touched, which is the only state the host-opened marker is stamped in.
-    protected async Task SeedCheckpoint(string categoryId, MigrationCategoryState state = MigrationCategoryState.Complete)
-    {
-        await using var scope = targetServices.CreateAsyncScope();
-        var dbContext = scope.ServiceProvider.GetRequiredService<ServiceControlDbContext>();
-
-        var existing = await targetCheckpointStore.Read(categoryId);
-        await dbContext.UpsertCheckpoint(new MigrationCheckpoint(categoryId, state, null, 0, 0, null, null, null, null, null, null)
-        {
-            Version = existing?.Version ?? 0
-        });
-    }
+    protected Task SeedCheckpoint(string categoryId, MigrationCategoryState state = MigrationCategoryState.Complete) =>
+        SeedCheckpoint(new MigrationCheckpoint(categoryId, state, null, 0, 0, null, null, null, null, null, null));
 
     protected async Task SeedCheckpoint(MigrationCheckpoint checkpoint)
     {
@@ -655,7 +689,18 @@ abstract class MigrationAcceptanceTest
         var dbContext = scope.ServiceProvider.GetRequiredService<ServiceControlDbContext>();
 
         var existing = await targetCheckpointStore.Read(checkpoint.CategoryId);
-        await dbContext.UpsertCheckpoint(checkpoint with { Version = existing?.Version ?? 0 });
+        await dbContext.UpsertCheckpoint(checkpoint with
+        {
+            Version = existing?.Version ?? 0
+        });
+    }
+
+    protected async Task SeedRequiredCategoriesComplete(string except = null)
+    {
+        foreach (var category in MigrationCategoryRegistry.All.Where(category => category.Kind == MigrationCategoryKind.Required && category.Id != except))
+        {
+            await SeedCheckpoint(category.Id);
+        }
     }
 
     protected async Task DeleteCheckpoint(string categoryId)

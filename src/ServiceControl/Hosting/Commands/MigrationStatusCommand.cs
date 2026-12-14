@@ -41,9 +41,7 @@ class MigrationStatusCommand : AbstractCommand
         var builder = MigrationCommandHost.CreateBuilder(settings);
         customize?.Invoke(builder);
 
-#if DEBUG
         RunCommand.AllowUnreleasedMigrationWhenAsked(builder.Services, Environment.GetEnvironmentVariable(RunCommand.AllowUnreleasedMigrationVariable));
-#endif
 
         // Never start this host, because starting it would run the retention sweeper the persistence registers.
         await using var app = builder.Build();

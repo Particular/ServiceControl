@@ -26,6 +26,13 @@ public sealed class SmokeChecks(
     /// <summary>Heartbeats are marked dead 40 seconds after the last one, checked every 5 seconds.</summary>
     static readonly TimeSpan HeartbeatDeadTimeout = TimeSpan.FromSeconds(100);
 
+    // Allow for retry batch polling and transport latency.
+    static readonly TimeSpan RetryWaitTimeout = TimeSpan.FromMinutes(2);
+
+    static readonly TimeSpan RetryCheckTimeout = TimeSpan.FromMinutes(4);
+
+    public TimeSpan RetryTimeout { get; init; } = RetryWaitTimeout;
+
     public IReadOnlyList<SmokeCheck> Create() =>
     [
         new("custom-check-fail-then-pass", "Custom check fails, then passes",
@@ -57,16 +64,16 @@ public sealed class SmokeChecks(
             AuditLargeBody),
         new("retry-single", "Retry one failed message",
             "Fails two messages in a run-specific group, retries one with POST /api/errors/{id}/retry, and checks that it was handled and resolved while the other stayed unresolved.",
-            RetrySingle),
+            RetrySingle, RetryCheckTimeout),
         new("retry-group", "Retry a failed message group",
             "Fails three messages in a run-specific group, retries the group with POST /api/recoverability/groups/{id}/errors/retry, and checks that each message was handled and resolved.",
-            RetryGroup),
+            RetryGroup, RetryCheckTimeout),
         new("edit-and-retry", "Edit the body of a failed message and retry it",
             "Fails a message, sends the edited body that no longer fails through POST /api/edit/{id} with every original header, and checks that the edited message arrived with ServiceControl.EditOf and the edited text. Needs SERVICECONTROL_ALLOWMESSAGEEDITING=true.",
             EditAndRetry),
         new("retry-through-redirect", "Retry through a redirect",
             "Starts a Source and a Target endpoint, fails a message in Source, creates a redirect from the Source input address to the Target input address with POST /api/redirects, retries it, and checks that Target handled it and it is resolved. Runs last because a redirect changes retry routing while it exists.",
-            RetryThroughRedirect),
+            RetryThroughRedirect, RetryCheckTimeout),
 
         SmokeCheck.Manual("manual-installation", "Instance installation and upgrade",
             "Not automated. Upgrade and create instances with the installer and with the PowerShell scripts, on localhost and on a custom hostname, as listed under Instance management installation."),
@@ -590,7 +597,7 @@ public sealed class SmokeChecks(
             return handled && string.Equals(detail?.Status, "resolved", StringComparison.OrdinalIgnoreCase)
                 ? PollResult.Done(true)
                 : PollResult.Waiting<bool>($"handled by the endpoint: {handled}, status: {detail?.Status}");
-        }, ct);
+        }, ct, RetryTimeout);
 
     async Task ArchiveLeftovers(Failures failures, CancellationToken ct)
     {

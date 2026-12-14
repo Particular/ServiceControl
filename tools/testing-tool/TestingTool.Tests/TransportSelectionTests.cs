@@ -16,6 +16,8 @@ public class TransportSelectionTests
     [TestCase("Host=localhost;Port=5432;Database=sc;Username=u;Password=p", "PostgreSql")]
     [TestCase("Region=us-east-2", "AmazonSqs")]
     [TestCase("Region=us-east-2;QueueNamePrefix=q;TopicNamePrefix=t", "AmazonSqs")]
+    [TestCase("ProjectId=my-project", "GooglePubSub")]
+    [TestCase("ProjectId=my-project;ResourceNamePrefix=gha-sct-1-1-", "GooglePubSub")]
     [TestCase("", "Learning")]
     public void Selects_transport_from_connection_string(string connectionString, string expected) =>
         Assert.That(Select(connectionString).Name, Is.EqualTo(expected));

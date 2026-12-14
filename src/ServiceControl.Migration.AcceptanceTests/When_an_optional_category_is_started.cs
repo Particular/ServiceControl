@@ -27,26 +27,27 @@ class When_an_optional_category_is_started : MigrationAcceptanceTest
         await SeedSource(EventLogItem(-1, DateTime.UtcNow.AddDays(-30)));
         await SeedArchived(archived);
 
-        // Two batches and one pause, so the event log is still copying after its first batch.
-        SetSourceVariable("SERVICECONTROL_MIGRATION_THROTTLEPAUSEMILLISECONDS", "3000");
+        // Two batches, and the second write is held, so the event log is still copying after its first batch.
+        var parked = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         await ExpectExitCode(MigrateCommand.Run(MigrationSettings(), AllowingAnUnreleasedMigration()));
         await StartCategory(MigrationCategoryIds.EventLog);
         await StartCategory(MigrationCategoryIds.ArchivedAndResolvedFailedMessages);
 
-        await RunHostUntilTheApiAnswers();
+        await RunHostUntilTheApiAnswers(builder => builder.ParkMigrationWrite(MigrationCategoryIds.EventLog, 2, parked, release.Task));
 
-        await WaitUntil(
-            async () => (await ReadCheckpoint(MigrationCategoryIds.EventLog)).CopiedCount > 0,
-            "the background copy committed the first event log batch");
+        await parked.Task.WaitAsync(TimeSpan.FromMinutes(1));
 
         var eventLogWhileCopying = await ReadCheckpoint(MigrationCategoryIds.EventLog);
         var archiveWhileCopying = await ReadCheckpoint(MigrationCategoryIds.ArchivedAndResolvedFailedMessages);
 
         using (Assert.EnterMultipleScope())
         {
-            Assert.That(eventLogWhileCopying.State, Is.Not.EqualTo(MigrationCategoryState.Complete), "the copy is paused after its first batch");
+            Assert.That(eventLogWhileCopying.State, Is.Not.EqualTo(MigrationCategoryState.Complete), "the copy is held before its second batch");
             Assert.That(archiveWhileCopying.State, Is.EqualTo(MigrationCategoryState.NotStarted), "the archive is copied after the event log, so it has not begun while the event log is still copying");
         }
+
+        release.SetResult();
 
         await WaitUntil(
             async () => (await ReadCheckpoint(MigrationCategoryIds.ArchivedAndResolvedFailedMessages)).State == MigrationCategoryState.Complete,
@@ -60,23 +61,23 @@ class When_an_optional_category_is_started : MigrationAcceptanceTest
             Assert.That(eventLog.State, Is.EqualTo(MigrationCategoryState.Complete));
             Assert.That(eventLog.StartedAt, Is.Not.Null, "the first run stamps the start that the window counts back from");
             Assert.That(eventLog.CopiedCount, Is.EqualTo(eventLogItemCount), "an item raised 30 days ago is outside the 14 day window");
-            Assert.That(eventLog.SkippedCount, Is.Zero, "the window kept the old item from being read, rather than retention skipping it");
+            Assert.That(eventLog.SkippedCount, Is.Zero, "the window kept the old item from being read");
             Assert.That(await QueryTarget(db => db.EventLogItems.CountAsync(item => item.Description.StartsWith(SeededPrefix))), Is.EqualTo(eventLogItemCount));
             Assert.That((await GetFailedMessage(archived.UniqueMessageId)).Status, Is.EqualTo(FailedMessageStatus.Archived));
         }
     }
 
     [Test]
-    public async Task Without_a_row_no_optional_category_is_copied()
+    public async Task A_category_this_build_cannot_copy_gets_no_row_and_nothing_is_copied()
     {
         var archived = new IngestedFailure();
         await SeedEventLogItems(3);
         await SeedArchived(archived);
 
         await ExpectExitCode(MigrateCommand.Run(MigrationSettings(), AllowingAnUnreleasedMigration()));
-        // Started only so its finish shows that the host's first pass has run.
         await StartOptionalCategory(MigrationCategoryIds.UnresolvedFailedMessages);
-        await RunHostUntilTheApiAnswers();
+        await RunHostUntilTheApiAnswers(builder => builder.MakeMigrationCategoriesUncopyable(
+            MigrationCategoryIds.GroupComments, MigrationCategoryIds.EventLog, MigrationCategoryIds.ArchivedAndResolvedFailedMessages));
 
         await WaitUntil(
             async () => (await ReadCheckpoint(MigrationCategoryIds.UnresolvedFailedMessages)).State.IsFinished(),
@@ -101,19 +102,45 @@ class When_an_optional_category_is_started : MigrationAcceptanceTest
     }
 
     [Test]
-    public async Task A_category_started_while_the_host_runs_is_copied_without_a_restart()
+    public async Task Opening_the_host_starts_every_optional_category_without_an_api_call_and_the_windowed_ones_from_their_earliest_date()
     {
-        await SeedEventLogItems(3);
+        var archived = new IngestedFailure();
+        await SeedSource(EventLogItem(0, DateTime.UtcNow.AddHours(-1)), EventLogItem(1, DateTime.UtcNow.AddDays(-30)));
+        await SeedArchived(archived);
 
         await ExpectExitCode(MigrateCommand.Run(MigrationSettings(), AllowingAnUnreleasedMigration()));
-        // Started only so its finish shows that the host's first pass has run before the event log row exists.
-        await StartOptionalCategory(MigrationCategoryIds.UnresolvedFailedMessages);
         await RunHostUntilTheApiAnswers();
+        await WaitUntilEveryOptionalCategoryIsFinished();
 
-        await WaitUntil(
-            async () => (await ReadCheckpoint(MigrationCategoryIds.UnresolvedFailedMessages)).State.IsFinished(),
-            "the background copy finished the category that had a row when the host started");
+        using (Assert.EnterMultipleScope())
+        {
+            foreach (var category in MigrationCategoryRegistry.All.Where(category => category.Kind == MigrationCategoryKind.Optional))
+            {
+                var row = await ReadCheckpoint(category.Id);
+                var earliest = category.HasWindow
+                    ? MigrationCopiesFromRules.Earliest(MigrationCopiesFromRules.RetentionFor(category.Id, Settings.EventsRetentionPeriod, Settings.ErrorRetentionPeriod), row.StartedAt.Value, null)
+                    : null;
 
+                Assert.That(row.State, Is.EqualTo(MigrationCategoryState.Complete), $"{category.Id} was started by the host and copied");
+                Assert.That(row.CopiesFrom, Is.EqualTo(earliest), $"{category.Id} copies from the earliest date its retention allows, or has no date");
+            }
+
+            var eventLog = await ReadCheckpoint(MigrationCategoryIds.EventLog);
+            Assert.That(eventLog.CopiedCount, Is.EqualTo(1), "the item raised 30 days ago is before the earliest date");
+            Assert.That(await QueryTarget(db => db.EventLogItems.CountAsync(item => item.Description.StartsWith(SeededPrefix))), Is.EqualTo(1));
+            Assert.That((await GetFailedMessage(archived.UniqueMessageId)).Status, Is.EqualTo(FailedMessageStatus.Archived));
+        }
+    }
+
+    [Test]
+    public async Task A_category_started_after_the_host_opened_is_copied_without_a_restart()
+    {
+        await ExpectExitCode(MigrateCommand.Run(MigrationSettings(), AllowingAnUnreleasedMigration()));
+        await RunHostUntilTheApiAnswers(builder => builder.MakeMigrationCategoriesUncopyable(MigrationCategoryIds.GroupComments));
+        await WaitUntilEveryOptionalCategoryIsFinished(MigrationCategoryIds.GroupComments);
+
+        await SeedEventLogItems(3);
+        await DeleteCheckpoint(MigrationCategoryIds.EventLog);
         await StartCategory(MigrationCategoryIds.EventLog);
         WakeOptionalCategoryCopier();
 
@@ -132,19 +159,19 @@ class When_an_optional_category_is_started : MigrationAcceptanceTest
         await SeedEventLogItems(await Target.BatchSizeFor(MigrationCategoryRegistry.Find(MigrationCategoryIds.EventLog)) + 1);
         await SeedArchived(archived);
 
-        // Two batches and one pause, so the abandon lands between the event log's batches.
-        SetSourceVariable("SERVICECONTROL_MIGRATION_THROTTLEPAUSEMILLISECONDS", "3000");
+        // Two batches, and the second write is held, so the abandon lands between the event log's batches.
+        var parked = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         await ExpectExitCode(MigrateCommand.Run(MigrationSettings(), AllowingAnUnreleasedMigration()));
         await StartCategory(MigrationCategoryIds.EventLog);
         await StartCategory(MigrationCategoryIds.ArchivedAndResolvedFailedMessages);
-        await RunHostUntilTheApiAnswers();
+        await RunHostUntilTheApiAnswers(builder => builder.ParkMigrationWrite(MigrationCategoryIds.EventLog, 2, parked, release.Task));
 
-        await WaitUntil(
-            async () => (await ReadCheckpoint(MigrationCategoryIds.EventLog)).CopiedCount > 0,
-            "the background copy committed the first event log batch");
+        await parked.Task.WaitAsync(TimeSpan.FromMinutes(1));
 
         // Stands in for ServicePulse abandoning the category while the copier is between its batches.
         var abandoned = await CheckpointStore.Upsert(MigrationOperatorCommands.Abandon(await ReadCheckpoint(MigrationCategoryIds.EventLog), DateTime.UtcNow));
+        release.SetResult();
 
         await WaitUntil(
             async () => (await ReadCheckpoint(MigrationCategoryIds.ArchivedAndResolvedFailedMessages)).State == MigrationCategoryState.Complete,
@@ -166,19 +193,19 @@ class When_an_optional_category_is_started : MigrationAcceptanceTest
         var eventLogItemCount = await Target.BatchSizeFor(MigrationCategoryRegistry.Find(MigrationCategoryIds.EventLog)) + 1;
         await SeedEventLogItems(eventLogItemCount);
 
-        // Two batches and one pause, so the pause from ServicePulse lands between the event log's batches.
-        SetSourceVariable("SERVICECONTROL_MIGRATION_THROTTLEPAUSEMILLISECONDS", "3000");
+        // Two batches, and the second write is held, so the pause from ServicePulse lands between the event log's batches.
+        var parked = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         await ExpectExitCode(MigrateCommand.Run(MigrationSettings(), AllowingAnUnreleasedMigration()));
         await StartCategory(MigrationCategoryIds.EventLog);
         await StartCategory(MigrationCategoryIds.ArchivedAndResolvedFailedMessages);
-        await RunHostUntilTheApiAnswers();
+        await RunHostUntilTheApiAnswers(builder => builder.ParkMigrationWrite(MigrationCategoryIds.EventLog, 2, parked, release.Task));
 
-        await WaitUntil(
-            async () => (await ReadCheckpoint(MigrationCategoryIds.EventLog)).CopiedCount > 0,
-            "the background copy committed the first event log batch");
+        await parked.Task.WaitAsync(TimeSpan.FromMinutes(1));
 
         // Stands in for ServicePulse pausing the category while the copier is between its batches.
         var paused = await CheckpointStore.Upsert(await ReadCheckpoint(MigrationCategoryIds.EventLog) with { State = MigrationCategoryState.Paused });
+        release.SetResult();
 
         await WaitUntil(
             async () => (await ReadCheckpoint(MigrationCategoryIds.ArchivedAndResolvedFailedMessages)).State == MigrationCategoryState.Complete,
@@ -293,7 +320,7 @@ class When_an_optional_category_is_started : MigrationAcceptanceTest
         ($"EventLogItem/MessageFailures/MessageFailed/{Guid.NewGuid()}",
             new EventLogItem { Description = $"{SeededPrefix}{index}", Severity = Severity.Info, RaisedAt = raisedAt, Category = "MessageFailures", EventType = "MessageFailed" });
 
-    // The expiry stamp goes on after the body, because SeedSourceWithBody stores no metadata, and without one the message is already past retention.
+    // The expiry stamp goes on after the body, because SeedSourceWithBody stores no metadata.
     async Task SeedArchived(IngestedFailure failure)
     {
         await SeedSourceWithBody(failure.ToFailedMessage(FailedMessageStatus.Archived), failure.Body, failure.ContentType);

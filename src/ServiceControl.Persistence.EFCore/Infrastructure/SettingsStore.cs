@@ -30,4 +30,9 @@ static class SettingsStore
             setting => setting.Value = json,
             cancellationToken);
     }
+
+    public static Task DeleteSetting(this ServiceControlDbContext dbContext, string key, CancellationToken cancellationToken = default) =>
+        dbContext.Settings
+            .Where(setting => setting.Key == key)
+            .ExecuteDeleteAsync(cancellationToken);
 }

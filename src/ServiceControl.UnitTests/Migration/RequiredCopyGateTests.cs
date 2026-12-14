@@ -160,13 +160,13 @@ class RequiredCopyGateTests
     public void A_category_waiting_behind_a_failed_one_is_named_as_waiting()
     {
         var halted = Checkpoint(MigrationCategoryState.Halted, MigrationCategoryIds.KnownEndpoints);
-        var blocked = Checkpoint(MigrationCategoryState.Blocked) with { LastError = "Blocked: EndpointSettings must follow KnownEndpoints, which is Halted" };
+        var blocked = Checkpoint(MigrationCategoryState.Blocked);
 
         var exception = Assert.Throws<Exception>(() => MigrationStartup.RefuseIfAnyCategoryDidNotComplete([KnownEndpoints, EndpointSettings], [halted, blocked], NewSettings()));
 
         using (Assert.EnterMultipleScope())
         {
-            Assert.That(exception.Message, Does.Contain($"{MigrationCategoryIds.EndpointSettings} is Blocked").And.Contain("must follow KnownEndpoints"));
+            Assert.That(exception.Message, Does.Contain($"{MigrationCategoryIds.EndpointSettings} is Blocked after copying 0 and skipping 0: it must follow {MigrationCategoryIds.KnownEndpoints}, which is Halted"));
             Assert.That(exception.Message, Does.Contain($"--retry={MigrationCategoryIds.KnownEndpoints}"));
             Assert.That(exception.Message, Does.Not.Contain($"--retry={MigrationCategoryIds.EndpointSettings}").And.Not.Contain($"--abandon={MigrationCategoryIds.EndpointSettings}"),
                 "a category that never got its go has nothing to retry; it runs once the one ahead of it is dealt with");

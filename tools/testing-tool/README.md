@@ -117,7 +117,7 @@ Every check sends its own messages with a run identifier (`smoke-<8 hex digits>`
 | `monitoring-data` | Starts a real endpoint `TestingTool.Smoke.<run>` with the NServiceBus.Metrics.ServiceControl plugin (2 second interval, as the load endpoint) and handles three messages that each take 100 ms | `GET /monitored-endpoints` on the monitoring instance lists the endpoint with a `processingTime` average above zero. Cleanup deletes the instance ids that monitoring reports for it |
 | `integration-event` | Subscribes the tool endpoint to `ServiceControl.Contracts.MessageFailed` and fails one message | The published event arrives with the run header and the failed message id that `GET /api/recoverability/groups/{id}/errors` returns |
 | `error-large-body` | Fails one message whose text is 150 KiB (the `large-messages` size, about 190 KiB serialized) in a group unique to the run | `GET /api/messages/{id}/body` on the primary returns more than 100 KB, and the text has the length and SHA-256 that were sent. With `--s3-body-storage` this reads the body back from the bucket |
-| `audit-large-body` | Processes one message whose note is a run-specific word followed by 150 KiB of text (about 190 KiB serialized). Needs an audit instance | `GET /api/messages/search?q=<word>` finds it with status `successful`, and `GET /api/messages/{id}/body` on its audit instance returns more than 100 KB with the text length and SHA-256 that were sent. With `--s3-body-storage` this reads the body back from the audit instance's bucket prefix |
+| `audit-large-body` | Processes one message whose note is a run-specific word followed by 150 KiB of text (about 190 KiB serialized). Needs an audit instance | `GET /api/messages/search?q=<word>` finds it with status `successful`, and `GET /api/messages/{id}/body` on its audit instance returns more than 100 KB with the text length and SHA-256 that were sent. With `--s3-body-storage` this reads the body back from the audit instance's bucket prefix. The [container smoke tests](TestingTool.ContainerSmokeTests/README.md) leave this check out when the audit storage is RavenDB; the tool's checklist always lists it |
 | `retry-single` | Fails two messages in a group unique to the run, then retries one with `POST /api/errors/{id}/retry` | The tool handled and `GET /api/errors/{id}` reports `resolved` for that message, and its sibling is unresolved and unhandled |
 | `retry-group` | Fails three messages in a unique group, then retries the group with `POST /api/recoverability/groups/{id}/errors/retry` | Every message was handled and is `resolved` |
 | `edit-and-retry` | Fails a message, then edits it with `POST /api/edit/{id}` (snake_case body, every original header, `Fail` cleared) | The edited message arrives with `ServiceControl.EditOf` set to the failed message id and the edited text |
@@ -216,7 +216,7 @@ To test a specific ServiceControl image tag (e.g. a PR-based prerelease tag):
 aspire run tools/testing-tool/TestingTool.AppHost/TestingTool.AppHost.csproj -- --tag pr-1234
 ```
 
-To select a storage backend for the ServiceControl error instance (`RavenDb`,
+To select the storage for the ServiceControl error and audit instances (`RavenDb`,
 `SqlServer`, or `PostgreSql`; defaults to `RavenDb`):
 
 ```bash
@@ -236,16 +236,18 @@ separator) or `--name:value` (colon separator):
 
 | Flag | Default | Values | Description |
 |---|---|---|---|
-| `--storage` | `RavenDb` | `RavenDb`, `SqlServer`, `PostgreSql` | Storage backend for the ServiceControl error instance and for the audit instances |
+| `--storage` | `RavenDb` | `RavenDb`, `SqlServer`, `PostgreSql` | Storage backend for the ServiceControl error instance and for the audit instances. `SqlServer` and `PostgreSql` start a database container and register it with the storage API of `Particular.Aspire.Hosting.ServicePlatform`, without a RavenDB container. The error instance uses the default schema of the database, and the audit instances use `sc_audit` |
 | `--transport` | `RabbitMq` | `RabbitMq`, `SqlServer` | Transport shared by ServiceControl and the testing tool. `SqlServer` reuses the storage SQL Server container with a separate `Transport` database |
 | `--tag` | *(none — uses the current build's image)* | any image tag, e.g. `pr-1234` or `6.3.1` | Override the ServiceControl container image tag (useful for testing PR-based prereleases) |
 | `--error-ingestion-scale-unit` | `0` | non-negative integer | Number of additional error-ingestion-only scale-out instances to spin up alongside the primary error instance (each runs with `--error-ingestion-only`) |
-| `--audit-instances` | `0` | non-negative integer | Number of ServiceControl.Audit instances to add. They take the same `--storage` backend, report custom checks to the primary and export OTel to the collector |
-| `--azure-blob-body-storage` | *(none — uses file-system body storage)* | `"<connection string>"` | Store message bodies in Azure Blob Storage instead of the container file system. Applies only with `--storage:SqlServer` or `--storage:PostgreSql`. Quote the value because connection strings contain semicolons. The error instance and its scale-out units share the `error-bodies` container, and each audit instance gets its own `audit-bodies-<instance name>` container |
-| `--s3-body-storage` | *(none — uses file-system body storage)* | `<bucket name>` | Store message bodies in an S3 bucket instead of the container file system. Applies only with `--storage:SqlServer` or `--storage:PostgreSql`, and cannot be combined with `--azure-blob-body-storage`. Setup creates the bucket if it is missing and the credentials permit it. The error instance and its scale-out units share the `error-bodies/` key prefix, and each audit instance gets its own `audit-bodies-<instance name>/` prefix |
+| `--audit-instances` | `0` | non-negative integer | Number of ServiceControl.Audit instances to add. They take the same `--storage` backend, report custom checks to the primary and export OTel to the collector. With `SqlServer` or `PostgreSql` they share the `sc_audit` schema, so the error instance queries only the first of them, and all of them keep message bodies where the first one does |
+| `--azure-blob-body-storage` | *(none: a volume)* | `"<connection string>"` | Store message bodies in Azure Blob Storage instead of a volume. Applies only with `--storage:SqlServer` or `--storage:PostgreSql`. Quote the value because connection strings contain semicolons. The error instance and its scale-out units share the `error-bodies` container, and the audit instances share the `audit-bodies-audit0` container |
+| `--s3-body-storage` | *(none: a volume)* | `<bucket name>` | Store message bodies in an S3 bucket instead of a volume. Applies only with `--storage:SqlServer` or `--storage:PostgreSql`, and cannot be combined with `--azure-blob-body-storage`. Setup creates the bucket if it is missing and the credentials permit it. The error instance and its scale-out units share the `error-bodies/` key prefix, and the audit instances share the `audit-bodies-audit0/` prefix |
 | `--s3-region` | SDK default | region name, e.g. `eu-west-1` | Region for `--s3-body-storage`. Requires `--s3-body-storage` |
 | `--s3-service-url` | AWS | absolute `http` or `https` URL | S3-compatible endpoint, e.g. MinIO or LocalStack. The ServiceControl containers connect to it, so it must be reachable from inside a container. Requires `--s3-body-storage` |
 | `--s3-access-key-id`, `--s3-secret-access-key` | *(none — default AWS credential chain)* | key pair | Static credentials for `--s3-body-storage`. Set both or neither. Without them, the AWS default credential chain runs inside each container; the host's credentials are not forwarded. Static keys appear in the container environment |
+
+Without `--azure-blob-body-storage` or `--s3-body-storage`, SQL Server and PostgreSQL storage keep message bodies on a Docker volume that the Aspire package creates for each database schema and mounts at `/home/app` in the instances that use the schema. The volume stays after the run, as the database volume does.
 
 Pass static credentials explicitly, or omit both key options when the containers can use the AWS default credential chain:
 
@@ -316,6 +318,7 @@ on its own, set it to the broker your ServiceControl instance uses:
 | SQL Server connection string with `Initial Catalog` or `Database` (e.g. `Server=localhost;Database=Transport;...`) | SQL Server |
 | PostgreSQL connection string with `Host` (e.g. `Host=localhost;Database=Transport;Username=...;Password=...`) | PostgreSQL. The tool signs in with the password only; it has no token authentication |
 | `Region=...`, optionally with `QueueNamePrefix=...` and `TopicNamePrefix=...` (e.g. `Region=us-east-2`) | Amazon SQS. Credentials always come from the AWS default credential chain, never from the connection string |
+| `ProjectId=...`, optionally with `ResourceNamePrefix=...` (e.g. `ProjectId=my-project;ResourceNamePrefix=dev-`) | Google Cloud Pub/Sub. Credentials always come from Application Default Credentials, never from the connection string |
 | not set or empty | Learning transport (local standalone runs only — ServiceControl won't see the messages). With `TestingTool__RequireTransport=true` startup fails instead |
 | anything else | startup fails with an error naming `ConnectionStrings__transport` |
 

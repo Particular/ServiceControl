@@ -27,7 +27,7 @@ sealed class RowsToCopyStep : IMigrationStep
 
             try
             {
-                count = await run.Source.Count(category, null, cancellationToken);
+                count = await run.Source.Count(category, cancellationToken);
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
@@ -43,6 +43,8 @@ sealed class RowsToCopyStep : IMigrationStep
             run.Counts[category.Id] = count;
             run.Console.WriteLine($"{count,12:N0}");
         }
+
+        BackgroundCopyNote.Write(run.Console, run.CheckpointsAtStart, "   Not counted here, because they copy in the background after ServiceControl starts:");
 
         return null;
     }

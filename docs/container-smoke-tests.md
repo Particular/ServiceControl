@@ -19,12 +19,14 @@ The scenarios are the records in [`.github/cloud-database-scenarios.json`](../.g
 
 - `name`: the human-readable job name and `target` input choice, unique across the file. Each `target` choice repeats a name exactly.
 - `storage`: the database kind, one of `AzureSqlServer`, `AzurePostgreSQL`, `AuroraPostgreSQL`, `RdsSqlServer`, `SqlServer`, `PostgreSQL`, or `RavenDB`. The `SqlServer`, `PostgreSQL`, and `RavenDB` kinds run as containers.
-- `transport`: `NetStandardAzureServiceBus`, `RabbitMQ.QuorumConventionalRouting`, `AmazonSQS`, `SqlServer`, or `PostgreSQL`.
+- `transport`: `NetStandardAzureServiceBus`, `RabbitMQ.QuorumConventionalRouting`, `AmazonSQS`, `SqlServer`, `PostgreSQL`, or `GooglePubSub`.
 - `bodyStorage`: `FileSystem`, `AzureBlob`, `S3`, or `RavenDB`.
+- `MinimumVersion`: optional. The lowest ServiceControl version, as `major.minor` or `major.minor.patch`, whose images the scenario can run against. The plan reads the version from the `org.opencontainers.image.version` label of the primary image, because a tag such as `latest` does not show it, and leaves the scenario out with a notice when the image is older. A prerelease counts as its numeric version, so a `7.1.0-alpha` build meets a minimum of `7.1`. When the plan cannot read the version, it logs a warning and runs the scenario, so an image that is too old fails only that scenario's job rather than the whole run. When every selected scenario is left out, the plan fails, because a run with nothing to test would hide the cause. The Google Pub/Sub scenario sets `7.1`, because no earlier release contains the transport, and scheduled runs test the latest release.
 - `CloudDatabaseTarget`: present only for managed storage. One of `azure-sqlserver`, `azure-postgresql`, `aurora-postgresql`, or `rds-sqlserver`, passed unchanged to the `cloud-database` action. The `Provision database` step runs when it is set.
 - Setup flags, each either `true` or omitted. The workflow `if` conditions read them directly, so each one is precomputed from the fields above:
   - `AzureLogin`: an `Azure*` storage, the `NetStandardAzureServiceBus` transport, or `AzureBlob` bodies.
   - `AwsLogin`: `AuroraPostgreSQL` or `RdsSqlServer` storage, the `AmazonSQS` transport, or `S3` bodies. It sets the AWS credentials.
+  - `GoogleCloudLogin`: the `GooglePubSub` transport. It signs in to Google Cloud and deletes the run's Pub/Sub resources afterwards.
   - `RequiresWsl`: a SQL Server or PostgreSQL container, or a RabbitMQ transport.
   - `SqlServer` and `PostgreSQL`: the container serves as storage or transport.
   - `RabbitMQ`, `AzureServiceBus`, `AzureBlob`: the matching installer runs.
@@ -39,11 +41,15 @@ Conditional installer steps provision each dependency. The SQL Server, PostgreSQ
 
 File system bodies use separate primary and audit directories. Azure Blob bodies use separate containers in the account created by the Azure storage installer. S3 bodies use one bucket per run attempt, `sc-ct-bodies-<run id>-<attempt>`, in the `AWS_REGION` secret's region, with static credentials in the settings file and the key prefixes `error-bodies/` and `audit-bodies/`. The ServiceControl containers create the bucket when it is missing, and an `always()` step deletes it and its objects. RavenDB stores bodies internally and receives no external body-storage settings.
 
-The S3 scenario needs `s3:CreateBucket`, `s3:DeleteBucket`, `s3:ListBucket`, `s3:GetObject`, `s3:PutObject`, and `s3:DeleteObject` on the AWS identity. A run killed before its cleanup step leaves its bucket behind. The nightly `clean-s3-buckets.yml` workflow deletes `sc-ct-bodies-` buckets older than 24 hours. Cleanup failures fail the workflow without notifying Slack.
+RavenDB Audit discards bodies above `MaxBodySizeToStore`, so the container test project excludes `audit-large-body` when the audit instance uses RavenDB storage. It reports the skipped check in the test output without counting it as passed. `error-large-body` and every other check remain enabled.
+
+The S3 scenario needs `s3:CreateBucket`, `s3:DeleteBucket`, `s3:ListBucket`, `s3:GetObject`, `s3:PutObject`, and `s3:DeleteObject` on the AWS identity. A run killed before its cleanup step leaves its bucket behind. The nightly `clean-test-resources.yml` workflow deletes `sc-ct-bodies-` buckets older than 24 hours. Cleanup failures fail the workflow without notifying Slack.
 
 The Amazon SQS scenario uses the `AWS_REGION` secret and the `GHA-<run id>` queue prefix from `ci.yml`. It applies the same prefix to SNS topics for run isolation. The smoke-test step overrides its process's region; database provisioning and post-step teardown retain `AWS_DATABASE_REGION`.
 
 The workflow delegates queue deletion to the [Amazon SQS cleanup workflow](https://github.com/Particular/NServiceBus.AmazonSQS/blob/master/.github/workflows/tests-cleanup.yml). That job must target the same AWS account and region; this repository does not verify its secrets. It does not delete SNS topics. The plan warns that the scenario leaves its prefixed topics behind.
+
+The Google Pub/Sub scenario signs in to the project in the `GOOGLE_CLOUD_PROJECT` variable through workload identity federation, with the `GCP_WORKLOAD_IDENTITY_PROVIDER` and `GCP_SERVICE_ACCOUNT` variables that CI uses. The `test` job requests `id-token: write` for this, and the `container-smoke-tests` job in `release.yml` grants it, because a called workflow gets no more token permissions than its caller. The tool reads the sign-in's credentials file through `GOOGLE_APPLICATION_CREDENTIALS`. The ServiceControl containers run as a non-root user, so the smoke-test step copies the file to a directory every user can read, mounts it read-only at `/gcp`, and sets `GOOGLE_APPLICATION_CREDENTIALS` in the settings file. The connection string sets the project and the `gha-sct-<run id>-<attempt>-` resource name prefix. The prefix isolates the attempt's topics and subscriptions, including the integration event topics that the primary's setup creates, and an `always()` step deletes every topic and subscription that carries it. A run killed before that step leaves them behind until the nightly cleanup described in [Google Cloud Pub/Sub tests](testing.md#google-cloud-pubsub) deletes them.
 
 ## Logs on failure
 

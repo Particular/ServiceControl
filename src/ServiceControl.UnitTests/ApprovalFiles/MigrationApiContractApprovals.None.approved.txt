@@ -1,0 +1,29 @@
+{
+  "phase": "none",
+  "copier": {
+    "run_state": "idle",
+    "has_error": false
+  },
+  "required": {
+    "total": 0,
+    "done": 0,
+    "abandoned": 0,
+    "failed": 0,
+    "copying": 0
+  },
+  "optional": {
+    "total": 0,
+    "not_started": 0,
+    "done": 0,
+    "abandoned": 0,
+    "failed": 0,
+    "copying": 0,
+    "waiting": 0,
+    "paused": 0,
+    "copied_count": 0,
+    "skipped_count": 0,
+    "already_present_count": 0
+  },
+  "available_actions": [],
+  "categories": []
+}

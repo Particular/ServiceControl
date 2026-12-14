@@ -24,6 +24,6 @@ class MigrationOptionsSettingsTests
             .ToArray();
 
         Assert.That(parsers, Is.EquivalentTo(new[] { nameof(MigrationEngineOptions) }),
-            "Migration/ThrottlePauseMilliseconds and its neighbours have exactly one parser. A second one drifts its defaults and its refusal message away from this one, and nothing fails until a customer types a window wrong.");
+            "Migration/HaltThresholdPercent and its neighbours have exactly one parser. A second one drifts its defaults and its refusal message away from this one, and nothing fails until a customer types a window wrong.");
     }
 }

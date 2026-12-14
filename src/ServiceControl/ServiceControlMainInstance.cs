@@ -3,6 +3,7 @@ namespace Particular.ServiceControl
     using global::ServiceControl.CustomChecks;
     using global::ServiceControl.EventLog;
     using global::ServiceControl.ExternalIntegrations;
+    using global::ServiceControl.Migration;
     using global::ServiceControl.Monitoring;
     using global::ServiceControl.Recoverability;
 
@@ -15,7 +16,8 @@ namespace Particular.ServiceControl
             new RecoverabilityComponent(),
             new HeartbeatMonitoringComponent(),
             new CustomChecksComponent(),
-            new LicensingComponent()
+            new LicensingComponent(),
+            new MigrationComponent()
         };
     }
 }

@@ -25,7 +25,7 @@ class MigrationEngineWindowTests
         source.Seed(Category.Id, Row("a"));
         var store = new InMemoryMigrationCheckpointStore();
         var target = new InMemoryMigrationTarget(store);
-        var options = new MigrationEngineOptions(TimeSpan.Zero, 5, 100);
+        var options = new MigrationEngineOptions(5, 100);
         return (new MigrationEngine(source, target, store, new FakeTimeProvider(now), options, NullLogger<MigrationEngine>.Instance), source, store);
     }
 
@@ -40,7 +40,7 @@ class MigrationEngineWindowTests
 
         await engine.RunCategoryAsync(Category);
 
-        Assert.That(source.ReadCopiesFrom.Single(), Is.EqualTo(StartedAt - TimeSpan.FromDays(2)));
+        Assert.That(source.NewestFirstReads.Single().CopiesFrom, Is.EqualTo(StartedAt - TimeSpan.FromDays(2)));
     }
 
     [Test]
@@ -52,7 +52,7 @@ class MigrationEngineWindowTests
 
         await engine.RunCategoryAsync(Category);
 
-        Assert.That(source.ReadCopiesFrom.Single(), Is.EqualTo(now.UtcDateTime - TimeSpan.FromDays(2)));
+        Assert.That(source.NewestFirstReads.Single().CopiesFrom, Is.EqualTo(now.UtcDateTime - TimeSpan.FromDays(2)));
     }
 
     [Test]
@@ -63,7 +63,7 @@ class MigrationEngineWindowTests
 
         await engine.RunCategoryAsync(Category);
 
-        Assert.That(source.ReadCopiesFrom.Single(), Is.EqualTo(StartedAt - TimeSpan.FromDays(2)), "StartedAt is saved once, so a restart reads the same range");
+        Assert.That(source.NewestFirstReads.Single().CopiesFrom, Is.EqualTo(StartedAt - TimeSpan.FromDays(2)), "StartedAt is saved once, so a restart reads the same range");
     }
 
     [Test]
@@ -76,7 +76,7 @@ class MigrationEngineWindowTests
 
         await engine.RunCategoryAsync(Category);
 
-        Assert.That(source.ReadCopiesFrom.Single(), Is.EqualTo(now.UtcDateTime - TimeSpan.FromDays(2)));
+        Assert.That(source.NewestFirstReads.Single().CopiesFrom, Is.EqualTo(now.UtcDateTime - TimeSpan.FromDays(2)));
     }
 
     [Test]
@@ -87,6 +87,6 @@ class MigrationEngineWindowTests
 
         await engine.RunCategoryAsync(Category);
 
-        Assert.That(source.ReadCopiesFrom.Single(), Is.Null);
+        Assert.That(source.NewestFirstReads.Single().CopiesFrom, Is.Null);
     }
 }

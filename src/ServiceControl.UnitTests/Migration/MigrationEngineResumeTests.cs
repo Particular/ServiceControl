@@ -27,7 +27,7 @@ class MigrationEngineResumeTests
         source.Seed(category.Id, Row("a"), Row("b"), Row("c"), Row("d"));
         var checkpointStore = new InMemoryMigrationCheckpointStore();
         var target = new InMemoryMigrationTarget(checkpointStore) { DefaultBatchSize = 2, FailOnCallNumber = 2 };
-        var options = new MigrationEngineOptions(TimeSpan.Zero, 5, 100);
+        var options = new MigrationEngineOptions(5, 100);
         var firstStart = new DateTimeOffset(2026, 3, 1, 9, 0, 0, TimeSpan.Zero);
         var halted = await new MigrationEngine(source, target, checkpointStore, new FakeTimeProvider(firstStart), options, NullLogger<MigrationEngine>.Instance)
             .RunCategoryAsync(category);
@@ -68,7 +68,7 @@ class MigrationEngineResumeTests
         var checkpointStore = new InMemoryMigrationCheckpointStore();
         using var stopping = new CancellationTokenSource();
         var target = new InMemoryMigrationTarget(checkpointStore) { DefaultBatchSize = 2, StopOnCall = (3, stopping) };
-        var options = new MigrationEngineOptions(TimeSpan.Zero, 5, 100);
+        var options = new MigrationEngineOptions(5, 100);
         var firstEngine = new MigrationEngine(source, target, checkpointStore, new FakeTimeProvider(), options, NullLogger<MigrationEngine>.Instance);
 
         // Batches are 2 rows each; the host stops on the 3rd call to Write, so exactly 2 batches (4 rows) land.
@@ -111,7 +111,7 @@ class MigrationEngineResumeTests
         // Both in the second batch, the last one to commit before the stop.
         target.SeedExistingKey("row-3");
         target.RejectKey("row-4", MigrationSkipReason.BodyUnreadable);
-        var options = new MigrationEngineOptions(TimeSpan.Zero, 5, 100);
+        var options = new MigrationEngineOptions(5, 100);
         var firstEngine = new MigrationEngine(source, target, checkpointStore, new FakeTimeProvider(), options, NullLogger<MigrationEngine>.Instance);
 
         Assert.ThrowsAsync<OperationCanceledException>(() => firstEngine.RunCategoryAsync(category, stopping.Token));
@@ -141,7 +141,7 @@ class MigrationEngineResumeTests
         var target = new InMemoryMigrationTarget(committed) { DefaultBatchSize = 2 };
         target.SeedExistingKey("row-3");
         target.RejectKey("row-4", MigrationSkipReason.BodyUnreadable);
-        var options = new MigrationEngineOptions(TimeSpan.Zero, 5, 100);
+        var options = new MigrationEngineOptions(5, 100);
         var crashingEngine = new MigrationEngine(source, target, new CrashAfterCommitCheckpointStore(committed, crashAfterCursor: "row-4"), new FakeTimeProvider(), options, NullLogger<MigrationEngine>.Instance);
         await crashingEngine.RunCategoryAsync(category);
 

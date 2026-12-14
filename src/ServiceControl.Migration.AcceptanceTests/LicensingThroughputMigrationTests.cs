@@ -43,7 +43,6 @@ class LicensingThroughputMigrationTests : MigrationAcceptanceTest
         {
             Assert.That(endpoints.State, Is.EqualTo(MigrationCategoryState.CompleteWithErrors), "the endpoint whose sanitized name is too long is skipped as a fault");
             Assert.That(throughput.State, Is.EqualTo(MigrationCategoryState.Blocked), "a Failed predecessor blocks the counts, so the writer never meets a day whose endpoint was skipped");
-            Assert.That(throughput.LastError, Does.Contain("must follow LicensingEndpoints, which is CompleteWithErrors"));
             Assert.That(written, Is.Zero);
         }
     }
@@ -96,7 +95,6 @@ class LicensingThroughputMigrationTests : MigrationAcceptanceTest
         using (Assert.EnterMultipleScope())
         {
             Assert.That(blocked.State, Is.EqualTo(MigrationCategoryState.Blocked));
-            Assert.That(blocked.LastError, Does.Contain("must follow LicensingEndpoints"));
             Assert.That(result.Copied, Is.EqualTo(1));
         }
     }

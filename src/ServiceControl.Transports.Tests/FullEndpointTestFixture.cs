@@ -1,5 +1,7 @@
 ﻿namespace ServiceControl.Transport.Tests
 {
+    using System;
+    using System.Collections.Concurrent;
     using System.Linq;
     using System.Threading.Tasks;
     using NServiceBus.AcceptanceTesting.Customization;
@@ -15,23 +17,28 @@
         {
             LoggerUtil.ActiveLoggers = Loggers.Test;
             configuration = new TransportTestsConfiguration();
-            var queueSuffix = $"-{System.IO.Path.GetRandomFileName().Replace(".", string.Empty)}";
+            endpointNameSuffixes[TestContext.CurrentContext.Test.ID] = $"-{System.IO.Path.GetRandomFileName().Replace(".", string.Empty)}";
 
-            Conventions.EndpointNamingConvention = t =>
-            {
-                var classAndEndpoint = t.FullName.Split('.').Last();
-
-                var endpointBuilder = classAndEndpoint.Split('+').Last();
-
-                return endpointBuilder + queueSuffix;
-            };
+            // The convention is static, so it reads the suffix of the running test rather than capturing one; fixtures run in parallel
+            Conventions.EndpointNamingConvention = NameEndpoint;
 
             await configuration.Configure();
+        }
+
+        static string NameEndpoint(Type endpointBuilderType)
+        {
+            var classAndEndpoint = endpointBuilderType.FullName.Split('.').Last();
+
+            var endpointBuilder = classAndEndpoint.Split('+').Last();
+
+            return endpointBuilder + endpointNameSuffixes[TestContext.CurrentContext.Test.ID];
         }
 
         [TearDown]
         public virtual async Task Cleanup()
         {
+            endpointNameSuffixes.TryRemove(TestContext.CurrentContext.Test.ID, out _);
+
             if (configuration != null)
             {
                 await configuration.Cleanup();
@@ -39,5 +46,7 @@
         }
 
         protected TransportTestsConfiguration configuration;
+
+        static readonly ConcurrentDictionary<string, string> endpointNameSuffixes = new();
     }
 }

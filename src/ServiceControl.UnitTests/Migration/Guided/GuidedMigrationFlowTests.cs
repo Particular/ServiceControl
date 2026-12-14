@@ -27,6 +27,10 @@ class GuidedMigrationFlowTests
             Assert.That(exitCode, Is.Zero);
             Assert.That(harness.StepHeadings, Is.EqualTo(new[] { "1. Configuration", "2. Checks", "3. Rows to copy", "4. Start the copy", "5. Copying required data", "6. Verify" }));
             Assert.That(harness.Output, Does.Contain("Stop ServiceControl and every ingestion worker. Continue? [y/N]"));
+            Assert.That(harness.Output, Does.Match(@"Not counted here, .*:\r?\n   UnresolvedFailedMessages\r?\n   GroupComments\r?\n   EventLog\r?\n   ArchivedAndResolvedFailedMessages\r?\n\r?\n4\. Start the copy"),
+                "the operator sees what the counts leave out before the copy starts");
+            Assert.That(harness.Output, Does.Match(@"ServiceControl still has to copy .*:\r?\n   UnresolvedFailedMessages\r?\n   GroupComments\r?\n   EventLog\r?\n   ArchivedAndResolvedFailedMessages\r?\nKeep RavenDB running"),
+                "a clean run must not read as if all the data has moved");
         }
     }
 
@@ -76,6 +80,7 @@ class GuidedMigrationFlowTests
         {
             Assert.That(await harness.Run(GuidedMigrationArguments.Unattended), Is.EqualTo(2), "a writer left running added a row the copy had already passed");
             Assert.That(harness.Output, Does.Match(@"(?m)^KnownEndpoints\s+3\s+2\s.*ROWS NOT READ"));
+            Assert.That(harness.Output, Does.Contain("Keep RavenDB running"));
         }
     }
 
@@ -91,6 +96,7 @@ class GuidedMigrationFlowTests
             Assert.That(await harness.Run(GuidedMigrationArguments.Unattended), Is.EqualTo(2));
             Assert.That(harness.Output, Does.Match(@"(?m)^   \[skip\] the migration source opens .*RavenDB stopped answering"));
             Assert.That(harness.Output, Does.Contain("Verify skipped"));
+            Assert.That(harness.Output, Does.Not.Contain("in the background"), "the source must open again first");
             Assert.That((await harness.Store.ReadAll()).Where(checkpoint => MigrationCategoryRegistry.KindOf(checkpoint.CategoryId) == MigrationCategoryKind.Optional), Is.Empty,
                 "only the copy step seeds optional rows, and a settled run does not copy");
         }
@@ -112,6 +118,7 @@ class GuidedMigrationFlowTests
 
         var startedAt = harness.Clock.GetUtcNow().UtcDateTime;
         await harness.Store.Upsert(new MigrationCheckpoint(MigrationCategoryIds.EventLog, MigrationCategoryState.InProgress, null, 0, 0, null, null, startedAt, startedAt, null, null));
+        await harness.Store.Upsert(new MigrationCheckpoint(MigrationCategoryIds.UnresolvedFailedMessages, MigrationCategoryState.Complete, null, 0, 0, null, null, startedAt, startedAt, startedAt, null));
 
         using (Assert.EnterMultipleScope())
         {
@@ -119,6 +126,21 @@ class GuidedMigrationFlowTests
             Assert.That(harness.StepHeadings, Is.EqualTo(new[] { "1. Configuration", "2. Checks", "3. Verify" }));
             Assert.That(harness.Source.CountedCategories, Does.Not.Contain(MigrationCategoryIds.EventLog), "counting it would read the whole category for nothing");
             Assert.That(harness.Output, Does.Not.Match(@"(?m)^EventLog\s"));
+            Assert.That(harness.Output, Does.Match(@"ServiceControl still has to copy .*:\r?\n   GroupComments\r?\n   EventLog\r?\n   ArchivedAndResolvedFailedMessages\r?\nKeep RavenDB running"),
+                "a Done category needs RavenDB no longer, and one still copying does");
+        }
+
+        await harness.Store.Upsert(await harness.Store.Read(MigrationCategoryIds.EventLog) with { State = MigrationCategoryState.Complete, SettledAt = startedAt });
+
+        foreach (var categoryId in new[] { MigrationCategoryIds.GroupComments, MigrationCategoryIds.ArchivedAndResolvedFailedMessages })
+        {
+            await harness.Store.Upsert(new MigrationCheckpoint(categoryId, MigrationCategoryState.Abandoned, null, 0, 0, null, null, startedAt, startedAt, startedAt, null));
+        }
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(await harness.Run(GuidedMigrationArguments.Unattended), Is.Zero);
+            Assert.That(harness.Output, Does.Not.Contain("in the background"), "nothing is left that needs RavenDB");
         }
     }
 

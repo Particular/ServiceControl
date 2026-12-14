@@ -3,7 +3,7 @@ Version 5.4.0 introduced the `Licensing Component` feature, which [collects usag
 The Error instance orchestrates the collection of usage data from three sources:
 
 - Audit instances are queried once a day. The initial query retrieves all available historic data.
-- The broker is queried once a day. Depending on the broker, the initial query retrieves the last 30 days of data.
+- The broker is queried once a day, on transports whose customization registers an `IBrokerThroughputQuery`. Depending on the broker, the initial query retrieves the last 30 days of data. Other transports, such as MSMQ, Azure Storage Queues, IBM MQ, and Google Cloud Pub/Sub, have no broker query.
 - The Monitoring instance uses its metrics calculations to send usage data to the Error instance every 5 minutes. It sends the data to a predefined satellite queue with the default name `servicecontrol.throughput`.
 
 ### Cleanup

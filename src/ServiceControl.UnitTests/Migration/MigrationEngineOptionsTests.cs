@@ -14,7 +14,6 @@ class MigrationEngineOptionsTests
     [TearDown]
     public void ClearEnvironmentVariables()
     {
-        Environment.SetEnvironmentVariable("SERVICECONTROL_MIGRATION_THROTTLEPAUSEMILLISECONDS", null);
         Environment.SetEnvironmentVariable("SERVICECONTROL_MIGRATION_HALTTHRESHOLDPERCENT", null);
         Environment.SetEnvironmentVariable("SERVICECONTROL_MIGRATION_HALTTHRESHOLDMINIMUM", null);
         Environment.SetEnvironmentVariable("SERVICECONTROL_MIGRATION_EVENTLOGWINDOW", null);
@@ -30,7 +29,6 @@ class MigrationEngineOptionsTests
 
         using (Assert.EnterMultipleScope())
         {
-            Assert.That(options.ThrottlePause, Is.EqualTo(TimeSpan.FromMilliseconds(100)));
             Assert.That(options.HaltThresholdPercent, Is.EqualTo(5));
             Assert.That(options.HaltThresholdMinimum, Is.EqualTo(100));
             Assert.That(options.BodyRetryBackoff, Is.EqualTo(TimeSpan.FromMilliseconds(200)));
@@ -40,7 +38,6 @@ class MigrationEngineOptionsTests
     [Test]
     public void Reads_configured_values_from_environment_variables()
     {
-        Environment.SetEnvironmentVariable("SERVICECONTROL_MIGRATION_THROTTLEPAUSEMILLISECONDS", "2500");
         Environment.SetEnvironmentVariable("SERVICECONTROL_MIGRATION_HALTTHRESHOLDPERCENT", "10");
         Environment.SetEnvironmentVariable("SERVICECONTROL_MIGRATION_HALTTHRESHOLDMINIMUM", "50");
 
@@ -48,7 +45,6 @@ class MigrationEngineOptionsTests
 
         using (Assert.EnterMultipleScope())
         {
-            Assert.That(options.ThrottlePause, Is.EqualTo(TimeSpan.FromMilliseconds(2500)));
             Assert.That(options.HaltThresholdPercent, Is.EqualTo(10));
             Assert.That(options.HaltThresholdMinimum, Is.EqualTo(50));
         }

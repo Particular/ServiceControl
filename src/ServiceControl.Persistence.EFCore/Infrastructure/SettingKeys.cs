@@ -14,4 +14,8 @@ static class SettingKeys
     // Written the first time a host starts on a database a migration has already written to. Once it is set,
     // going back to RavenDB loses everything ServiceControl has written here since.
     public const string MigrationHostOpenedOnTarget = "Migration/HostOpenedOnTarget";
+    // Holds the UTC time an operator asked, and is absent, not false, when nothing is asked.
+    public const string MigrationBackgroundCopyCancelRequested = "Migration/BackgroundCopyCancelRequested";
+    // Holds the UTC time an operator acknowledged the finished background copy, and is absent until then.
+    public const string MigrationAcknowledged = "Migration/Acknowledged";
 }

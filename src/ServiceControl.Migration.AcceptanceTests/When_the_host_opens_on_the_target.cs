@@ -1,7 +1,6 @@
 namespace ServiceControl.Migration.AcceptanceTests;
 
 using System;
-using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using NUnit.Framework;
@@ -47,14 +46,6 @@ class When_the_host_opens_on_the_target : MigrationAcceptanceTest
         finally
         {
             await opened.StopAsync(cancellation.Token);
-        }
-    }
-
-    async Task SeedRequiredCategoriesComplete()
-    {
-        foreach (var category in MigrationCategoryRegistry.All.Where(category => category.Kind == MigrationCategoryKind.Required))
-        {
-            await SeedCheckpoint(category.Id);
         }
     }
 }

@@ -4,11 +4,10 @@ using System;
 using ServiceControl.Configuration;
 
 /// <summary>
-/// The engine's tuning: the pause between batches of an optional category, and how many skipped rows stop a category.
+/// The engine's tuning: how many skipped rows stop a category.
 /// A category stops only when its skipped rows pass both the percentage and the minimum count.
 /// </summary>
 public sealed record MigrationEngineOptions(
-    TimeSpan ThrottlePause,
     int HaltThresholdPercent,
     int HaltThresholdMinimum)
 {
@@ -23,19 +22,9 @@ public sealed record MigrationEngineOptions(
     /// </summary>
     public static MigrationEngineOptions FromSettings(SettingsRootNamespace settingsRootNamespace)
     {
-        var throttleMilliseconds = SettingsReader.Read(settingsRootNamespace, MigrationSettings.ThrottlePauseMillisecondsKey, MigrationSettings.DefaultThrottlePauseMilliseconds);
         var haltPercent = SettingsReader.Read(settingsRootNamespace, MigrationSettings.HaltThresholdPercentKey, MigrationSettings.DefaultHaltThresholdPercent);
         var haltMinimum = SettingsReader.Read(settingsRootNamespace, MigrationSettings.HaltThresholdMinimumKey, MigrationSettings.DefaultHaltThresholdMinimum);
 
-        return new MigrationEngineOptions(TimeSpan.FromMilliseconds(throttleMilliseconds), haltPercent, haltMinimum);
+        return new MigrationEngineOptions(haltPercent, haltMinimum);
     }
-
-    /// <summary>
-    /// Reads only the halt thresholds, for the offline copy of the required categories.
-    /// </summary>
-    public static MigrationEngineOptions ForRequiredCopy(SettingsRootNamespace settingsRootNamespace) =>
-        new(
-            TimeSpan.Zero,
-            SettingsReader.Read(settingsRootNamespace, MigrationSettings.HaltThresholdPercentKey, MigrationSettings.DefaultHaltThresholdPercent),
-            SettingsReader.Read(settingsRootNamespace, MigrationSettings.HaltThresholdMinimumKey, MigrationSettings.DefaultHaltThresholdMinimum));
 }

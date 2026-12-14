@@ -3,8 +3,9 @@ namespace TestingTool.ContainerSmokeTests;
 using System.Text.Json;
 
 /// <summary>
-/// Everything the suite takes from the environment. Settings are passed to the containers untouched,
-/// so the suite never needs to know what they mean.
+/// Everything the suite takes from the environment. Settings are passed to the containers untouched.
+/// The suite reads only the transport, which it shares with the containers, and the audit storage type, which decides
+/// whether the large audit body check is skipped.
 /// </summary>
 sealed class ContainerTestSettings
 {
@@ -22,6 +23,16 @@ sealed class ContainerTestSettings
     /// <summary>The transport of the tests' own endpoint is the common one, the same one every container gets unless it overrides it.</summary>
     public string? TransportType => Find(Common, "TRANSPORTTYPE");
     public string? TransportConnectionString => Find(Common, "CONNECTIONSTRING");
+
+    /// <summary>The audit instance's persistence, from the same merged settings the audit container receives.</summary>
+    public string? AuditStorageType
+    {
+        get
+        {
+            var settings = Merge(new Dictionary<string, string>(), Common, Audit);
+            return settings.GetValueOrDefault("SERVICECONTROL_AUDIT_STORAGETYPE") ?? settings.GetValueOrDefault("STORAGETYPE");
+        }
+    }
 
     public record Mount(string HostPath, string ContainerPath, bool ReadOnly);
 

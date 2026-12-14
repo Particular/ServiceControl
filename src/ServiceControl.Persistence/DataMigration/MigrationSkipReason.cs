@@ -17,11 +17,6 @@ public enum MigrationSkipReason
     BodyUnreadable,
 
     /// <summary>
-    /// The row is older than the retention period, so the instance would have deleted it soon anyway.
-    /// </summary>
-    PastRetention,
-
-    /// <summary>
     /// The source row has no value for something the target column requires.
     /// </summary>
     RequiredValueMissing,

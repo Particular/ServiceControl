@@ -6,6 +6,7 @@ namespace ServiceControl.Persistence
     using System.Threading;
     using System.Threading.Tasks;
     using ServiceBus.Management.Infrastructure.Settings;
+    using ServiceControl.Configuration;
     using ServiceControl.Persistence.DataMigration;
 
     static class PersistenceFactory
@@ -39,11 +40,13 @@ namespace ServiceControl.Persistence
         /// </summary>
         public const string MigrationSourcePersistenceType = "RavenDB";
 
-        public static IMigrationSource CreateMigrationSource(Settings settings)
+        public static IMigrationSource CreateMigrationSource(Settings settings) => CreateMigrationSource(settings, Settings.SettingsRootNamespace);
+
+        public static IMigrationSource CreateMigrationSource(Settings settings, SettingsRootNamespace settingsRoot)
         {
             var sourceFactory = (IMigrationSourceFactory)CreatePersistenceConfiguration(MigrationSourcePersistenceType, settings);
 
-            return sourceFactory.CreateSource(Settings.SettingsRootNamespace);
+            return sourceFactory.CreateSource(settingsRoot);
         }
 
         public static async Task<IMigrationSource> OpenMigrationSource(Settings settings, CancellationToken cancellationToken = default)

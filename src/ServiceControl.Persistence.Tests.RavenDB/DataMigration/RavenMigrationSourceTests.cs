@@ -93,7 +93,7 @@ class RavenMigrationSourceTests : RavenMigrationSourceTestBase
         await SeedEndpointSettings(5);
         await using var source = await OpenMigrationSource();
 
-        Assert.That(await source.Count(EndpointSettingsCategory, null), Is.EqualTo(5));
+        Assert.That(await source.Count(EndpointSettingsCategory), Is.EqualTo(5));
     }
 
     [Test]
@@ -101,20 +101,20 @@ class RavenMigrationSourceTests : RavenMigrationSourceTestBase
     {
         await using var source = await OpenMigrationSource();
 
-        Assert.That(await source.Count(EndpointSettingsCategory, null), Is.Zero, "A category with nothing to copy has to be told apart from one this source declines to count.");
+        Assert.That(await source.Count(EndpointSettingsCategory), Is.Zero, "A category with nothing to copy has to be told apart from one this source declines to count.");
     }
 
     [Test]
-    public async Task A_window_on_a_category_whose_reader_cannot_apply_one_is_refused_by_read_and_count()
+    public async Task A_category_is_refused_by_the_read_that_does_not_walk_it()
     {
         await SeedEndpointSettings(2);
         await using var source = await OpenMigrationSource();
-        var copiesFrom = DateTime.UtcNow;
+        var eventLog = MigrationCategoryRegistry.Find(MigrationCategoryIds.EventLog);
 
         using (Assert.EnterMultipleScope())
         {
-            Assert.That(() => CollectBatches(source, EndpointSettingsCategory, copiesFrom), Throws.TypeOf<NotSupportedException>().With.Message.Contains(EndpointSettingsCategory.Id), "ignoring the window would copy every row");
-            Assert.That(() => source.Count(EndpointSettingsCategory, copiesFrom), Throws.TypeOf<NotSupportedException>().With.Message.Contains(EndpointSettingsCategory.Id), "ignoring the window would count every row, so progress would never reach the total");
+            Assert.That(() => Drain(source.ReadNewestFirst(EndpointSettingsCategory, null, DateTime.UtcNow, 100)), Throws.TypeOf<NotSupportedException>().With.Message.Contains(EndpointSettingsCategory.Id), "ignoring the date would copy every row");
+            Assert.That(() => Drain(source.Read(eventLog, null, 100)), Throws.TypeOf<NotSupportedException>().With.Message.Contains(eventLog.Id), "an id-order read has no date, so it would copy the whole event log");
         }
     }
 
@@ -217,5 +217,12 @@ class RavenMigrationSourceTests : RavenMigrationSourceTestBase
     public class TestDispatchContext
     {
         public string Value { get; set; }
+    }
+
+    static async Task Drain(IAsyncEnumerable<MigrationBatch> batches)
+    {
+        await foreach (var _ in batches)
+        {
+        }
     }
 }

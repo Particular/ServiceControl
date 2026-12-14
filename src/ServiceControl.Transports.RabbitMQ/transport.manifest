@@ -6,6 +6,7 @@
       "AssemblyName": "ServiceControl.Transports.RabbitMQ",
       "TypeName": "ServiceControl.Transports.RabbitMQ.RabbitMQClassicConventionalRoutingTransportCustomization, ServiceControl.Transports.RabbitMQ",
       "SampleConnectionString": "host=<HOSTNAME>;username=<USERNAME>;password=<PASSWORD>;DisableRemoteCertificateValidation=<true|false(default)>;UseExternalAuthMechanism=<true|false(default)>",
+      "ConnectionStringUsage": "Required",
       "AvailableInSCMU": true,
       "Aliases": [
         "ServiceControl.Transports.RabbitMQ.ClassicConventialRoutingTopologyRabbitMQTransport, ServiceControl.Transports.RabbitMQ"
@@ -17,6 +18,7 @@
       "AssemblyName": "ServiceControl.Transports.RabbitMQ",
       "TypeName": "ServiceControl.Transports.RabbitMQ.RabbitMQClassicDirectRoutingTransportCustomization, ServiceControl.Transports.RabbitMQ",
       "SampleConnectionString": "host=<HOSTNAME>;username=<USERNAME>;password=<PASSWORD>;DisableRemoteCertificateValidation=<true|false(default)>;UseExternalAuthMechanism=<true|false(default)>",
+      "ConnectionStringUsage": "Required",
       "AvailableInSCMU": true,
       "Aliases": [
         "ServiceControl.Transports.RabbitMQ.ClassicDirectRoutingTopologyRabbitMQTransport, ServiceControl.Transports.RabbitMQ"
@@ -28,6 +30,7 @@
       "AssemblyName": "ServiceControl.Transports.RabbitMQ",
       "TypeName": "ServiceControl.Transports.RabbitMQ.RabbitMQQuorumConventionalRoutingTransportCustomization, ServiceControl.Transports.RabbitMQ",
       "SampleConnectionString": "host=<HOSTNAME>;username=<USERNAME>;password=<PASSWORD>;DisableRemoteCertificateValidation=<true|false(default)>;UseExternalAuthMechanism=<true|false(default)>;ValidateDeliveryLimits=<true(default)|false>;ManagementApiUrl=<SCHEME://HOST:PORT>;ManagementApiUserName=<USERNAME>;ManagementApiPassword=<PASSWORD>",
+      "ConnectionStringUsage": "Required",
       "AvailableInSCMU": true,
       "Aliases": [
         "ServiceControl.Transports.RabbitMQ.QuorumConventialRoutingTopologyRabbitMQTransport, ServiceControl.Transports.RabbitMQ"
@@ -39,6 +42,7 @@
       "AssemblyName": "ServiceControl.Transports.RabbitMQ",
       "TypeName": "ServiceControl.Transports.RabbitMQ.RabbitMQQuorumDirectRoutingTransportCustomization, ServiceControl.Transports.RabbitMQ",
       "SampleConnectionString": "host=<HOSTNAME>;username=<USERNAME>;password=<PASSWORD>;DisableRemoteCertificateValidation=<true|false(default)>;UseExternalAuthMechanism=<true|false(default)>;ValidateDeliveryLimits=<true(default)|false>;ManagementApiUrl=<SCHEME://HOST:PORT>;ManagementApiUserName=<USERNAME>;ManagementApiPassword=<PASSWORD>",
+      "ConnectionStringUsage": "Required",
       "AvailableInSCMU": true,
       "Aliases": [
         "ServiceControl.Transports.RabbitMQ.QuorumDirectRoutingTopologyRabbitMQTransport, ServiceControl.Transports.RabbitMQ"
@@ -50,6 +54,7 @@
       "AssemblyName": "ServiceControl.Transports.RabbitMQ",
       "TypeName": "ServiceControl.Transports.RabbitMQ.RabbitMQConventionalRoutingTransportCustomization, ServiceControl.Transports.RabbitMQ",
       "SampleConnectionString": "host=<HOSTNAME>;username=<USERNAME>;password=<PASSWORD>;DisableRemoteCertificateValidation=<true|false(default)>;UseExternalAuthMechanism=<true|false(default)>",
+      "ConnectionStringUsage": "Required",
       "AvailableInSCMU": false,
       "Removed": true,
       "AutoMigrateTo": "RabbitMQ.ClassicConventionalRouting",
@@ -64,6 +69,7 @@
       "AssemblyName": "ServiceControl.Transports.RabbitMQ",
       "TypeName": "ServiceControl.Transports.RabbitMQ.RabbitMQDirectRoutingTransportCustomization, ServiceControl.Transports.RabbitMQ",
       "SampleConnectionString": "host=<HOSTNAME>;username=<USERNAME>;password=<PASSWORD>;DisableRemoteCertificateValidation=<true|false(default)>;UseExternalAuthMechanism=<true|false(default)>",
+      "ConnectionStringUsage": "Required",
       "AvailableInSCMU": false,
       "Removed": true,
       "AutoMigrateTo": "RabbitMQ.ClassicDirectRouting",

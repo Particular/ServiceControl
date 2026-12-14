@@ -98,8 +98,11 @@ abstract class RavenMigrationSourceTestBase : RavenPersistenceTestBase
     protected static async Task<List<MigrationBatch>> CollectBatches(IMigrationSource source, MigrationCategory category, DateTime? copiesFrom = null, string resumeAfter = null, int batchSize = 100)
     {
         var batches = new List<MigrationBatch>();
+        var stream = category.HasWindow
+            ? source.ReadNewestFirst(category, resumeAfter is null ? null : MigrationDateCursor.Parse(resumeAfter), copiesFrom, batchSize, TestContext.CurrentContext.CancellationToken)
+            : source.Read(category, resumeAfter, batchSize, TestContext.CurrentContext.CancellationToken);
 
-        await foreach (var batch in source.Read(category, copiesFrom, resumeAfter, batchSize, TestContext.CurrentContext.CancellationToken))
+        await foreach (var batch in stream)
         {
             batches.Add(batch);
         }

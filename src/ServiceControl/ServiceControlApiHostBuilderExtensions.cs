@@ -13,6 +13,7 @@ namespace Particular.ServiceControl
             hostBuilder.Services.AddSingleton<IAuditCountApi, AuditCountApi>();
             hostBuilder.Services.AddSingleton<IEndpointsApi, EndpointsApi>();
             hostBuilder.Services.AddSingleton<IRetentionApi, RetentionApi>();
+            hostBuilder.Services.AddSingleton<IMigrationApi, MigrationApi>();
         }
     }
 }

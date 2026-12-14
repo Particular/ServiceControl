@@ -40,6 +40,12 @@ jobs:
             # No connection-string - should be able to load AWS info only from environment variables
             compose-cmd: docker compose -f servicecontrol.yml -f sqs.yml up -d
             expected-healthy-containers: 5
+          - name: pubsub
+            transport: GooglePubSub
+            # Without a ProjectId the transport asks the Google Cloud metadata server, which the runner does not have
+            connection-string: 'ProjectId=sc-container-test;EmulatorDetection=EmulatorOnly'
+            compose-cmd: docker compose -f servicecontrol.yml -f pubsub.yml up -d
+            expected-healthy-containers: 5
     env:
       CONNECTIONSTRING: ${{ matrix.connection-string }}
       TRANSPORTTYPE: ${{ matrix.transport }}

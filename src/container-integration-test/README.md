@@ -10,6 +10,7 @@ The files in this directory are part of a test meant to test that all containers
   * rabbit.yml
   * mssql.yml
   * sqs.yml - Uses [LocalStack](https://www.localstack.cloud/) instead of connecting to actual AWS services
+  * pubsub.yml - Uses the Google Cloud Pub/Sub emulator instead of connecting to a Google Cloud project, and sets `PUBSUB_EMULATOR_HOST` on each instance
 * `.env` file used by Docker Compose to provide environment variables that are used both by Docker Compose and by the containers it creates:
   * `SERVICECONTROL_TAG` - Used in the `servicecontrol.yml` file to determine what container tag to load from the GitHub Container Registry. For PRs this is going to be in the form of `pr-####` but for master/release branches this will be the MinVer version.
   * `TRANSPORTTYPE` - Proivdes the transport type name to all ServiceControl instances. Imports the value from the `matrix` from `env`.
@@ -24,7 +25,7 @@ The `matrix` element defines the values needed for each test case, one for each 
 
 * `name` - A short name for the transport, is used for the name of the job, and to determine whether to run setup actions (like for ASB/ASQ) when a container is not available
 * `transport` - ServiceControl's [TransportType](https://docs.particular.net/servicecontrol/transports). The `env` section adds this value to the environment for the whole job.
-* `connection-string` - For container-based transports, this is known beforehand. The `env` section adds this value to the environment for the whole job. This is skipped for ASB/ASQ.
+* `connection-string` - For container-based transports, this is known beforehand. The `env` section adds this value to the environment for the whole job. This is skipped for ASB/ASQ. For Google Pub/Sub it sets `EmulatorDetection=EmulatorOnly`, so the instances connect to the emulator.
 * `compose-cmd` - The Docker Compose command to run to set up the system. For container-based transports, multiple `-f` parameters are used to merge multiple compose files together. ASB/ASQ just use `servicecontrol.yml` alone.
 * `expected-healthy-containers` - Determines how many containers must be `healthy` when doing `docker ps` to consider the test a success. This is 4 for ASB/ASQ (Primary, Audit, Monitoring, DB) with an additional 5th for tranpsorts that also have a transport container.
 

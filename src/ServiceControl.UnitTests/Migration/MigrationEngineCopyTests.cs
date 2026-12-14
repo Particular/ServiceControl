@@ -26,7 +26,7 @@ class MigrationEngineCopyTests
         source.Seed(category.Id, Row("a"), Row("b"), Row("c"));
         var checkpointStore = new InMemoryMigrationCheckpointStore();
         var target = new InMemoryMigrationTarget(checkpointStore) { DefaultBatchSize = 2 };
-        var options = new MigrationEngineOptions(TimeSpan.Zero, 5, 100);
+        var options = new MigrationEngineOptions(5, 100);
         var engine = new MigrationEngine(source, target, checkpointStore, new FakeTimeProvider(), options, NullLogger<MigrationEngine>.Instance);
 
         var checkpoint = await engine.RunCategoryAsync(category);
@@ -62,7 +62,7 @@ class MigrationEngineCopyTests
             stamps.Add(extending.LastProgressAt);
             clock.Advance(betweenBatches);
         };
-        var options = new MigrationEngineOptions(TimeSpan.Zero, 5, 100);
+        var options = new MigrationEngineOptions(5, 100);
         var engine = new MigrationEngine(source, target, checkpointStore, clock, options, NullLogger<MigrationEngine>.Instance);
 
         var checkpoint = await engine.RunCategoryAsync(category);
@@ -86,7 +86,7 @@ class MigrationEngineCopyTests
         var checkpointStore = new InMemoryMigrationCheckpointStore();
         await checkpointStore.Upsert(new MigrationCheckpoint(category.Id, MigrationCategoryState.InProgress, null, 0, 0, 10, null, DateTime.UtcNow, DateTime.UtcNow, null, null));
         var target = new InMemoryMigrationTarget(checkpointStore);
-        var options = new MigrationEngineOptions(TimeSpan.Zero, 5, 100);
+        var options = new MigrationEngineOptions(5, 100);
         var engine = new MigrationEngine(source, target, checkpointStore, new FakeTimeProvider(), options, NullLogger<MigrationEngine>.Instance);
 
         var checkpoint = await engine.RunCategoryAsync(category);
@@ -136,7 +136,7 @@ class MigrationEngineCopyTests
         source.Seed(category.Id, Row("a"), Row("b"), Row("c"), Row("d"));
         var checkpointStore = new InMemoryMigrationCheckpointStore();
         var target = new InMemoryMigrationTarget(checkpointStore) { DefaultBatchSize = 4, UnderReportBy = 1 };
-        var options = new MigrationEngineOptions(TimeSpan.Zero, 5, 100);
+        var options = new MigrationEngineOptions(5, 100);
         var engine = new MigrationEngine(source, target, checkpointStore, new FakeTimeProvider(), options, NullLogger<MigrationEngine>.Instance);
 
         return engine.RunCategoryAsync(category);
@@ -151,7 +151,7 @@ class MigrationEngineCopyTests
         var source = new InMemoryMigrationSource();
         var checkpointStore = new InMemoryMigrationCheckpointStore();
         var target = new InMemoryMigrationTarget(checkpointStore);
-        var options = new MigrationEngineOptions(TimeSpan.Zero, 5, 100);
+        var options = new MigrationEngineOptions(5, 100);
         var engine = new MigrationEngine(source, target, checkpointStore, new FakeTimeProvider(), options, NullLogger<MigrationEngine>.Instance);
 
         var checkpoint = await engine.RunCategoryAsync(category);
@@ -175,7 +175,7 @@ class MigrationEngineCopyTests
         var target = new InMemoryMigrationTarget(checkpointStore);
         var settledAt = new DateTimeOffset(2026, 3, 4, 5, 6, 7, TimeSpan.Zero);
         var clock = new FakeTimeProvider(settledAt);
-        var options = new MigrationEngineOptions(TimeSpan.Zero, 5, 100);
+        var options = new MigrationEngineOptions(5, 100);
         var engine = new MigrationEngine(source, target, checkpointStore, clock, options, NullLogger<MigrationEngine>.Instance);
 
         var checkpoint = await engine.RunCategoryAsync(category);
@@ -195,7 +195,7 @@ class MigrationEngineCopyTests
             new Dictionary<MigrationSkipReason, long> { [MigrationSkipReason.BodyUnreadable] = 1 }, DateTime.UtcNow, DateTime.UtcNow, DateTime.UtcNow, null);
         await checkpointStore.Upsert(finishedWithSkips);
         var target = new InMemoryMigrationTarget(checkpointStore);
-        var options = new MigrationEngineOptions(TimeSpan.Zero, 5, 100);
+        var options = new MigrationEngineOptions(5, 100);
         var engine = new MigrationEngine(source, target, checkpointStore, new FakeTimeProvider(), options, NullLogger<MigrationEngine>.Instance);
 
         var checkpoint = await engine.RunCategoryAsync(category);
@@ -218,7 +218,7 @@ class MigrationEngineCopyTests
         var halted = new MigrationCheckpoint(category.Id, MigrationCategoryState.Halted, "a", 1, 0, null, null, DateTime.UtcNow, DateTime.UtcNow, DateTime.UtcNow, "Halted: the target was unreachable");
         await checkpointStore.Upsert(halted);
         var target = new InMemoryMigrationTarget(checkpointStore);
-        var options = new MigrationEngineOptions(TimeSpan.Zero, 5, 100);
+        var options = new MigrationEngineOptions(5, 100);
         var engine = new MigrationEngine(source, target, checkpointStore, new FakeTimeProvider(), options, NullLogger<MigrationEngine>.Instance);
 
         var checkpoint = await engine.RunCategoryAsync(category);
@@ -240,7 +240,7 @@ class MigrationEngineCopyTests
         var alreadyDone = new MigrationCheckpoint(category.Id, MigrationCategoryState.Complete, "a", 1, 0, 1, null, DateTime.UtcNow, DateTime.UtcNow, DateTime.UtcNow, null);
         await checkpointStore.Upsert(alreadyDone);
         var target = new InMemoryMigrationTarget(checkpointStore);
-        var options = new MigrationEngineOptions(TimeSpan.Zero, 5, 100);
+        var options = new MigrationEngineOptions(5, 100);
         var engine = new MigrationEngine(source, target, checkpointStore, new FakeTimeProvider(), options, NullLogger<MigrationEngine>.Instance);
 
         var checkpoint = await engine.RunCategoryAsync(category);
@@ -262,7 +262,7 @@ class MigrationEngineCopyTests
         var paused = new MigrationCheckpoint(category.Id, MigrationCategoryState.Paused, "a", 1, 0, null, null, DateTime.UtcNow, DateTime.UtcNow, null, null);
         await checkpointStore.Upsert(paused);
         var target = new InMemoryMigrationTarget(checkpointStore);
-        var options = new MigrationEngineOptions(TimeSpan.Zero, 5, 100);
+        var options = new MigrationEngineOptions(5, 100);
         var engine = new MigrationEngine(source, target, checkpointStore, new FakeTimeProvider(), options, NullLogger<MigrationEngine>.Instance);
 
         var checkpoint = await engine.RunCategoryAsync(category);
@@ -281,7 +281,7 @@ class MigrationEngineCopyTests
         var source = new InMemoryMigrationSource();
         source.Seed(category.Id, Row("a"), Row("b"), Row("c"), Row("d"), Row("e"), Row("f"));
         var checkpointStore = new InMemoryMigrationCheckpointStore();
-        var options = new MigrationEngineOptions(TimeSpan.Zero, 5, 100);
+        var options = new MigrationEngineOptions(5, 100);
         var engine = new MigrationEngine(source, new MergingTarget(checkpointStore), checkpointStore, new FakeTimeProvider(), options, NullLogger<MigrationEngine>.Instance);
 
         await engine.RunCategoryAsync(category);
@@ -325,7 +325,7 @@ class MigrationEngineCopyTests
         await checkpointStore.Upsert(new MigrationCheckpoint(category.Id, MigrationCategoryState.NotStarted, null, 0, 0, 10, null, null, null, null, null));
         var target = new InMemoryMigrationTarget(checkpointStore);
         target.RejectKey("a", MigrationSkipReason.RequiredValueMissing);
-        var options = new MigrationEngineOptions(TimeSpan.Zero, 5, 100);
+        var options = new MigrationEngineOptions(5, 100);
         var logger = new CapturingLogger();
 
         var checkpoint = await new MigrationEngine(source, target, checkpointStore, new FakeTimeProvider(), options, logger).RunCategoryAsync(category);
@@ -345,7 +345,7 @@ class MigrationEngineCopyTests
         var checkpointStore = new InMemoryMigrationCheckpointStore();
         await checkpointStore.Upsert(new MigrationCheckpoint(category.Id, MigrationCategoryState.NotStarted, null, 0, 0, sourceTotal, null, null, null, null, null));
         var target = new InMemoryMigrationTarget(checkpointStore);
-        var options = new MigrationEngineOptions(TimeSpan.Zero, 5, 100);
+        var options = new MigrationEngineOptions(5, 100);
         var logger = new CapturingLogger();
 
         var checkpoint = await new MigrationEngine(source, target, checkpointStore, new FakeTimeProvider(), options, logger).RunCategoryAsync(category);

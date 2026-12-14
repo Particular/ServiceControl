@@ -24,12 +24,6 @@ using ServiceControl.Persistence.DataMigration;
 abstract class FailedMessageStatusReader(RavenReadOnlySourceLifecycle lifecycle, IReadOnlyCollection<FailedMessageStatus> statuses) : MigrationCategoryReader<FailedMessage>(lifecycle)
 {
     /// <summary>
-    /// Whether each row carries <see cref="MigrationMetadataKeys.ExpiresAt" />, which lets the engine skip a message retention would delete.
-    /// A category that copies retry claims must not, because a skipped message loses its claim.
-    /// </summary>
-    protected virtual bool StatesExpiry => false;
-
-    /// <summary>
     /// Streams the messages with the category's statuses in id order after <paramref name="resumeAfter" />, only those last modified at or after
     /// <paramref name="copiesFrom" /> when it is not null.
     /// </summary>
@@ -50,7 +44,7 @@ abstract class FailedMessageStatusReader(RavenReadOnlySourceLifecycle lifecycle,
     protected IAsyncEnumerable<MigrationBatch> ReadStatuses(bool throughIndex, string? resumeAfter, int batchSize, DateTime? recentErrorsFrom, DateTime? copiesFrom, CancellationToken cancellationToken = default)
     {
         var databaseName = Lifecycle.Settings.DatabaseName;
-        var project = new FailedMessageStream(Lifecycle).Project(statuses, recentErrorsFrom, copiesFrom, StatesExpiry);
+        var project = new FailedMessageStream(Lifecycle).Project(statuses, recentErrorsFrom, copiesFrom);
 
         return throughIndex
             ? ThroughIndex(databaseName, resumeAfter, batchSize, recentErrorsFrom, copiesFrom, project, cancellationToken)

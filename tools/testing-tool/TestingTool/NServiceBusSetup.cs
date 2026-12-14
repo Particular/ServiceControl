@@ -29,6 +29,7 @@ public static class NServiceBusEndpointExtensions
     /// <item>a SQL Server connection string naming a database (<c>Initial Catalog</c>/<c>Database</c>) — SQL Server</item>
     /// <item>a PostgreSQL connection string naming a <c>Host</c> — PostgreSQL (password sign-in)</item>
     /// <item><c>Region=...</c>, optionally with <c>QueueNamePrefix</c> and <c>TopicNamePrefix</c> — Amazon SQS, credentials from the AWS default chain</item>
+    /// <item><c>ProjectId=...</c>, optionally with <c>ResourceNamePrefix</c> — Google Cloud Pub/Sub, credentials from Application Default Credentials</item>
     /// <item>not set or empty — Learning transport, for local standalone runs; an error when <c>TestingTool:RequireTransport</c> is true</item>
     /// </list>
     /// Any other value throws, so a mistyped connection string can't silently send load to a
@@ -148,12 +149,22 @@ public static class NServiceBusEndpointExtensions
 
             config.UseTransport(transport);
         }
+        else if (TryParseGooglePubSubConnectionString(transportConnectionString, out var pubSub))
+        {
+            transportName = "GooglePubSub";
+            // Credentials come from Application Default Credentials, never from the connection string.
+            config.UseTransport(new GooglePubSubTransport(new GooglePubSubTransportOptions
+            {
+                ProjectId = pubSub.ProjectId,
+                ResourceNamePrefix = pubSub.ResourceNamePrefix
+            }));
+        }
         else
         {
             throw new InvalidOperationException(
                 "Unrecognised 'transport' connection string (ConnectionStrings__transport). Expected an " +
                 "amqp:// or amqps:// URI for RabbitMQ, an Endpoint=sb://... connection string for Azure Service Bus, or a SQL Server connection string with " +
-                "Initial Catalog/Database for SQL Server, a PostgreSQL connection string with Host for PostgreSQL, or Region=...[;QueueNamePrefix=...][;TopicNamePrefix=...] for Amazon SQS. Leave it unset to use the Learning transport.");
+                "Initial Catalog/Database for SQL Server, a PostgreSQL connection string with Host for PostgreSQL, Region=...[;QueueNamePrefix=...][;TopicNamePrefix=...] for Amazon SQS, or ProjectId=...[;ResourceNamePrefix=...] for Google Cloud Pub/Sub. Leave it unset to use the Learning transport.");
         }
 
         return new SelectedTransport(transportName);
@@ -197,6 +208,26 @@ public static class NServiceBusEndpointExtensions
             }
 
             sqs = (region.ToString()!, builder.TryGetValue("QueueNamePrefix", out var q) ? q.ToString() : null, builder.TryGetValue("TopicNamePrefix", out var t) ? t.ToString() : null);
+            return true;
+        }
+        catch (ArgumentException)
+        {
+            return false;
+        }
+    }
+
+    static bool TryParseGooglePubSubConnectionString(string connectionString, out (string ProjectId, string? ResourceNamePrefix) pubSub)
+    {
+        pubSub = default;
+        try
+        {
+            var builder = new DbConnectionStringBuilder { ConnectionString = connectionString };
+            if (!builder.TryGetValue("ProjectId", out var projectId) || string.IsNullOrWhiteSpace(projectId.ToString()))
+            {
+                return false;
+            }
+
+            pubSub = (projectId.ToString()!, builder.TryGetValue("ResourceNamePrefix", out var prefix) ? prefix.ToString() : null);
             return true;
         }
         catch (ArgumentException)

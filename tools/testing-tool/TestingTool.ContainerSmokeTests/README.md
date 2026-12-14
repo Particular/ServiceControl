@@ -25,6 +25,8 @@ dotnet test tools/testing-tool/TestingTool.ContainerSmokeTests
 
 The suite fails before starting anything when the transport is missing or is the Learning transport, because the containers cannot share its folder with the tests. The tool also runs with `TestingTool__RequireTransport=true` here, so an empty connection string is an error instead of a fallback to the Learning transport.
 
+When the audit instance's storage is RavenDB, the run leaves out the `audit-large-body` check and prints the reason to the test output before the run starts. The audit storage comes from the merged common and audit settings, reading `SERVICECONTROL_AUDIT_STORAGETYPE` before `STORAGETYPE`, as the audit container does. The comparison ignores case; a primary-only `SERVICECONTROL_STORAGETYPE` does not affect it. Every other check, including `error-large-body`, still runs, and a check that runs and fails still fails the test. This applies only to this project: the tool's own checklist always lists every check.
+
 Container logs are printed when the run ends, and when the containers fail to start. A credential or token problem shows in these logs even when every test passed.
 
 ## Settings

@@ -2,15 +2,9 @@ using Particular.Aspire.Hosting.ServicePlatform.Platform;
 using TestingTool.AppHost;
 
 var options = CliOptions.Parse(args);
-var storageType = options.GetValue("storage", StorageType.RavenDb);
+var storageOptions = StorageOptions.Parse(options);
 var imageTag = options.GetValueOrDefault("tag");
-var azureBlobBodyStorage = options.GetValueOrDefault("azure-blob-body-storage");
-if (azureBlobBodyStorage is not null && string.IsNullOrWhiteSpace(azureBlobBodyStorage))
-{
-    throw new ArgumentException("--azure-blob-body-storage requires a non-blank Azure Storage connection string.");
-}
-var s3BodyStorage = S3BodyStorageOptions.Parse(options, azureBlobBodyStorage is not null);
-Console.WriteLine($"Using storage type: {storageType}");
+Console.WriteLine($"Using storage type: {storageOptions.Type}");
 
 var builder = DistributedApplication.CreateBuilder(args);
 
@@ -21,12 +15,10 @@ var observability = builder.AddObservabilityStack();
 
 var platform = builder.AddParticularPlatform("particular");
 var transport = platform.AddTransport(options.GetValue("transport", TransportType.RabbitMq));
-
-//need to add this unconditionally because the aspire plugin doens't support sql natively yet.
-var raven = platform.AddPersistenceRavenDb("raven");
+var storage = platform.AddStorage(storageOptions);
 
 var primaryErrorInstance = platform
-    .AddServiceControlErrorInstance("error", raven)
+    .AddServiceControlErrorInstance("error", storage)
     .WithEnvironment("SERVICECONTROL_MAXIMUMCONCURRENCYLEVEL", "100")
     .WithEnvironment("SERVICECONTROL_ERRORINGESTIONBATCHSIZE", "25")
     .WithEnvironment("SERVICECONTROL_ERRORINGESTIONMAXPARALLELWRITERS", "4")
@@ -34,12 +26,12 @@ var primaryErrorInstance = platform
     .WithEnvironment("SERVICECONTROL_ALLOWMESSAGEEDITING", "true")
     .WithEnvironment("SERVICECONTROL_ENABLEEXTERNALINTEGRATIONSPUBLISHING", "true")
     .WithEnvironment("OTEL_EXPORTER_OTLP_ENDPOINT", observability.Collector.GetEndpoint("otlp-grpc"))
-    .WithStorageType(storageType, azureBlobBodyStorage, s3BodyStorage)
+    .WithBodyStorageLocation(storageOptions, "error-bodies")
     .WithRunMode(PlatformRunMode.SetupAndRun);
 
 for (int i = 0; i < options.GetValue("error-ingestion-scale-unit", 0); i++) {
     platform
-        .AddServiceControlErrorInstance("error-scale-"  + i, raven)
+        .AddServiceControlErrorInstance("error-scale-"  + i, storage)
         .WithArgs("--error-ingestion-only")
         .WithEnvironment("SERVICECONTROL_INSTANCENAME", "Error-scale-" + i)
         .WithEnvironment("SERVICECONTROL_ENABLEEXTERNALINTEGRATIONSPUBLISHING", "true")
@@ -52,7 +44,7 @@ for (int i = 0; i < options.GetValue("error-ingestion-scale-unit", 0); i++) {
         .WithEnvironment("SERVICECONTROL_ERRORINGESTIONBATCHTIMEOUT", "00:00:00.100")
         
         //.WaitFor(primaryErrorInstance)
-        .WithStorageType(storageType, azureBlobBodyStorage, s3BodyStorage)
+        .WithBodyStorageLocation(storageOptions, "error-bodies")
         .WithRunMode(PlatformRunMode.Run);
 }
 
@@ -60,14 +52,11 @@ var monitoringInstance = platform.AddServiceControlMonitoringInstance("monitorin
 platform.AddServicePulse("pulse", primaryErrorInstance, monitoringInstance);
 
 // EF persistence lives in the audit instance itself, so audit load needs a real audit container.
-// The platform persistence argument stays RavenDB because the Aspire package only knows about
-// platform persistences; the SQL wiring is layered on with WithStorageType.
 var auditInstanceCount = options.GetValue("audit-instances", 0);
 
 for (int i = 0; i < auditInstanceCount; i++)
 {
-    //note: these audit instances are currently independant and are not scale out nodes like the error ingestion ones.
-    platform.AddServiceControlAuditInstance("audit" + i, primaryErrorInstance, raven)
+    platform.AddServiceControlAuditInstance("audit" + i, primaryErrorInstance, storage)
         .WithEnvironment("SERVICECONTROL_AUDIT_INSTANCENAME", "Audit-" + i)
         .WithEnvironment("OTEL_EXPORTER_OTLP_ENDPOINT", observability.Collector.GetEndpoint("otlp-grpc"))
         // Reports the audit ingestion and failed-import custom checks to the primary, which is the
@@ -77,7 +66,9 @@ for (int i = 0; i < auditInstanceCount; i++)
         .WithAuditQueueName(i == 0 ? "audit" : "audit" + i)
         .WithRunMode(PlatformRunMode.SetupAndRun)
         .WithIngestionTuning()
-        .WithStorageType(storageType, azureBlobBodyStorage, s3BodyStorage);
+        // The audit instances share the sc_audit schema, and the error instance queries only the first of them,
+        // so they all keep bodies where the first one does.
+        .WithBodyStorageLocation(storageOptions, "audit-bodies-audit0");
 }
 
 // --- Testing tool ---

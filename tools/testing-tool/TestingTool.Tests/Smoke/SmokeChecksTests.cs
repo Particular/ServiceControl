@@ -22,13 +22,16 @@ public class SmokeChecksTests
         observations = new SmokeObservations();
     }
 
-    SmokeChecks CreateChecks(Func<HttpRequestMessage, HttpResponseMessage> serviceControl) =>
+    SmokeChecks CreateChecks(Func<HttpRequestMessage, HttpResponseMessage> serviceControl, TimeSpan? retryTimeout = null) =>
         new(new SmokeApiClient(new HttpClient(new FakeHttpHandler(serviceControl)) { BaseAddress = new Uri("http://sc.test") }),
             new SmokeMonitoringClient(new HttpClient(new FakeHttpHandler(_ => FakeHttpHandler.Json("[]"))) { BaseAddress = new Uri("http://monitoring.test") }),
             session,
             observations,
             Options.Create(new TestingToolOptions()),
-            new ConfigurationBuilder().Build());
+            new ConfigurationBuilder().Build())
+        {
+            RetryTimeout = retryTimeout ?? TimeSpan.FromMilliseconds(100)
+        };
 
     static SmokeContext Context() => new(RunId, TimeSpan.FromMilliseconds(1), TimeSpan.FromMilliseconds(100));
 
@@ -244,6 +247,31 @@ public class SmokeChecksTests
         var ex = Assert.ThrowsAsync<SmokeCheckFailedException>(() => Run(checks, "retry-group", Context()));
 
         Assert.That(ex!.Message, Does.Contain("handled by the endpoint: False"));
+    }
+
+    [Test]
+    public void Retry_wait_uses_the_retry_timeout_and_not_the_poll_timeout()
+    {
+        var server = new FailureServer(session, observations) { HandlesRetries = false };
+        var checks = CreateChecks(server.Handle, retryTimeout: TimeSpan.FromSeconds(1));
+
+        var ex = Assert.ThrowsAsync<SmokeCheckFailedException>(() => Run(checks, "retry-single", Context()));
+
+        Assert.That(ex!.Message, Does.Contain("Timed out after 1s waiting for failed message"));
+    }
+
+    [Test]
+    public void Retry_checks_have_room_for_setup_and_the_default_retry_wait()
+    {
+        var checks = new SmokeChecks(
+            new SmokeApiClient(new HttpClient()),
+            new SmokeMonitoringClient(new HttpClient()),
+            session, observations, Options.Create(new TestingToolOptions()), new ConfigurationBuilder().Build());
+        var retryChecks = checks.Create().Where(c => c.Id.StartsWith("retry-", StringComparison.Ordinal)).ToList();
+
+        Assert.That(checks.RetryTimeout, Is.EqualTo(TimeSpan.FromMinutes(2)));
+        Assert.That(retryChecks.Select(c => c.Id), Is.EquivalentTo(["retry-single", "retry-group", "retry-through-redirect"]));
+        Assert.That(retryChecks.All(c => c.Timeout == TimeSpan.FromMinutes(4)), Is.True);
     }
 
     [Test]

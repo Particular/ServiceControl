@@ -11,7 +11,14 @@ using ServiceControl.Persistence.DataMigration;
 
 public sealed class InMemoryMigrationSource : IMigrationSource
 {
-    readonly Dictionary<string, List<MigrationRow>> rowsByCategory = [];
+    /// <summary>
+    /// The walk date of the first row <see cref="Seed" /> seeds. Later rows are dated one second apart counting back from
+    /// it, so the first seeded row is the newest and a newest-first walk keeps the seeding order. It is later than every
+    /// clock the tests use, so the copies-from date a window gives never leaves a seeded row out.
+    /// </summary>
+    public static readonly DateTime NewestSeededAt = new(2030, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+
+    readonly Dictionary<string, List<(DateTime At, MigrationRow Row)>> rowsByCategory = [];
     readonly Dictionary<string, (int Times, Exception Failure)> bodyFailures = [];
     readonly Dictionary<string, Exception[]> bodyFailuresInTurn = [];
     readonly Dictionary<string, int> bodyReadAttempts = [];
@@ -25,7 +32,33 @@ public sealed class InMemoryMigrationSource : IMigrationSource
 
     public string Version { get; set; } = "in-memory";
 
-    public void Seed(string categoryId, params MigrationRow[] rows) => rowsByCategory[categoryId] = [.. rows];
+    public void Seed(string categoryId, params MigrationRow[] rows) =>
+        rowsByCategory[categoryId] = [.. rows.Select((row, position) => (NewestSeededAt.AddSeconds(-position), row))];
+
+    /// <summary>
+    /// Seeds rows with the walk dates given, in UTC. Read still hands them back in the order given.
+    /// </summary>
+    public void SeedDated(string categoryId, params (DateTime At, MigrationRow Row)[] rows) => rowsByCategory[categoryId] = [.. rows];
+
+    /// <summary>
+    /// Makes <see cref="EstimateCount" /> throw this instead of counting.
+    /// </summary>
+    public Exception? EstimateFailure { get; set; }
+
+    /// <summary>
+    /// Makes <see cref="EstimateCount" /> behave like a host shutting down: the token is cancelled and the count throws.
+    /// </summary>
+    public CancellationTokenSource? StopOnEstimate { get; set; }
+
+    /// <summary>
+    /// The copies-from date of every <see cref="EstimateCount" /> call, in order.
+    /// </summary>
+    public List<(string CategoryId, DateTime? CopiesFrom)> EstimateCalls { get; } = [];
+
+    /// <summary>
+    /// The resume cursor and copies-from date of every <see cref="ReadNewestFirst" /> call, in order.
+    /// </summary>
+    public List<(string CategoryId, MigrationDateCursor? ResumeAfter, DateTime? CopiesFrom)> NewestFirstReads { get; } = [];
 
     public void SetBody(string sourceId, MigrationBody? body) => bodies[sourceId] = body;
 
@@ -105,27 +138,41 @@ public sealed class InMemoryMigrationSource : IMigrationSource
     /// </summary>
     public List<string> CountedCategories { get; } = [];
 
-    public Task<long> Count(MigrationCategory category, DateTime? copiesFrom, CancellationToken cancellationToken = default)
+    public Task<long> Count(MigrationCategory category, CancellationToken cancellationToken = default)
     {
         CountedCategories.Add(category.Id);
 
         return Task.FromResult<long>(rowsByCategory.TryGetValue(category.Id, out var rows) ? rows.Count : 0);
     }
 
-    /// <summary>
-    /// The window start Read was handed on each call, in call order. Null means no window.
-    /// </summary>
-    public List<DateTime?> ReadCopiesFrom { get; } = [];
+    public async Task<long?> EstimateCount(MigrationCategory category, DateTime? copiesFrom, CancellationToken cancellationToken = default)
+    {
+        await Task.Yield();
+        EstimateCalls.Add((category.Id, copiesFrom));
+
+        if (StopOnEstimate is { } stop)
+        {
+            await stop.CancelAsync();
+            throw new OperationCanceledException(stop.Token);
+        }
+
+        if (EstimateFailure is { } failure)
+        {
+            throw failure;
+        }
+
+        var rows = rowsByCategory.GetValueOrDefault(category.Id) ?? [];
+
+        return rows.Count(entry => copiesFrom is null || entry.At >= copiesFrom);
+    }
 
     public async IAsyncEnumerable<MigrationBatch> Read(
         MigrationCategory category,
-        DateTime? copiesFrom,
         string? resumeAfter,
         int batchSize,
         [EnumeratorCancellation] CancellationToken cancellationToken = default)
     {
-        ReadCopiesFrom.Add(copiesFrom);
-        var rows = rowsByCategory.GetValueOrDefault(category.Id) ?? [];
+        var rows = (rowsByCategory.GetValueOrDefault(category.Id) ?? []).Select(entry => entry.Row).ToList();
         var startIndex = 0;
 
         if (resumeAfter is not null)
@@ -143,6 +190,31 @@ public sealed class InMemoryMigrationSource : IMigrationSource
             cancellationToken.ThrowIfCancellationRequested();
             var slice = rows.Skip(i).Take(batchSize).ToArray();
             yield return new MigrationBatch(slice, slice[^1].SourceId);
+            await Task.Yield();
+        }
+    }
+
+    public async IAsyncEnumerable<MigrationBatch> ReadNewestFirst(
+        MigrationCategory category,
+        MigrationDateCursor? resumeAfter,
+        DateTime? copiesFrom,
+        int batchSize,
+        [EnumeratorCancellation] CancellationToken cancellationToken = default)
+    {
+        NewestFirstReads.Add((category.Id, resumeAfter, copiesFrom));
+
+        var walk = (rowsByCategory.GetValueOrDefault(category.Id) ?? [])
+            .OrderByDescending(entry => entry.At)
+            .ThenByDescending(entry => entry.Row.SourceId, StringComparer.Ordinal)
+            .Where(entry => copiesFrom is null || entry.At >= copiesFrom)
+            .Where(entry => resumeAfter is not { } cursor || entry.At < cursor.At || (entry.At == cursor.At && string.CompareOrdinal(entry.Row.SourceId, cursor.SourceId) < 0))
+            .ToList();
+
+        for (var i = 0; i < walk.Count; i += batchSize)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var slice = walk.Skip(i).Take(batchSize).ToArray();
+            yield return new MigrationBatch([.. slice.Select(entry => entry.Row)], new MigrationDateCursor(slice[^1].At, slice[^1].Row.SourceId).ToString());
             await Task.Yield();
         }
     }

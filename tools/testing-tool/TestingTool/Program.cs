@@ -75,12 +75,13 @@ builder.Services.AddHttpClient<SmokeMonitoringClient>((sp, client) =>
 });
 builder.Services.AddSingleton<SmokeObservations>();
 builder.Services.AddSingleton<SmokeChecks>();
+builder.Services.AddSingleton<IReadOnlyList<SmokeCheck>>(sp => sp.GetRequiredService<SmokeChecks>().Create());
 builder.Services.AddSingleton(sp =>
 {
     var opts = sp.GetRequiredService<Microsoft.Extensions.Options.IOptions<TestingToolOptions>>().Value;
     var jobs = sp.GetRequiredService<JobRunner>();
     return new SmokeRunner(
-        sp.GetRequiredService<SmokeChecks>().Create(),
+        sp.GetRequiredService<IReadOnlyList<SmokeCheck>>(),
         () => jobs.All.FirstOrDefault(j => j.IsRunning && SmokeJobConflicts.Conflicts(j.Name)) is { } job
             ? $"Stop the '{job.Name}' job first. It acts on every failed message group, not only the groups of the smoke run."
             : null,

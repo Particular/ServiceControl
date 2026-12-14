@@ -12,17 +12,18 @@
   </ItemGroup>
 
   <ItemGroup>
-    <PackageReference Include="NServiceBus" Version="10.2.10" />
+    <PackageReference Include="NServiceBus" Version="10.2.11" />
     <PackageReference Include="NServiceBus.AmazonSQS" Version="9.1.1" />
     <PackageReference Include="NServiceBus.CustomChecks" Version="6.0.1" />
     <PackageReference Include="NServiceBus.Heartbeat" Version="6.0.1" />
     <PackageReference Include="NServiceBus.Metrics" Version="6.0.1" />
     <PackageReference Include="NServiceBus.Metrics.ServiceControl" Version="6.0.1" />
     <PackageReference Include="NServiceBus.RabbitMQ" Version="11.2.2" />
-    <PackageReference Include="NServiceBus.SagaAudit" Version="6.0.1" />
+    <PackageReference Include="NServiceBus.SagaAudit" Version="6.1.0" />
     <PackageReference Include="NServiceBus.Transport.AzureServiceBus" Version="6.6.2" />
-    <PackageReference Include="NServiceBus.Transport.PostgreSql" Version="9.2.0" />
-    <PackageReference Include="NServiceBus.Transport.SqlServer" Version="9.2.0" />
+    <PackageReference Include="NServiceBus.Transport.GooglePubSub" Version="1.0.0" />
+    <PackageReference Include="NServiceBus.Transport.PostgreSql" Version="9.3.0" />
+    <PackageReference Include="NServiceBus.Transport.SqlServer" Version="9.3.0" />
     <PackageReference Include="OpenTelemetry.Exporter.OpenTelemetryProtocol" Version="1.20.1" />
     <PackageReference Include="OpenTelemetry.Exporter.Prometheus.AspNetCore" Version="1.20.1-beta.1" />
     <PackageReference Include="OpenTelemetry.Extensions.Hosting" Version="1.20.1" />
@@ -32,7 +33,7 @@
   </ItemGroup>
 
   <ItemGroup Label="Direct references to transitive dependencies to avoid versions with CVE">
-    <PackageReference Include="System.Security.Cryptography.Pkcs" Version="10.0.15" />
+    <PackageReference Include="System.Security.Cryptography.Pkcs" Version="10.0.16" />
   </ItemGroup>
 
 </Project>
