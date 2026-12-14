@@ -42,7 +42,7 @@ File system bodies use separate primary and audit directories. Azure Blob bodies
 
 RavenDB Audit discards bodies above `MaxBodySizeToStore`, so the container test project excludes `audit-large-body` when the audit instance uses RavenDB storage. It reports the skipped check in the test output without counting it as passed. `error-large-body` and every other check remain enabled.
 
-The S3 scenario needs `s3:CreateBucket`, `s3:DeleteBucket`, `s3:ListBucket`, `s3:GetObject`, `s3:PutObject`, and `s3:DeleteObject` on the AWS identity. A run killed before its cleanup step leaves its bucket behind. The nightly `clean-s3-buckets.yml` workflow deletes `sc-ct-bodies-` buckets older than 24 hours. Cleanup failures fail the workflow without notifying Slack.
+The S3 scenario needs `s3:CreateBucket`, `s3:DeleteBucket`, `s3:ListBucket`, `s3:GetObject`, `s3:PutObject`, and `s3:DeleteObject` on the AWS identity. A run killed before its cleanup step leaves its bucket behind. The nightly `clean-test-resources.yml` workflow deletes `sc-ct-bodies-` buckets older than 24 hours. Cleanup failures fail the workflow without notifying Slack.
 
 The Amazon SQS scenario uses the `AWS_REGION` secret and the `GHA-<run id>` queue prefix from `ci.yml`. It applies the same prefix to SNS topics for run isolation. The smoke-test step overrides its process's region; database provisioning and post-step teardown retain `AWS_DATABASE_REGION`.
 
