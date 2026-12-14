@@ -12,6 +12,7 @@ using Microsoft.Extensions.Time.Testing;
 using NUnit.Framework;
 using ServiceControl.Configuration;
 using ServiceControl.Infrastructure;
+using ServiceControl.Infrastructure.Auth;
 using ServiceControl.TimeoutManagement.Api;
 using ServiceControl.TimeoutManagement.Commands;
 using ServiceControl.TimeoutManagement.Ingestion;
@@ -29,6 +30,8 @@ class TimeoutsApiTests
     TimeoutsController controller;
     FakeTimeProvider time;
     Dictionary<string, string> failed;
+    RecordingMessageActionAuditLog auditLog;
+    static readonly AuditUser Alice = new("alice-sub", "Alice");
 
     class FakeFailed(Dictionary<string, string> failed) : IFailedTimeoutLookup
     {
@@ -46,9 +49,11 @@ class TimeoutsApiTests
         failed = [];
         var settings = new TimeoutManagementSettings { Queue = "q" };
         var commands = new TimeoutCommandService(store, state, settings, time, NullLogger<TimeoutCommandService>.Instance);
-        controller = new TimeoutsController(store, new FakeFailed(failed), commands, settings, time, new OpenIdConnectSettings(new SettingsRootNamespace("ServiceControl"), false, false))
+        auditLog = new RecordingMessageActionAuditLog();
+        controller = new TimeoutsController(store, new FakeFailed(failed), commands, settings, time, new OpenIdConnectSettings(new SettingsRootNamespace("ServiceControl"), false, false),
+            new StubCurrentUserAccessor(Alice), auditLog)
         {
-            ControllerContext = new ControllerContext { HttpContext = new Microsoft.AspNetCore.Http.DefaultHttpContext() }
+            ControllerContext = new ControllerContext { HttpContext = new Microsoft.AspNetCore.Http.DefaultHttpContext { TraceIdentifier = "request-1" } }
         };
 
         await store.Ingest([Event(TimeoutEventType.Requested, minor: 0)]);
@@ -380,5 +385,51 @@ class TimeoutsApiTests
     {
         public Task Dispatch(NServiceBus.Transport.TransportOperations outgoingMessages, NServiceBus.Transport.TransportTransaction transaction, System.Threading.CancellationToken cancellationToken = default) =>
             throw new InvalidOperationException("queue is gone");
+    }
+
+    [Test]
+    public async Task Every_timeout_action_is_audited_with_the_user_the_timeout_and_the_request()
+    {
+        await store.Ingest([Event(TimeoutEventType.Requested, timeoutId: "r"), Event(TimeoutEventType.Requested, timeoutId: "g"), Event(TimeoutEventType.Requested, timeoutId: "f")]);
+
+        await controller.Cancel("t1", new VersionBody { ExpectedVersion = 1 });
+        await controller.Reschedule("r", new RescheduleBody { ExpectedVersion = 1, DueUtc = new DateTimeOffset(2030, 1, 2, 3, 4, 5, TimeSpan.Zero) });
+        await controller.Trigger("g", new VersionBody { ExpectedVersion = 1 });
+        await controller.Forget("f", new VersionBody { ExpectedVersion = 1 });
+
+        Assert.That(auditLog.Operations, Is.EqualTo(new[]
+        {
+            new RecordingMessageActionAuditLog.OperationEntry(Alice, MessageActionKind.Delete, Permissions.TimeoutsManage, MessageActionScope.Single, "timeouts:cancel:t1", null, "request-1", true),
+            new RecordingMessageActionAuditLog.OperationEntry(Alice, MessageActionKind.Edit, Permissions.TimeoutsManage, MessageActionScope.Single, "timeouts:reschedule:r=2030-01-02T03:04:05.0000000Z", null, "request-1", true),
+            new RecordingMessageActionAuditLog.OperationEntry(Alice, MessageActionKind.Edit, Permissions.TimeoutsManage, MessageActionScope.Single, "timeouts:trigger:g", null, "request-1", true),
+            new RecordingMessageActionAuditLog.OperationEntry(Alice, MessageActionKind.Delete, Permissions.TimeoutsManage, MessageActionScope.Single, "timeouts:forget:f", null, "request-1", true)
+        }));
+    }
+
+    [Test]
+    public async Task A_refused_timeout_action_is_audited_as_a_failure()
+    {
+        await controller.Cancel("t1", new VersionBody { ExpectedVersion = 5 });
+        await controller.Cancel("nope", new VersionBody { ExpectedVersion = 1 });
+        await controller.Reschedule("t1", new RescheduleBody { ExpectedVersion = 1 });
+        await controller.Forget("t1", new VersionBody { ExpectedVersion = 4 });
+        state.Dispatcher = null;
+        await controller.Trigger("t1", new VersionBody { ExpectedVersion = 1 });
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(auditLog.Operations.Select(o => o.Resource), Is.EqualTo(new[] { "timeouts:cancel:t1", "timeouts:cancel:nope", "timeouts:reschedule:t1", "timeouts:forget:t1", "timeouts:trigger:t1" }));
+            Assert.That(auditLog.Operations.Select(o => o.Success), Has.All.False);
+        });
+    }
+
+    [Test]
+    public async Task Reading_timeouts_is_not_audited()
+    {
+        await controller.List(null, null, null, null, null);
+        await controller.Get("t1");
+        await controller.History("t1");
+
+        Assert.That(auditLog.Operations, Is.Empty);
     }
 }

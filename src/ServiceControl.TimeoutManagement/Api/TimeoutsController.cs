@@ -9,6 +9,7 @@ using System.Threading.Tasks;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.Infrastructure;
 using ServiceControl.Infrastructure;
 using ServiceControl.Infrastructure.Auth;
 using ServiceControl.TimeoutManagement.Commands;
@@ -24,7 +25,9 @@ public class TimeoutsController(
     TimeoutCommandService commands,
     TimeoutManagementSettings settings,
     TimeProvider timeProvider,
-    OpenIdConnectSettings oidcSettings) : ControllerBase
+    OpenIdConnectSettings oidcSettings,
+    ICurrentUserAccessor userAccessor,
+    IMessageActionAuditLog auditLog) : ControllerBase
 {
     const int MaxPerPage = 200;
 
@@ -173,56 +176,88 @@ public class TimeoutsController(
     [Authorize(Policy = Permissions.TimeoutsManage)]
     [HttpPost]
     [Route("timeouts/{id}/reschedule")]
-    public async Task<IActionResult> Reschedule(string id, [FromBody] RescheduleBody body, CancellationToken cancellationToken = default)
-    {
-        if (body.ExpectedVersion is null || body.DueUtc is null)
+    public Task<IActionResult> Reschedule(string id, [FromBody] RescheduleBody body, CancellationToken cancellationToken = default) =>
+        Audited(MessageActionKind.Edit, RescheduleResource(id, body), async ct =>
         {
-            return BadRequest(new ConflictModel("invalidRequest", null, "expectedVersion and dueUtc are required."));
-        }
+            if (body.ExpectedVersion is null || body.DueUtc is null)
+            {
+                return BadRequest(new ConflictModel("invalidRequest", null, "expectedVersion and dueUtc are required."));
+            }
 
-        var payload = body.Payload is null ? null : new TimeoutPayload(body.Payload.ContentType, body.Payload.Bytes);
-        return ToResponse(await commands.Reschedule(id, new RescheduleRequest(body.ExpectedVersion.Value, body.DueUtc.Value.UtcDateTime, payload), cancellationToken));
-    }
+            var payload = body.Payload is null ? null : new TimeoutPayload(body.Payload.ContentType, body.Payload.Bytes);
+            return ToResponse(await commands.Reschedule(id, new RescheduleRequest(body.ExpectedVersion.Value, body.DueUtc.Value.UtcDateTime, payload), ct));
+        }, cancellationToken);
 
     [Authorize(Policy = Permissions.TimeoutsManage)]
     [HttpPost]
     [Route("timeouts/{id}/cancel")]
-    public async Task<IActionResult> Cancel(string id, [FromBody] VersionBody body, CancellationToken cancellationToken = default) =>
-        body.ExpectedVersion is null ? MissingVersion() : ToResponse(await commands.Cancel(id, body.ExpectedVersion.Value, cancellationToken));
+    public Task<IActionResult> Cancel(string id, [FromBody] VersionBody body, CancellationToken cancellationToken = default) =>
+        Audited(MessageActionKind.Delete, $"timeouts:cancel:{id}", async ct =>
+            body.ExpectedVersion is null ? MissingVersion() : ToResponse(await commands.Cancel(id, body.ExpectedVersion.Value, ct)), cancellationToken);
 
     [Authorize(Policy = Permissions.TimeoutsManage)]
     [HttpPost]
     [Route("timeouts/{id}/trigger")]
-    public async Task<IActionResult> Trigger(string id, [FromBody] VersionBody body, CancellationToken cancellationToken = default) =>
-        body.ExpectedVersion is null ? MissingVersion() : ToResponse(await commands.Trigger(id, body.ExpectedVersion.Value, cancellationToken));
+    public Task<IActionResult> Trigger(string id, [FromBody] VersionBody body, CancellationToken cancellationToken = default) =>
+        Audited(MessageActionKind.Edit, $"timeouts:trigger:{id}", async ct =>
+            body.ExpectedVersion is null ? MissingVersion() : ToResponse(await commands.Trigger(id, body.ExpectedVersion.Value, ct)), cancellationToken);
 
     [Authorize(Policy = Permissions.TimeoutsManage)]
     [HttpPost]
     [Route("timeouts/{id}/forget")]
-    public async Task<IActionResult> Forget(string id, [FromBody] VersionBody body, CancellationToken cancellationToken = default)
+    public Task<IActionResult> Forget(string id, [FromBody] VersionBody body, CancellationToken cancellationToken = default) =>
+        Audited(MessageActionKind.Delete, $"timeouts:forget:{id}", async ct =>
+        {
+            if (body.ExpectedVersion is not { } expectedVersion)
+            {
+                return MissingVersion();
+            }
+
+            var now = timeProvider.GetUtcNow().UtcDateTime;
+            if (await store.Forget(id, expectedVersion, now, ct))
+            {
+                return NoContent();
+            }
+
+            var current = await store.Get(id, settings.OverdueGracePeriod, now, ct);
+            if (current is null)
+            {
+                return NotFound();
+            }
+
+            var storedVersion = current.Summary.Version;
+            return storedVersion == expectedVersion && current.Summary.State == TimeoutState.Forgotten
+                ? NoContent()
+                : Conflict(new ConflictModel("versionMismatch", storedVersion, $"The stored version is {storedVersion}."));
+        }, cancellationToken);
+
+    // Logged directly rather than through AuditedOperation, which records every result that does not throw as a success, so a 409 would read as one.
+    async Task<IActionResult> Audited(MessageActionKind kind, string resource, Func<CancellationToken, Task<IActionResult>> action, CancellationToken cancellationToken)
     {
-        if (body.ExpectedVersion is not { } expectedVersion)
-        {
-            return MissingVersion();
-        }
+        var user = userAccessor.Resolve(User);
+        var success = false;
 
-        var now = timeProvider.GetUtcNow().UtcDateTime;
-        if (await store.Forget(id, expectedVersion, now, cancellationToken))
+        try
         {
-            return NoContent();
+            var result = await action(cancellationToken);
+            success = result is IStatusCodeActionResult { StatusCode: >= 200 and < 300 };
+            return result;
         }
-
-        var current = await store.Get(id, settings.OverdueGracePeriod, now, cancellationToken);
-        if (current is null)
+        finally
         {
-            return NotFound();
+            auditLog.Operation(user, kind, Permissions.TimeoutsManage, MessageActionScope.Single, resource, null, AuditOperationId(), success);
         }
-
-        var storedVersion = current.Summary.Version;
-        return storedVersion == expectedVersion && current.Summary.State == TimeoutState.Forgotten
-            ? NoContent()
-            : Conflict(new ConflictModel("versionMismatch", storedVersion, $"The stored version is {storedVersion}."));
     }
+
+    // The same operation id as the other audited actions: the request's TraceIdentifier, which is also the RequestId on its log lines.
+    string AuditOperationId()
+    {
+        var traceIdentifier = HttpContext?.TraceIdentifier;
+        return string.IsNullOrEmpty(traceIdentifier) ? Guid.NewGuid().ToString("N") : traceIdentifier;
+    }
+
+    static string RescheduleResource(string id, RescheduleBody body) =>
+        body.DueUtc is { } due ? $"timeouts:reschedule:{id}={due.UtcDateTime.ToString("O", CultureInfo.InvariantCulture)}" : $"timeouts:reschedule:{id}";
 
     IActionResult MissingVersion() => BadRequest(new ConflictModel("invalidRequest", null, "expectedVersion is required."));
 

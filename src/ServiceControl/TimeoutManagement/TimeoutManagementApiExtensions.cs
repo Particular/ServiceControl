@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using ServiceControl.Infrastructure;
+using ServiceControl.Infrastructure.Auth;
 using ServiceControl.Infrastructure.WebApi;
 
 static class TimeoutManagementApiExtensions
@@ -14,6 +15,8 @@ static class TimeoutManagementApiExtensions
     {
         builder.Services.AddCors(options => options.AddDefaultPolicy(Cors.GetDefaultPolicy(corsSettings)));
         builder.Services.AddResponseCompression();
+        // The primary registers it in AddServiceControl; this host serves the audited timeout actions without that.
+        builder.Services.AddSingleton<IMessageActionAuditLog, MessageActionAuditLog>();
 
         var controllers = builder.Services.AddControllers(options => options.Filters.Add<XParticularVersionHttpHandler>());
         controllers.AddApplicationPart(typeof(TimeoutManagementSettings).Assembly);
