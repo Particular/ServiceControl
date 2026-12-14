@@ -25,7 +25,8 @@ namespace ServiceControl.Transports
         Task ProvisionQueues(TransportSettings transportSettings, IEnumerable<string> additionalQueues, CancellationToken cancellationToken = default);
         string ToTransportQualifiedQueueName(string queueName);
 
-        Task<TransportInfrastructure> CreateTransportInfrastructure(string name, TransportSettings transportSettings, OnMessage onMessage = null, OnError onError = null, Func<string, Exception, CancellationToken, Task> onCriticalError = null, TransportTransactionMode preferredTransactionMode = TransportTransactionMode.ReceiveOnly, CancellationToken cancellationToken = default);
+        /// <param name="maxConcurrency">The concurrency of the receiver, when it differs from <see cref="TransportSettings.MaxConcurrency"/>.</param>
+        Task<TransportInfrastructure> CreateTransportInfrastructure(string name, TransportSettings transportSettings, OnMessage onMessage = null, OnError onError = null, Func<string, Exception, CancellationToken, Task> onCriticalError = null, TransportTransactionMode preferredTransactionMode = TransportTransactionMode.ReceiveOnly, int? maxConcurrency = null, CancellationToken cancellationToken = default);
 
         IEnumerable<TransportEnvironmentDatum> GetEnvironmentData(TransportSettings transportSettings) => [];
     }
@@ -163,7 +164,7 @@ namespace ServiceControl.Transports
             await transportInfrastructure.Shutdown(cancellationToken);
         }
 
-        public async Task<TransportInfrastructure> CreateTransportInfrastructure(string name, TransportSettings transportSettings, OnMessage onMessage = null, OnError onError = null, Func<string, Exception, CancellationToken, Task> onCriticalError = null, TransportTransactionMode preferredTransactionMode = TransportTransactionMode.ReceiveOnly, CancellationToken cancellationToken = default)
+        public async Task<TransportInfrastructure> CreateTransportInfrastructure(string name, TransportSettings transportSettings, OnMessage onMessage = null, OnError onError = null, Func<string, Exception, CancellationToken, Task> onCriticalError = null, TransportTransactionMode preferredTransactionMode = TransportTransactionMode.ReceiveOnly, int? maxConcurrency = null, CancellationToken cancellationToken = default)
         {
             var transport = CreateTransport(transportSettings, preferredTransactionMode);
 
@@ -194,13 +195,11 @@ namespace ServiceControl.Transports
 
             if (createReceiver)
             {
-                if (!transportSettings.MaxConcurrency.HasValue)
-                {
-                    throw new ArgumentException("MaxConcurrency is not set in TransportSettings");
-                }
+                var concurrency = maxConcurrency ?? transportSettings.MaxConcurrency
+                    ?? throw new ArgumentException("MaxConcurrency is not set in TransportSettings");
 
                 var transportInfrastructureReceiver = transportInfrastructure.Receivers[name];
-                await transportInfrastructureReceiver.Initialize(new PushRuntimeSettings(transportSettings.MaxConcurrency.Value), onMessage, onError, cancellationToken);
+                await transportInfrastructureReceiver.Initialize(new PushRuntimeSettings(concurrency), onMessage, onError, cancellationToken);
             }
 
             return transportInfrastructure;

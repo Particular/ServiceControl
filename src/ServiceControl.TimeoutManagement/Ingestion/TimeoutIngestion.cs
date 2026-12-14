@@ -34,10 +34,8 @@ class TimeoutIngestion : BackgroundService
         this.applicationLifetime = applicationLifetime;
         this.logger = logger;
 
-        // The receiver has a concurrency of its own. The primary's setting is tuned for handlers that take a message at a time, and a batch can only
-        // be as full as the number of messages in flight, so sharing it would cap the batches at a handful of events.
         var writers = settings.IngestionMaxParallelWriters ?? IngestionSettingsReader.DefaultMaxParallelWriters;
-        this.transportSettings = transportSettings.CopyWithMaxConcurrency(settings.IngestionMaxConcurrency);
+        this.transportSettings = transportSettings;
         var batchSize = IngestionSettingsReader.ResolveBatchSize(settings.IngestionBatchSize, settings.IngestionMaxConcurrency, writers);
 
         pipeline = new IngestionPipeline(
@@ -113,6 +111,9 @@ class TimeoutIngestion : BackgroundService
                     OnError,
                     OnCriticalError,
                     TransportTransactionMode.ReceiveOnly,
+                    // The receiver has a concurrency of its own. The primary's setting is tuned for handlers that take a message at a time, and a batch can only
+                    // be as full as the number of messages in flight, so sharing it would cap the batches at a handful of events.
+                    settings.IngestionMaxConcurrency,
                     cancellationToken);
 
                 messageReceiver = transportInfrastructure.Receivers[settings.Queue];
