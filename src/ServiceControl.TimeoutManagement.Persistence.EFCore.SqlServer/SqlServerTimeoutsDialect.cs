@@ -81,7 +81,7 @@ sealed class SqlServerTimeoutsDialect(string schema) : TimeoutsSqlDialect(schema
             FROM (
                 SELECT CAST(N't:' + TimeoutId AS nvarchar(500)) COLLATE Latin1_General_100_BIN2 AS LockKey FROM #TimeoutBatch WHERE TimeoutId IS NOT NULL
                 UNION
-                SELECT CAST(N's:' + EndpointName + N'/' + SagaId AS nvarchar(500)) COLLATE Latin1_General_100_BIN2 FROM #TimeoutBatch WHERE EventType = 5 AND SagaId IS NOT NULL
+                SELECT CAST(N's:' + EndpointName + N'/' + SagaId AS nvarchar(500)) COLLATE Latin1_General_100_BIN2 FROM #TimeoutBatch WHERE EventType IN (0, 1, 5) AND SagaId IS NOT NULL
             ) k;
 
             DECLARE @stripe int = -1, @resource nvarchar(255), @result int;
