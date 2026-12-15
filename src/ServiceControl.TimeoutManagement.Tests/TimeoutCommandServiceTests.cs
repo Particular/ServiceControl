@@ -46,6 +46,7 @@ class TimeoutCommandServiceTests
         Assert.Multiple(() =>
         {
             Assert.That(body.RootElement.GetProperty("expectedVersion").GetInt64(), Is.EqualTo(expectedVersion));
+            // The endpoint finds the timeout by its current routing value, then rejects the command on the version.
             Assert.That(sent.Headers[SagaTimeoutsProtocol.Headers.Routing], Is.EqualTo("new-route"));
         });
     }
