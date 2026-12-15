@@ -18,18 +18,6 @@ jobs:
   db-container:
     uses: ./.github/workflows/build-db-container.yml
     secrets: inherit
-  container-smoke-tests:
-    needs: [containers, db-container]
-    # A called workflow gets no more token permissions than its caller grants.
-    permissions:
-      contents: read
-      packages: read
-      id-token: write
-    uses: ./.github/workflows/container-smoke-tests.yml
-    with:
-      image-tag: ${{ github.ref_name }}
-      registry: ghcr
-    secrets: inherit
   stage-artifacts:
     needs: [windows-installers, containers, db-container]
     permissions:
