@@ -87,6 +87,23 @@ jobs:
           name: nugets
           path: nugets/*
           retention-days: 1
+      - name: Setup signtool environment variable
+        run: |
+          $sdkMajor = Get-ChildItem 'C:\Program Files (x86)\Windows Kits\[0-9]*' | Select-Object -Property Name, @{Name = 'SortIndex'; Expression = {[int]$_.Name} } | Sort-Object -Descending -Property SortIndex | Select-Object -ExpandProperty Name -First 1
+          $sdkVersion = Get-ChildItem "C:\Program Files (x86)\Windows Kits\$sdkMajor\bin\[0-9]*" | Sort-Object -Descending $_.FullName | Select-Object -ExpandProperty Name -First 1
+          $signTool = "C:\Program Files (x86)\Windows Kits\{0}\bin\{1}\x64\signtool.exe" -f $sdkMajor,$sdkVersion
+
+          if (Test-Path -Path $signTool) {
+            echo "SIGNTOOL=$signTool" >> $Env:GITHUB_ENV
+          }
+          else {
+            echo "Sign tool not found"
+            exit 1
+          }
+      - name: Verify executable signatures
+        run:  Get-ChildItem -Recurse -File assets -Filter *.exe -ErrorAction:Ignore | foreach {& "$($Env:SIGNTOOL)" verify /pa $_.FullName}
+      - name: Verify catalog file signatures
+        run:  Get-ChildItem -Recurse -File deploy -Filter *.cat -ErrorAction:Ignore  | foreach {& "$($Env:SIGNTOOL)" verify /pa $_.FullName}
       - name : Verify release artifact counts
         run: |
           $assetsCount = (Get-ChildItem -Recurse -File assets).Count
