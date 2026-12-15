@@ -135,17 +135,3 @@ abstract class InterleavingTests
         });
     }
 }
-
-[TestFixture]
-[Category("SqlServer")]
-class SqlServerInterleavingTests : InterleavingTests
-{
-    protected override Task<StoreHarness> CreateHarness() => StoreHarness.SqlServer();
-}
-
-[TestFixture]
-[Category("PostgreSql")]
-class PostgreSqlInterleavingTests : InterleavingTests
-{
-    protected override Task<StoreHarness> CreateHarness() => StoreHarness.PostgreSql();
-}
