@@ -137,7 +137,11 @@ class WireContractApprovals
     static string Command(TimeoutOperationKind kind, string routing, DateTime? due, TimeoutPayload payload)
     {
         var message = TimeoutCommandService.BuildCommand(Timeout(routing), "op-42", kind, due, payload);
-        return Sample(message.Headers, message.Body.ToArray());
+        // The message id is random; it must be a guid and the same in the header and on the transport message.
+        Assert.That(message.Headers[Headers.MessageId], Is.EqualTo(message.MessageId));
+        Assert.That(Guid.TryParse(message.MessageId, out _), Is.True);
+        var headers = new Dictionary<string, string>(message.Headers) { [Headers.MessageId] = "<new guid>" };
+        return Sample(headers, message.Body.ToArray());
     }
 
     [Test]

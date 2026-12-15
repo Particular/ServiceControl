@@ -203,8 +203,11 @@ public class TimeoutCommandService(
             }, context.WireRescheduleTimeout);
         }
 
+        // The message id is also a header, so a redelivered command keeps it and the endpoint's outbox can deduplicate it.
+        var messageId = Guid.NewGuid().ToString();
         var headers = BuildHeaders(messageType, timeout.Routing);
-        return new OutgoingMessage(Guid.NewGuid().ToString(), headers, body);
+        headers[Headers.MessageId] = messageId;
+        return new OutgoingMessage(messageId, headers, body);
     }
 
     internal static Dictionary<string, string> BuildHeaders(string messageType, string? routing)
