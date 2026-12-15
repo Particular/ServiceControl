@@ -160,7 +160,7 @@ The routes and response shapes are those of the shared contracts, sections 4 and
 
 A list item is `failed` when the host's `IFailedTimeoutLookup` names its timeout ID. The primary registers no lookup, because the error stores keep message headers in a JSON column or a document and have no way to find a failed message by one header, so `failed` and `failedMessageId` stay empty. An item that `canManage` is false for carries `cannotManageReason`, a sentence for the user. The reasons are no permission, a timeout that is not pending, a pending operation, an endpoint that did not report a control queue, an endpoint whose protocol version is unknown or too old, and an endpoint that takes no control commands ("This endpoint's persistence does not support remote changes").
 
-A request first checks the lowest protocol version of the endpoint's instances against the feature it needs, then records the operation, then dispatches the control command to the endpoint's control queue with the contract headers and the stored routing value. A dispatch failure rejects the operation with `dispatchFailed`. Operations expire after `Retention/Operation`.
+A request first checks the lowest protocol version of the endpoint's instances against the feature it needs, then records the operation, then dispatches the control command to the endpoint's control queue with the contract headers and the stored routing value. The command carries the version the operator confirmed, even if a newer event arrives before dispatch. A dispatch failure rejects the operation with `dispatchFailed`. Operations expire after `Retention/Operation`.
 
 ## Wire contract samples
 
