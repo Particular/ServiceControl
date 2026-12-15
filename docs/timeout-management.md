@@ -156,7 +156,9 @@ The routes and response shapes are those of the shared contracts, sections 4 and
 | `GET /api/timeouts` | `timeouts:view` | `status=all` and no status list the active timeouts and the finished ones that retention still keeps, but not forgotten ones. `Total-Count` header. `sort` is `dueUtc`, `-dueUtc`, `lastChangedUtc` or `-lastChangedUtc`. `perPage` is at most 200. |
 | `GET /api/timeouts/{id}`, `/{id}/history`, `/groups`, `/operations/{operationId}` | `timeouts:view` | |
 | `POST /api/timeouts/{id}/reschedule`, `/cancel`, `/trigger` | `timeouts:manage` | `202` with the operation ID, `409` for a version mismatch, a finished timeout or a pending operation, `422` when the endpoint protocol is unknown or too old or the endpoint takes no control commands, `503` when the receiver is down or the command could not be sent. |
-| `POST /api/timeouts/{id}/forget` | `timeouts:manage` | Checks `expectedVersion`, answers `204`, and sends nothing to the endpoint. |
+| `POST /api/timeouts/{id}/forget` | `timeouts:manage` | `204` when forgotten or already forgotten at `expectedVersion`, `409` with `versionMismatch` and `storedVersion` for a stale version, `404` for an unknown timeout. Sends nothing to the endpoint. |
+
+Forget compares `expectedVersion` and changes the state in one database update. If the update changes no row, the API reads the timeout to determine the response. It does not retry the write.
 
 A list item is `failed` when the host's `IFailedTimeoutLookup` names its timeout ID. The primary registers no lookup, because the error stores keep message headers in a JSON column or a document and have no way to find a failed message by one header, so `failed` and `failedMessageId` stay empty. An item that `canManage` is false for carries `cannotManageReason`, a sentence for the user. The reasons are no permission, a timeout that is not pending, a pending operation, an endpoint that did not report a control queue, an endpoint whose protocol version is unknown or too old, and an endpoint that takes no control commands ("This endpoint's persistence does not support remote changes").
 

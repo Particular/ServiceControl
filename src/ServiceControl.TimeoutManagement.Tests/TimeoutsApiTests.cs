@@ -278,6 +278,7 @@ class TimeoutsApiTests
         Assert.Multiple(async () =>
         {
             Assert.That(await controller.Cancel("t1", new VersionBody()), Is.TypeOf<BadRequestObjectResult>());
+            Assert.That(await controller.Forget("t1", new VersionBody()), Is.TypeOf<BadRequestObjectResult>());
             Assert.That(await controller.Reschedule("t1", new RescheduleBody { ExpectedVersion = 1 }), Is.TypeOf<BadRequestObjectResult>());
             Assert.That(await controller.Cancel("nope", new VersionBody { ExpectedVersion = 1 }), Is.TypeOf<NotFoundResult>());
             Assert.That(await controller.Operation("nope"), Is.TypeOf<NotFoundResult>());
@@ -285,18 +286,41 @@ class TimeoutsApiTests
     }
 
     [Test]
-    public async Task Forget_checks_the_version_removes_the_timeout_from_the_list_and_sends_nothing()
+    public async Task Forget_returns_409_when_the_version_advances_after_a_client_read()
     {
-        var stale = await controller.Forget("t1", new VersionBody { ExpectedVersion = 4 });
-        var done = await controller.Forget("t1", new VersionBody { ExpectedVersion = 1 });
+        var details = Body<TimeoutDetailsModel>(await controller.Get("t1"));
+        await store.Ingest([Event(TimeoutEventType.Rescheduled, version: 2)]);
 
-        Assert.Multiple(async () =>
+        var result = await controller.Forget("t1", new VersionBody { ExpectedVersion = details.Version });
+
+        Assert.That(result, Is.TypeOf<ConflictObjectResult>());
+        var conflict = Body<ConflictModel>(result);
+        var items = Body<List<TimeoutItemModel>>(await controller.List(null, null, null, null, null));
+        Assert.Multiple(() =>
         {
-            Assert.That(stale, Is.TypeOf<ConflictObjectResult>());
-            Assert.That(done, Is.TypeOf<NoContentResult>());
-            Assert.That(Body<List<TimeoutItemModel>>(await controller.List(null, null, null, null, null)), Is.Empty);
+            Assert.That(conflict.Reason, Is.EqualTo("versionMismatch"));
+            Assert.That(conflict.StoredVersion, Is.EqualTo(2));
+            Assert.That(items.Single().Version, Is.EqualTo(2));
             Assert.That(dispatcher.Sent, Is.Empty);
-            Assert.That(await controller.Forget("nope", new VersionBody { ExpectedVersion = 1 }), Is.TypeOf<NotFoundResult>());
+        });
+    }
+
+    [Test]
+    public async Task Forget_returns_204_on_success_and_on_repeat_at_the_same_version()
+    {
+        var request = new VersionBody { ExpectedVersion = 1 };
+        var first = await controller.Forget("t1", request);
+        var repeated = await controller.Forget("t1", request);
+        var unknown = await controller.Forget("nope", request);
+        var items = Body<List<TimeoutItemModel>>(await controller.List(null, null, null, null, null));
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(first, Is.TypeOf<NoContentResult>());
+            Assert.That(repeated, Is.TypeOf<NoContentResult>());
+            Assert.That(unknown, Is.TypeOf<NotFoundResult>());
+            Assert.That(items, Is.Empty);
+            Assert.That(dispatcher.Sent, Is.Empty);
         });
     }
 

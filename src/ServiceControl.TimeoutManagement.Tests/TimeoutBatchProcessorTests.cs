@@ -86,7 +86,7 @@ class TimeoutBatchProcessorTests
         public Task<StartOperationResult> StartOperation(StartOperationRequest request, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<TimeoutOperationInfo> GetOperation(string operationId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task RejectOperation(string operationId, string reason, DateTime nowUtc, CancellationToken cancellationToken = default) => throw new NotSupportedException();
-        public Task<bool> Forget(string timeoutId, DateTime nowUtc, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<bool> Forget(string timeoutId, long expectedVersion, DateTime nowUtc, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<EndpointProtocolInfo> GetEndpointProtocol(string endpointName, CancellationToken cancellationToken = default) => throw new NotSupportedException();
     }
 }

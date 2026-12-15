@@ -431,11 +431,11 @@ public sealed class InMemoryTimeoutManagementStore : ITimeoutManagementStore, IP
         }
     }
 
-    public Task<bool> Forget(string timeoutId, DateTime nowUtc, CancellationToken cancellationToken = default)
+    public Task<bool> Forget(string timeoutId, long expectedVersion, DateTime nowUtc, CancellationToken cancellationToken = default)
     {
         lock (gate)
         {
-            if (!rows.TryGetValue(timeoutId, out var row) || row.State == TimeoutState.Forgotten)
+            if (!rows.TryGetValue(timeoutId, out var row) || row.Version != expectedVersion || row.State == TimeoutState.Forgotten)
             {
                 return Task.FromResult(false);
             }
