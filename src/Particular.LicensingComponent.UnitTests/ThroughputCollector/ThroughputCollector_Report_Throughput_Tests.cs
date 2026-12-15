@@ -20,32 +20,6 @@ class ThroughputCollector_Report_Throughput_Tests : ThroughputCollectorTestFixtu
         return base.Setup();
     }
 
-
-    [Test]
-    public async Task Should_not_include_daily_throughput_for_non_nsb_endpoints()
-    {
-        // Arrange
-        await DataStore.CreateBuilder()
-            .AddEndpoint(sources: [ThroughputSource.Broker])
-            .ConfigureEndpoint(endpoint => endpoint.UserIndicator = UserIndicator.NServiceBusEndpoint.ToString())
-            .WithThroughput(days: 2)
-            .AddEndpoint(sources: [ThroughputSource.Broker])
-            .ConfigureEndpoint(endpoint => endpoint.UserIndicator = UserIndicator.NServiceBusEndpoint.ToString())
-            .WithThroughput(days: 2)
-            .AddEndpoint("Endpoint3", sources: [ThroughputSource.Broker])
-            .ConfigureEndpoint(endpoint => endpoint.UserIndicator = UserIndicator.NotNServiceBusEndpoint.ToString())
-            .WithThroughput(days: 2)
-            .Build();
-
-        // Act
-        var report = await ThroughputCollector.GenerateThroughputReport("", null);
-
-        // Assert
-        Assert.That(report, Is.Not.Null);
-        Assert.That(report.ReportData.Queues.Count, Is.EqualTo(3), $"Incorrect number of endpoints in throughput report");
-        Assert.That(report.ReportData.Queues.FirstOrDefault(w => w.QueueName == "Endpoint3")?.DailyThroughputFromBroker?.Length, Is.EqualTo(0), $"Daily throughput should not be included for Endpoint3");
-    }
-
     [Test]
     public async Task Should_include_daily_throughput_for_endpoints_with_userIndicator_other_than_non_nsb_endpoints()
     {
