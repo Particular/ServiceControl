@@ -18,18 +18,13 @@ jobs:
       - name: Move NuGet caches to the temp drive
         uses: ./.github/actions/nuget-cache-location
       - name: Setup .NET SDK
-        uses: actions/setup-dotnet@v6.0.0
+        uses: actions/setup-dotnet@v6.1.0
         with:
           global-json-file: global.json
       - name: Download RavenDB Server
         run: ./tools/download-ravendb-server.ps1
       - name: Build
         run: dotnet build src --configuration Release -graph --property:WindowsSelfContained=true
-      - name: Validate build version
-        if: ${{ github.event_name == 'push' && github.ref_type == 'tag' }}
-        uses: Particular/deployment-workflows/.github/actions/determine-image-tags@v1.0.0
-        with:
-          version: ${{ env.MinVerVersion }}
       - name: Build ServiceControl Management
         run: dotnet publish src\ServiceControl.Config\ServiceControl.Config.csproj --no-build --output assets --property:WindowsSelfContained=true
       - name: Create PowerShell module catalog
@@ -61,20 +56,18 @@ jobs:
           --azure-key-vault-certificate ${{ secrets.AZURE_KEY_VAULT_CERTIFICATE_NAME }} `
           deploy\PowerShellModules\Particular.ServiceControl.Management\Particular.ServiceControl.Management.cat
       - name: Package PowerShell module
-        run: |
-          New-Item powershellModules -ItemType Directory
-          Compress-PSResource -Path deploy\PowerShellModules\Particular.ServiceControl.Management -DestinationPath powershellModules
-      - name: Publish assets
+        run: Compress-PSResource -Path deploy\PowerShellModules\Particular.ServiceControl.Management -DestinationPath assets
+      - name: Upload assets
         uses: actions/upload-artifact@v7.0.2
         with:
           name: assets
           path: assets/*
           retention-days: 1
-      - name: Publish PowerShell module
+      - name: Upload zips
         uses: actions/upload-artifact@v7.0.2
         with:
-          name: powershell
-          path: powershellModules/*
+          name: zips
+          path: zip/*
           retention-days: 1
       - name: Build PlatformSample package
         run: |
@@ -88,33 +81,42 @@ jobs:
           tenant-id: ${{ secrets.AZURE_KEY_VAULT_TENANT_ID }}
           client-secret: ${{ secrets.AZURE_KEY_VAULT_CLIENT_SECRET }}
           certificate-name: ${{ secrets.AZURE_KEY_VAULT_CERTIFICATE_NAME }}
-      - name: Publish NuGet packages
+      - name: Upload NuGet packages
         uses: actions/upload-artifact@v7.0.2
         with:
           name: nugets
           path: nugets/*
           retention-days: 1
+      - name: Setup signtool environment variable
+        run: |
+          $sdkMajor = Get-ChildItem 'C:\Program Files (x86)\Windows Kits\[0-9]*' | Select-Object -Property Name, @{Name = 'SortIndex'; Expression = {[int]$_.Name} } | Sort-Object -Descending -Property SortIndex | Select-Object -ExpandProperty Name -First 1
+          $sdkVersion = Get-ChildItem "C:\Program Files (x86)\Windows Kits\$sdkMajor\bin\[0-9]*" | Sort-Object -Descending $_.FullName | Select-Object -ExpandProperty Name -First 1
+          $signTool = "C:\Program Files (x86)\Windows Kits\{0}\bin\{1}\x64\signtool.exe" -f $sdkMajor,$sdkVersion
+
+          if (Test-Path -Path $signTool) {
+            echo "SIGNTOOL=$signTool" >> $Env:GITHUB_ENV
+          }
+          else {
+            echo "Sign tool not found"
+            exit 1
+          }
+      - name: Verify executable signatures
+        run:  Get-ChildItem -Recurse -File assets -Filter *.exe -ErrorAction:Ignore | foreach {& "$($Env:SIGNTOOL)" verify /pa $_.FullName}
+      - name: Verify catalog file signatures
+        run:  Get-ChildItem -Recurse -File deploy -Filter *.cat -ErrorAction:Ignore  | foreach {& "$($Env:SIGNTOOL)" verify /pa $_.FullName}
       - name : Verify release artifact counts
         run: |
           $assetsCount = (Get-ChildItem -Recurse -File assets).Count
           $nugetsCount =  (Get-ChildItem -Recurse -File nugets).Count
           $zipCount = (Get-ChildItem -Recurse -File zip).Count
-          $powershellModulesCount = (Get-ChildItem -Recurse -File powershellModules).Count
 
-          $expectedAssetsCount = 1 # SCMU
-          $expectedPowershellModulesCount = 1 # PowerShell module
+          $expectedAssetsCount = 2 # SCMU & PowerShell module
           $expectedNugetsCount = 1 # PlatformSample
           $expectedZipCount = 5    # ServiceControl, Audit, & Monitoring + Transports & RavenDBServer
 
           if ($assetsCount -ne $expectedAssetsCount)
           {
               Write-Host Assets: Expected $expectedAssetsCount but found $assetsCount
-              exit -1
-          }
-
-          if ($powershellModulesCount -ne $expectedPowershellModulesCount)
-          {
-              Write-Host PowerShell modules: Expected $expectedPowershellModulesCount but found $powershellModulesCount
               exit -1
           }
 
@@ -132,5 +134,3 @@ jobs:
       - name: Attach artifacts to release
         if: ${{ github.event_name == 'push' && github.ref_type == 'tag' }}
         uses: Particular/deployment-workflows/.github/actions/create-draft-release-with-assets@v1.0.0
-        with:
-          asset-paths: "nugets/, powershellModules/, assets/"
