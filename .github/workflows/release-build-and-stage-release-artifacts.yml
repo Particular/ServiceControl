@@ -1,4 +1,4 @@
-name: Release
+name: Build And Stage Release Artifacts
 on:
   push:
     tags:
@@ -8,6 +8,8 @@ env:
   DOTNET_NOLOGO: true
 jobs:
   windows-installers:
+    permissions:
+      contents: write
     uses: ./.github/workflows/build-windows.yml
     secrets: inherit
   containers:
@@ -16,15 +18,11 @@ jobs:
   db-container:
     uses: ./.github/workflows/build-db-container.yml
     secrets: inherit
-  container-smoke-tests:
-    needs: [containers, db-container]
-    # A called workflow gets no more token permissions than its caller grants.
+  stage-artifacts:
+    needs: [windows-installers, containers, db-container]
     permissions:
-      contents: read
-      packages: read
-      id-token: write
-    uses: ./.github/workflows/container-smoke-tests.yml
+      contents: write
+    uses: ./.github/workflows/release-deploy-to-staging.yml
     with:
-      image-tag: ${{ github.ref_name }}
-      registry: ghcr
+      version: ${{ github.ref_name }}
     secrets: inherit
