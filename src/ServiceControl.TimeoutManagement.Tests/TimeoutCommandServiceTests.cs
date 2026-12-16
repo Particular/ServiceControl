@@ -78,6 +78,6 @@ class TimeoutCommandServiceTests
         public Task<IReadOnlyList<TimeoutGroup>> GetGroups(TimeoutGroupBy by, DateTime nowUtc, TimeSpan overdueGracePeriod, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<TimeoutOperationInfo> GetOperation(string operationId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task RejectOperation(string operationId, string reason, DateTime nowUtc, CancellationToken cancellationToken = default) => throw new NotSupportedException();
-        public Task<bool> Forget(string timeoutId, DateTime nowUtc, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<bool> Forget(string timeoutId, long expectedVersion, DateTime nowUtc, CancellationToken cancellationToken = default) => throw new NotSupportedException();
     }
 }
