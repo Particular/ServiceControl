@@ -38,8 +38,11 @@ public interface ITimeoutManagementStore
     /// <summary>Marks a pending operation as rejected, for example when the command could not be dispatched.</summary>
     Task RejectOperation(string operationId, string reason, DateTime nowUtc, CancellationToken cancellationToken = default);
 
-    /// <summary>Removes a timeout from ServiceControl only. A later event with a higher version shows it again.</summary>
-    Task<bool> Forget(string timeoutId, DateTime nowUtc, CancellationToken cancellationToken = default);
+    /// <summary>
+    /// Atomically marks a timeout forgotten when its version matches and it is not already forgotten.
+    /// Returns whether the row changed. A later event with a higher version shows the timeout again.
+    /// </summary>
+    Task<bool> Forget(string timeoutId, long expectedVersion, DateTime nowUtc, CancellationToken cancellationToken = default);
 
     /// <summary>The lowest protocol version of the instances of an endpoint, or null when no instance is known.</summary>
     Task<EndpointProtocolInfo?> GetEndpointProtocol(string endpointName, CancellationToken cancellationToken = default);

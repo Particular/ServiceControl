@@ -201,26 +201,27 @@ public class TimeoutsController(
     [Route("timeouts/{id}/forget")]
     public async Task<IActionResult> Forget(string id, [FromBody] VersionBody body, CancellationToken cancellationToken = default)
     {
-        if (body.ExpectedVersion is null)
+        if (body.ExpectedVersion is not { } expectedVersion)
         {
             return MissingVersion();
         }
 
         var now = timeProvider.GetUtcNow().UtcDateTime;
+        if (await store.Forget(id, expectedVersion, now, cancellationToken))
+        {
+            return NoContent();
+        }
+
         var current = await store.Get(id, settings.OverdueGracePeriod, now, cancellationToken);
         if (current is null)
         {
             return NotFound();
         }
 
-        if (current.Summary.Version != body.ExpectedVersion)
-        {
-            return Conflict(new ConflictModel("versionMismatch", current.Summary.Version, $"The stored version is {current.Summary.Version}."));
-        }
-
-        // Nothing is sent to the endpoint: forgetting only removes the timeout from ServiceControl.
-        await store.Forget(id, now, cancellationToken);
-        return NoContent();
+        var storedVersion = current.Summary.Version;
+        return storedVersion == expectedVersion && current.Summary.State == TimeoutState.Forgotten
+            ? NoContent()
+            : Conflict(new ConflictModel("versionMismatch", storedVersion, $"The stored version is {storedVersion}."));
     }
 
     IActionResult MissingVersion() => BadRequest(new ConflictModel("invalidRequest", null, "expectedVersion is required."));

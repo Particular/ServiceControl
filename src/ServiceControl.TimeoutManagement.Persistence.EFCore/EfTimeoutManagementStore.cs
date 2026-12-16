@@ -397,12 +397,12 @@ public sealed class EfTimeoutManagementStore(ITimeoutsDbContextFactory contextFa
             .ConfigureAwait(false);
     }
 
-    public async Task<bool> Forget(string timeoutId, DateTime nowUtc, CancellationToken cancellationToken = default)
+    public async Task<bool> Forget(string timeoutId, long expectedVersion, DateTime nowUtc, CancellationToken cancellationToken = default)
     {
         await using var db = contextFactory.Create();
 
         var changed = await db.Timeouts
-            .Where(t => t.TimeoutId == timeoutId && t.State != (byte)TimeoutState.Forgotten)
+            .Where(t => t.TimeoutId == timeoutId && t.Version == expectedVersion && t.State != (byte)TimeoutState.Forgotten)
             .ExecuteUpdateAsync(s => s
                 .SetProperty(t => t.State, (byte)TimeoutState.Forgotten)
                 .SetProperty(t => t.Rank, (byte)1)

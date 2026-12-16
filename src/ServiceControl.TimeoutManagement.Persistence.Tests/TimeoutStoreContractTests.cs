@@ -315,7 +315,7 @@ abstract class TimeoutStoreContractTests
             Event(TimeoutEventType.Requested, timeoutId: "canceled"), Event(TimeoutEventType.Canceled, timeoutId: "canceled"),
             Event(TimeoutEventType.Requested, timeoutId: "fired"), Event(TimeoutEventType.Triggered, timeoutId: "fired"),
             Event(TimeoutEventType.Requested, timeoutId: "forgotten"));
-        await Store.Forget("forgotten", Now);
+        await Store.Forget("forgotten", 1, Now);
 
         var all = await Store.List(Query());
         var pending = await Store.List(Query(TimeoutStatusFilter.Pending));
@@ -567,9 +567,9 @@ abstract class TimeoutStoreContractTests
     {
         await Ingest(Event(TimeoutEventType.Requested));
 
-        Assert.That(await Store.Forget("t1", Now), Is.True);
-        Assert.That(await Store.Forget("t1", Now), Is.False, "forgetting twice changes nothing");
-        Assert.That(await Store.Forget("unknown", Now), Is.False);
+        Assert.That(await Store.Forget("t1", 1, Now), Is.True);
+        Assert.That(await Store.Forget("t1", 1, Now), Is.False, "forgetting twice changes nothing");
+        Assert.That(await Store.Forget("unknown", 1, Now), Is.False);
         Assert.That((await Store.List(Query())).Items, Is.Empty);
 
         await Ingest(Event(TimeoutEventType.Requested));
@@ -577,6 +577,27 @@ abstract class TimeoutStoreContractTests
 
         await Ingest(Event(TimeoutEventType.Rescheduled, version: 2));
         Assert.That((await Store.List(Query())).Items, Has.Count.EqualTo(1));
+    }
+
+    [Test]
+    public async Task Forget_with_a_stale_version_leaves_the_newer_timeout_visible_and_unchanged()
+    {
+        await Ingest(Event(TimeoutEventType.Requested));
+        var expectedVersion = (await Get()).Summary.Version;
+        await Ingest(Event(TimeoutEventType.Rescheduled, version: 2, due: Now.AddHours(5), sent: Now.AddMinutes(1)));
+        var current = await Get();
+
+        var changed = await Store.Forget("t1", expectedVersion, Now.AddMinutes(2));
+        var listed = await Store.List(Query());
+        var after = await Get();
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(changed, Is.False);
+            Assert.That(listed.Items, Is.EqualTo(new[] { current.Summary }));
+            Assert.That(after.Summary, Is.EqualTo(current.Summary));
+            Assert.That(after.Payload.Bytes, Is.EqualTo(current.Payload.Bytes));
+        });
     }
 
     // ------------------------------------------------------------------ queries
