@@ -11,6 +11,11 @@ using ServiceControl.Persistence.EFCore.Entities;
 public interface IFullTextSearchDialect
 {
     /// <summary>
+    /// Whether to page a keyword search by key before joining back for the response columns.
+    /// </summary>
+    bool PagesSearchByKey => false;
+
+    /// <summary>
     /// Terms are ORed, matching the RavenDB persister, whose Search defaults to SearchOperator.Or, and
     /// a trailing * makes a term a prefix, as it does there. Each term matches as a phrase, so a
     /// message id only matches the messages that contain all of it. Callers guarantee the terms are

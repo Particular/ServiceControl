@@ -84,6 +84,8 @@ stored generated `tsvector` column with a GIN index on PostgreSQL, and a full-te
 index on SQL Server. This is orthogonal to the write path but is another place where the
 relational features we want have no portable expression.
 
+On SQL Server, a keyword search pages the matching `UniqueMessageId` keys and joins them back to `FailedMessages` in the same statement. The page subquery sorts the keys without carrying the response payload. PostgreSQL and searches with a blank keyword use the ordinary list query shape.
+
 ## The write path
 
 `RecordFailedProcessingAttempt` is called **concurrently** for the messages in a batch (the
