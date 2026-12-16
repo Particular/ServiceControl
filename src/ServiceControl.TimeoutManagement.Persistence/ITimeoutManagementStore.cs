@@ -49,8 +49,10 @@ public interface ITimeoutManagementStore
 public interface IParkedMessageStore
 {
     /// <summary>
-    /// Stores the message and applies the limits. Also records the protocol version of the sending instance
-    /// when the message names one. Returns the number of messages dropped to stay within the limits.
+    /// Stores the message and drops the messages older than <see cref="ParkingLimits.MaxAge"/>. The byte budget
+    /// <see cref="ParkingLimits.MaxBytes"/> is enforced by <see cref="ITimeoutMaintenanceStore.RunRetention"/>.
+    /// Also records the protocol version of the sending instance when the message names one.
+    /// Returns the number of messages dropped for age.
     /// </summary>
     Task<int> Park(ParkedMessage message, ParkingLimits limits, DateTime nowUtc, CancellationToken cancellationToken = default);
 

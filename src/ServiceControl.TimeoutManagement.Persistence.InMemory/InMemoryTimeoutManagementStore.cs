@@ -474,13 +474,20 @@ public sealed class InMemoryTimeoutManagementStore : ITimeoutManagementStore, IP
                 TrackInstance(message.EndpointName, message.HostId, message.ProtocolMajor, message.ProtocolMinor, message.SentUtc.Value, message.ReceivedUtc);
             }
 
-            return Task.FromResult(EnforceParkingLimits(limits, nowUtc));
+            return Task.FromResult(DropParkedOverAge(limits, nowUtc));
         }
     }
 
-    int EnforceParkingLimits(ParkingLimits limits, DateTime nowUtc)
+    int DropParkedOverAge(ParkingLimits limits, DateTime nowUtc)
     {
         var dropped = parked.RemoveAll(p => p.ReceivedUtc < nowUtc - limits.MaxAge);
+        parkedDropped += dropped;
+        return dropped;
+    }
+
+    int DropParkedOverBudget(ParkingLimits limits)
+    {
+        var dropped = 0;
 
         while (parked.Count > 1 && parked.Sum(p => (long)p.Size) > limits.MaxBytes)
         {
@@ -593,7 +600,7 @@ public sealed class InMemoryTimeoutManagementStore : ITimeoutManagementStore, IP
                 instances.Remove(i);
             }
 
-            var dropped = EnforceParkingLimits(policy.Parking, policy.NowUtc);
+            var dropped = DropParkedOverAge(policy.Parking, policy.NowUtc) + DropParkedOverBudget(policy.Parking);
 
             var more = oldHistory.Count == policy.BatchSize || oldRows.Count == policy.BatchSize || oldTombstones.Count == policy.BatchSize
                 || oldOperations.Count == policy.BatchSize || oldInstances.Count == policy.BatchSize;

@@ -796,33 +796,63 @@ abstract class TimeoutStoreContractTests
     }
 
     [Test]
-    public async Task Parking_drops_the_oldest_messages_over_the_size_limit_and_counts_the_drops()
+    public async Task Parking_leaves_the_size_limit_to_retention_which_drops_the_oldest_messages_and_counts_the_drops()
     {
         var limits = new ParkingLimits(3000, TimeSpan.FromDays(30));
-        var dropped = 0;
+        var droppedWhileParking = 0;
 
         for (var i = 0; i < 8; i++)
         {
-            dropped += await Parked.Park(Park(new string((char)('a' + i), 1000)), limits, Now);
+            droppedWhileParking += await Parked.Park(Park(new string((char)('a' + i), 1000)), limits, Now);
         }
 
+        var beforeRetention = await Parked.GetSummary();
+        var retention = await Maintenance.RunRetention(Policy(Now) with { Parking = limits });
         var summary = await Parked.GetSummary();
         var remaining = await Parked.Get(0, 100);
         Assert.Multiple(() =>
         {
-            Assert.That(summary.Bytes, Is.LessThanOrEqualTo(3000));
-            Assert.That(dropped, Is.EqualTo(8 - summary.Count));
-            Assert.That(summary.DroppedTotal, Is.EqualTo(dropped));
-            Assert.That(Encoding.UTF8.GetString(remaining.Last().Body), Does.StartWith("h"), "the newest message stays");
+            Assert.That(droppedWhileParking, Is.Zero);
+            Assert.That(beforeRetention.Count, Is.EqualTo(8));
+            Assert.That(beforeRetention.DroppedTotal, Is.Zero);
+            Assert.That(summary.Bytes, Is.EqualTo(3000));
+            Assert.That(retention.ParkedDropped, Is.EqualTo(5));
+            Assert.That(summary.DroppedTotal, Is.EqualTo(retention.ParkedDropped));
+            Assert.That(remaining.Select(p => Encoding.UTF8.GetString(p.Body)[0]), Is.EqualTo(new[] { 'f', 'g', 'h' }));
         });
     }
 
     [Test]
-    public async Task The_newest_parked_message_stays_even_when_it_alone_is_over_the_limit()
+    public async Task Retention_keeps_the_newest_parked_message_even_when_it_alone_is_over_the_size_limit()
     {
-        await Parked.Park(Park(new string('x', 5000)), new ParkingLimits(100, TimeSpan.FromDays(30)), Now);
+        var limits = new ParkingLimits(100, TimeSpan.FromDays(30));
+        await Parked.Park(Park(new string('x', 5000)), limits, Now);
 
-        Assert.That((await Parked.GetSummary()).Count, Is.EqualTo(1));
+        var retention = await Maintenance.RunRetention(Policy(Now) with { Parking = limits });
+
+        var summary = await Parked.GetSummary();
+        Assert.Multiple(() =>
+        {
+            Assert.That(retention.ParkedDropped, Is.Zero);
+            Assert.That(summary.Count, Is.EqualTo(1));
+        });
+    }
+
+    [Test]
+    public async Task Retention_drops_parked_messages_older_than_the_age_limit()
+    {
+        var parkingLimits = new ParkingLimits(10_000_000, TimeSpan.FromDays(30));
+        await Parked.Park(Park("old", received: Now.AddDays(-5)), parkingLimits, Now.AddDays(-5));
+        await Parked.Park(Park("new"), parkingLimits, Now);
+
+        var retention = await Maintenance.RunRetention(Policy(Now) with { Parking = new ParkingLimits(10_000_000, TimeSpan.FromDays(2)) });
+
+        var summary = await Parked.GetSummary();
+        Assert.Multiple(() =>
+        {
+            Assert.That(retention.ParkedDropped, Is.EqualTo(1));
+            Assert.That(summary.Count, Is.EqualTo(1));
+        });
     }
 
     [Test]
