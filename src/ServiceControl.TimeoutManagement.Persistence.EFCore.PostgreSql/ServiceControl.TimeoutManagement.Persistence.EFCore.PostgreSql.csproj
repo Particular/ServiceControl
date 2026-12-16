@@ -43,6 +43,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <InternalsVisibleTo Include="ServiceControl.TimeoutManagement.Persistence.Tests.PostgreSql" />
     <InternalsVisibleTo Include="ServiceControl.TimeoutManagement.Tests" />
   </ItemGroup>
 
