@@ -13,7 +13,7 @@ using ServiceControl.Audit.Infrastructure;
 public class SetupFixture
 {
     [OneTimeSetUp]
-    public async Task Setup()
+    public static async Task Setup()
     {
         if (!RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
         {

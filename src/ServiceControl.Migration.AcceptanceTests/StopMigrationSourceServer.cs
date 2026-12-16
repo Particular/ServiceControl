@@ -7,5 +7,5 @@ using NUnit.Framework;
 public class StopMigrationSourceServer
 {
     [OneTimeTearDown]
-    public Task Teardown() => MigrationSourceServer.Stop();
+    public static Task Teardown() => MigrationSourceServer.Stop();
 }

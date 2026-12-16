@@ -8,5 +8,5 @@ using Persistence.Tests;
 public class StopSharedSqlServer
 {
     [OneTimeTearDown]
-    public async Task Teardown() => await SqlServerSharedContainer.Stop();
+    public static async Task Teardown() => await SqlServerSharedContainer.Stop();
 }
