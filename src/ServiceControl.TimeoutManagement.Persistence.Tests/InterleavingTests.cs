@@ -112,6 +112,63 @@ abstract class InterleavingTests
         Assert.That(failures, Is.Empty, string.Join(Environment.NewLine, failures));
     }
 
+    [TestCase(TimeoutEventType.Requested, false)]
+    [TestCase(TimeoutEventType.Rescheduled, false)]
+    [TestCase(TimeoutEventType.Requested, true)]
+    [TestCase(TimeoutEventType.Rescheduled, true)]
+    public async Task Saga_completion_serializes_with_timeout_requests_and_reschedules(TimeoutEventType eventType, bool completionFirst)
+    {
+        await using var harness = await CreateHarness();
+        var store = harness.Provider.GetRequiredService<EfTimeoutManagementStore>();
+        // The timeout and saga keys map to SQL Server stripes 4224 and 1091, so a collision cannot serialize the writers.
+        const string id = "saga-race";
+        var details = Event(eventType, timeoutId: id, endpoint: "Sales", sagaId: "saga-1", version: eventType == TimeoutEventType.Requested ? 1 : 2);
+        var completion = Event(TimeoutEventType.SagaCompleted, endpoint: details.EndpointName, sagaId: details.SagaId, sent: Now.AddMinutes(1));
+        var paused = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        // Hold the first writer after its tombstone check but before it writes any timeout or tombstone.
+        store.AfterIngestStep = step => step == "mark-late" && paused.TrySetResult() ? release.Task : Task.CompletedTask;
+
+        var heldTask = store.Ingest([completionFirst ? completion : details]);
+        Task otherTask = Task.CompletedTask;
+        var stepTimeout = TimeSpan.FromSeconds(30);
+        try
+        {
+            await paused.Task.WaitAsync(stepTimeout);
+
+            var staged = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            store.AfterIngestStep = step =>
+            {
+                if (step == "stage")
+                {
+                    staged.TrySetResult();
+                }
+                return Task.CompletedTask;
+            };
+
+            otherTask = store.Ingest([completionFirst ? details : completion]);
+            await staged.Task.WaitAsync(stepTimeout);
+            await Task.WhenAny(otherTask, Task.Delay(TimeSpan.FromSeconds(2)));
+        }
+        finally
+        {
+            release.TrySetResult();
+            await Task.WhenAll(heldTask, otherTask).WaitAsync(TimeSpan.FromSeconds(60));
+            store.AfterIngestStep = null;
+        }
+
+        var timeout = await store.Get(id, TimeSpan.Zero, Now);
+        if (completionFirst)
+        {
+            Assert.That(timeout, Is.Null, "the tombstone must prevent a new timeout row");
+        }
+        else
+        {
+            Assert.That(timeout?.Summary.State, Is.EqualTo(TimeoutState.SagaCompleted));
+        }
+    }
+
     [Test]
     public async Task A_batch_that_was_applied_and_delivered_again_after_a_crash_changes_nothing()
     {

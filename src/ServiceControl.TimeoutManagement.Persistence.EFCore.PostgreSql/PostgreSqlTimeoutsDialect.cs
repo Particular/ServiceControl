@@ -89,7 +89,7 @@ sealed class PostgreSqlTimeoutsDialect(string schema) : TimeoutsSqlDialect(schem
                     SELECT k FROM (
                         SELECT 't:' || timeout_id AS k FROM timeout_batch WHERE timeout_id IS NOT NULL
                         UNION
-                        SELECT 's:' || endpoint_name || '/' || saga_id FROM timeout_batch WHERE event_type = 5 AND saga_id IS NOT NULL
+                        SELECT 's:' || endpoint_name || '/' || saga_id FROM timeout_batch WHERE event_type IN (0, 1, 5) AND saga_id IS NOT NULL
                     ) keys
                     ORDER BY k COLLATE "C"
                     OFFSET 0) x;
