@@ -1,20 +1,11 @@
 namespace TestingTool.Smoke;
 
-/// <summary>
-/// One row of the smoke checklist. A null <see cref="Run"/> marks a manual row that the runner
-/// lists but never executes.
-/// </summary>
 public sealed record SmokeCheck(
     string Id,
     string Title,
     string Description,
-    Func<SmokeContext, CancellationToken, Task>? Run,
-    TimeSpan? Timeout = null)
-{
-    public bool IsManual => Run is null;
-
-    public static SmokeCheck Manual(string id, string title, string description) => new(id, title, description, null);
-}
+    Func<SmokeContext, CancellationToken, Task> Run,
+    TimeSpan? Timeout = null);
 
 /// <summary>A check's expectation was not met. The message is shown in the UI as the failure detail.</summary>
 public sealed class SmokeCheckFailedException(string message) : Exception(message);

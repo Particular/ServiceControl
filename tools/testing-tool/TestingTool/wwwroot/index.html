@@ -94,7 +94,6 @@
     .smoke-row.passed { border-left-color: var(--ok); } .smoke-row.passed .status { color: var(--ok); }
     .smoke-row.failed { border-left-color: var(--err); } .smoke-row.failed .status, .smoke-row.failed .detail { color: var(--err); }
     .smoke-row.running { border-left-color: var(--warn); } .smoke-row.running .status { color: var(--warn); }
-    .smoke-row.manual { border-left-style: dashed; }
     .tab-panel { display: none; }
     .tab-panel.active { display: block; }
     .btn { padding: .4rem .9rem; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface-2); color: var(--text); cursor: pointer; font-size: .85rem; transition: opacity .15s; }
@@ -307,7 +306,7 @@
       </span>
     </div>
     <div class="desc" style="margin-bottom:.8rem;color:var(--muted)">
-      Sends its own messages with a run-specific identifier and checks the effects through the ServiceControl APIs. Run it against a test instance only: it creates failed messages, custom checks, endpoints and a redirect. Cleanup removes temporary check, endpoint and redirect records, and archives unresolved failures; message data remains subject to ServiceControl retention. Rows marked manual are not automated.
+      Sends its own messages with a run-specific identifier and checks the effects through the ServiceControl APIs. Run it against a test instance only: it creates failed messages, custom checks, endpoints and a redirect. Cleanup removes temporary check, endpoint and redirect records, and archives unresolved failures; message data remains subject to ServiceControl retention.
     </div>
     <div id="smoke-summary" class="stats" style="margin-bottom:.8rem"></div>
     <div id="smoke-checks"><div class="loading">Loading checks…</div></div>
@@ -749,8 +748,7 @@
           <span>Status: <strong>${run.running ? 'running' : run.finishedAt ? 'finished' : 'idle'}</strong></span>
           <span>Passed: <strong>${count('passed')}</strong></span>
           <span>Failed: <strong>${count('failed')}</strong></span>
-          <span>Canceled: <strong>${count('canceled')}</strong></span>
-          <span>Manual: <strong>${count('manual')}</strong></span>`;
+          <span>Canceled: <strong>${count('canceled')}</strong></span>`;
         document.getElementById('smoke-checks').innerHTML = checks.map(c => {
           const status = c.status.toLowerCase();
           return `<div class="smoke-row ${status}">

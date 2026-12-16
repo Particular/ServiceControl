@@ -26,15 +26,14 @@ public class SmokeRunnerTests
         var runner = Create([
             Check("a", (_, _) => { order.Add("a"); return Task.CompletedTask; }),
             Check("b", (_, _) => { order.Add("b"); throw new SmokeCheckFailedException("expected effect missing"); }),
-            SmokeCheck.Manual("m", "manual", "a person checks this"),
             Check("c", (ctx, _) => { order.Add("c"); ctx.Detail = "ok"; return Task.CompletedTask; })]);
 
         var run = await RunToEnd(runner);
 
         Assert.That(order, Is.EqualTo(["a", "b", "c"]));
-        Assert.That(run.Checks.Select(c => c.Status), Is.EqualTo([SmokeCheckStatus.Passed, SmokeCheckStatus.Failed, SmokeCheckStatus.Manual, SmokeCheckStatus.Passed]));
+        Assert.That(run.Checks.Select(c => c.Status), Is.EqualTo([SmokeCheckStatus.Passed, SmokeCheckStatus.Failed, SmokeCheckStatus.Passed]));
         Assert.That(run.Checks[1].Detail, Is.EqualTo("expected effect missing"));
-        Assert.That(run.Checks[3].Detail, Is.EqualTo("ok"));
+        Assert.That(run.Checks[2].Detail, Is.EqualTo("ok"));
         Assert.That(run.Running, Is.False);
         Assert.That(run.FinishedAt, Is.Not.Null);
     }
@@ -48,18 +47,6 @@ public class SmokeRunnerTests
 
         Assert.That(run.Checks[0].Status, Is.EqualTo(SmokeCheckStatus.Failed));
         Assert.That(run.Checks[0].Detail, Is.EqualTo("HttpRequestException: connection refused"));
-    }
-
-    [Test]
-    public async Task Manual_rows_are_listed_before_and_after_a_run_without_executing()
-    {
-        var runner = Create([SmokeCheck.Manual("m", "manual", "desc")]);
-        Assert.That(runner.GetSnapshot().Checks[0].Status, Is.EqualTo(SmokeCheckStatus.Manual));
-
-        var run = await RunToEnd(runner);
-
-        Assert.That(run.Checks[0].Status, Is.EqualTo(SmokeCheckStatus.Manual));
-        Assert.That(run.Checks[0].DurationSeconds, Is.Null);
     }
 
     [Test]

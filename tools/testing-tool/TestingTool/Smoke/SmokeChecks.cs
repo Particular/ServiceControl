@@ -73,24 +73,7 @@ public sealed class SmokeChecks(
             EditAndRetry),
         new("retry-through-redirect", "Retry through a redirect",
             "Starts a Source and a Target endpoint, fails a message in Source, creates a redirect from the Source input address to the Target input address with POST /api/redirects, retries it, and checks that Target handled it and it is resolved. Runs last because a redirect changes retry routing while it exists.",
-            RetryThroughRedirect, RetryCheckTimeout),
-
-        SmokeCheck.Manual("manual-installation", "Instance installation and upgrade",
-            "Not automated. Upgrade and create instances with the installer and with the PowerShell scripts, on localhost and on a custom hostname, as listed under Instance management installation."),
-        SmokeCheck.Manual("manual-servicepulse-custom-checks-heartbeats", "ServicePulse: custom checks and heartbeats views",
-            "Not automated. The API data is verified above. A person confirms that ServicePulse shows the custom check warning and clears it, and moves an endpoint from healthy to unhealthy."),
-        SmokeCheck.Manual("manual-servicepulse-recoverability", "ServicePulse: recoverability screens",
-            "Not automated. The API effects are verified above. A person confirms the retry, edit and redirect screens in ServicePulse, including Configuration > Create redirect."),
-        SmokeCheck.Manual("manual-servicepulse-audit-saga", "ServicePulse: message search, sequence diagram and saga view",
-            "Not automated. The audit, conversation and saga data is verified above. A person confirms that the search box finds a message, that the sequence diagram draws the fan-out, and that the saga view draws the graph."),
-        SmokeCheck.Manual("manual-integration-events-sample", "Integration events sample",
-            "Not automated. This tool verifies reception in its own endpoint. A person runs the public integration events sample on the transport under test and confirms that its subscriber receives MessageFailed."),
-        SmokeCheck.Manual("manual-monitoring-graphs", "ServicePulse: monitoring tab",
-            "Not automated. The metric data is verified above for a real run-scoped endpoint. A person confirms that the endpoints, the failed messages indicator and the graphs render."),
-        SmokeCheck.Manual("manual-chaos", "Chaos testing",
-            "Not automated. Stop ServiceControl processes gracefully and with kill while ingestion and large retry groups run, and verify storage and logic afterwards."),
-        SmokeCheck.Manual("manual-performance", "Performance, load and stability testing",
-            "Not automated. Use the load scenarios and bypass writers for performance on clean, moderate and large databases, and check reboots, service stops, virtual machine kills and upgrades under load.")
+            RetryThroughRedirect, RetryCheckTimeout)
     ];
 
     async Task CustomCheckFailThenPass(SmokeContext ctx, CancellationToken ct)
