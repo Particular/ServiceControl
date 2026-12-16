@@ -18,18 +18,13 @@ jobs:
       - name: Move NuGet caches to the temp drive
         uses: ./.github/actions/nuget-cache-location
       - name: Setup .NET SDK
-        uses: actions/setup-dotnet@v6.0.0
+        uses: actions/setup-dotnet@v6.1.0
         with:
           global-json-file: global.json
       - name: Download RavenDB Server
         run: ./tools/download-ravendb-server.ps1
       - name: Build
         run: dotnet build src --configuration Release -graph --property:WindowsSelfContained=true
-      - name: Validate build version
-        if: ${{ github.event_name == 'push' && github.ref_type == 'tag' }}
-        uses: ./.github/actions/validate-version
-        with:
-          version: ${{ env.MinVerVersion }}
       - name: Build ServiceControl Management
         run: dotnet publish src\ServiceControl.Config\ServiceControl.Config.csproj --no-build --output assets --property:WindowsSelfContained=true
       - name: Create PowerShell module catalog
@@ -60,17 +55,15 @@ jobs:
           --azure-key-vault-client-secret ${{ secrets.AZURE_KEY_VAULT_CLIENT_SECRET }} `
           --azure-key-vault-certificate ${{ secrets.AZURE_KEY_VAULT_CERTIFICATE_NAME }} `
           deploy\PowerShellModules\Particular.ServiceControl.Management\Particular.ServiceControl.Management.cat
-      - name: Zip PowerShell module
-        run: |
-          New-Item assets\PowerShellModules -ItemType Directory
-          Compress-Archive -Path deploy\PowerShellModules\Particular.ServiceControl.Management\* -DestinationPath assets\PowerShellModules\Particular.ServiceControl.Management.zip
-      - name: Publish assets
+      - name: Package PowerShell module
+        run: Compress-PSResource -Path deploy\PowerShellModules\Particular.ServiceControl.Management -DestinationPath assets
+      - name: Upload assets
         uses: actions/upload-artifact@v7.0.2
         with:
           name: assets
           path: assets/*
           retention-days: 1
-      - name: Publish zips
+      - name: Upload zips
         uses: actions/upload-artifact@v7.0.2
         with:
           name: zips
@@ -82,18 +75,35 @@ jobs:
           dotnet clean src --configuration Release --property:WindowsSelfContained=true
           dotnet build src\Particular.PlatformSample.ServiceControl\Particular.PlatformSample.ServiceControl.csproj --configuration Release -graph
       - name: Sign NuGet packages
-        uses: Particular/sign-nuget-packages-action@v1.0.0
+        uses: Particular/sign-nuget-packages-action@v1.1.0
         with:
           client-id: ${{ secrets.AZURE_KEY_VAULT_CLIENT_ID }}
           tenant-id: ${{ secrets.AZURE_KEY_VAULT_TENANT_ID }}
           client-secret: ${{ secrets.AZURE_KEY_VAULT_CLIENT_SECRET }}
           certificate-name: ${{ secrets.AZURE_KEY_VAULT_CERTIFICATE_NAME }}
-      - name: Publish NuGet packages
+      - name: Upload NuGet packages
         uses: actions/upload-artifact@v7.0.2
         with:
           name: nugets
           path: nugets/*
           retention-days: 1
+      - name: Setup signtool environment variable
+        run: |
+          $sdkMajor = Get-ChildItem 'C:\Program Files (x86)\Windows Kits\[0-9]*' | Select-Object -Property Name, @{Name = 'SortIndex'; Expression = {[int]$_.Name} } | Sort-Object -Descending -Property SortIndex | Select-Object -ExpandProperty Name -First 1
+          $sdkVersion = Get-ChildItem "C:\Program Files (x86)\Windows Kits\$sdkMajor\bin\[0-9]*" | Sort-Object -Descending $_.FullName | Select-Object -ExpandProperty Name -First 1
+          $signTool = "C:\Program Files (x86)\Windows Kits\{0}\bin\{1}\x64\signtool.exe" -f $sdkMajor,$sdkVersion
+
+          if (Test-Path -Path $signTool) {
+            echo "SIGNTOOL=$signTool" >> $Env:GITHUB_ENV
+          }
+          else {
+            echo "Sign tool not found"
+            exit 1
+          }
+      - name: Verify executable signatures
+        run:  Get-ChildItem -Recurse -File assets -Filter *.exe -ErrorAction:Ignore | foreach {& "$($Env:SIGNTOOL)" verify /pa $_.FullName}
+      - name: Verify catalog file signatures
+        run:  Get-ChildItem -Recurse -File deploy -Filter *.cat -ErrorAction:Ignore  | foreach {& "$($Env:SIGNTOOL)" verify /pa $_.FullName}
       - name : Verify release artifact counts
         run: |
           $assetsCount = (Get-ChildItem -Recurse -File assets).Count
@@ -121,9 +131,6 @@ jobs:
               Write-Host Zips: Expected $expectedZipCount but found $zipCount
               exit -1
           }
-      - name: Deploy
+      - name: Attach artifacts to release
         if: ${{ github.event_name == 'push' && github.ref_type == 'tag' }}
-        # Does not follow standard practice of targeting explicit versions because configuration is tightly coupled to Octopus Deploy configuration
-        uses: Particular/push-octopus-package-action@main
-        with:
-          octopus-deploy-api-key: ${{ secrets.OCTOPUS_DEPLOY_API_KEY }}
+        uses: Particular/deployment-workflows/.github/actions/create-draft-release-with-assets@v1.0.0
