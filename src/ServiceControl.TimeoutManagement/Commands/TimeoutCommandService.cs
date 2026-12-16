@@ -118,7 +118,7 @@ public class TimeoutCommandService(
 
         try
         {
-            var message = BuildCommand(timeout, operationId, kind, dueUtc, payload);
+            var message = BuildCommand(timeout, operationId, kind, expectedVersion, dueUtc, payload);
             await dispatcher.Dispatch(
                 new TransportOperations(new TransportOperation(message, new UnicastAddressTag(timeout.Summary.ControlQueue))),
                 new TransportTransaction(),
@@ -168,7 +168,7 @@ public class TimeoutCommandService(
 
     static string Format(ProtocolVersion version) => SagaTimeoutsProtocol.Format(version);
 
-    internal static OutgoingMessage BuildCommand(TimeoutDetails timeout, string operationId, TimeoutOperationKind kind, DateTime? dueUtc, TimeoutPayload? payload)
+    internal static OutgoingMessage BuildCommand(TimeoutDetails timeout, string operationId, TimeoutOperationKind kind, long expectedVersion, DateTime? dueUtc, TimeoutPayload? payload)
     {
         var summary = timeout.Summary;
         var context = SagaTimeoutsJsonContext.Default;
@@ -185,7 +185,7 @@ public class TimeoutCommandService(
                 SagaType = summary.SagaType ?? string.Empty,
                 SagaId = summary.SagaId ?? string.Empty,
                 TimeoutId = summary.TimeoutId,
-                ExpectedVersion = summary.Version
+                ExpectedVersion = expectedVersion
             }, context.WireCancelTimeout);
         }
         else
@@ -197,7 +197,7 @@ public class TimeoutCommandService(
                 SagaType = summary.SagaType ?? string.Empty,
                 SagaId = summary.SagaId ?? string.Empty,
                 TimeoutId = summary.TimeoutId,
-                ExpectedVersion = summary.Version,
+                ExpectedVersion = expectedVersion,
                 DueUtc = new DateTimeOffset(DateTime.SpecifyKind(dueUtc!.Value, DateTimeKind.Utc)),
                 Payload = payload is null ? null : new WirePayload { ContentType = payload.ContentType, Bytes = payload.Bytes }
             }, context.WireRescheduleTimeout);
