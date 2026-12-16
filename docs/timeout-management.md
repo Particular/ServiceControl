@@ -91,7 +91,7 @@ Every timeout event and `EndpointStarted` may carry `controlCommands: false`, wr
 
 ## Storage
 
-SQL Server and PostgreSQL keep the component in the `timeouts` schema, or the schema of `TimeoutManagement/Database/Schema`. The migration history table is `__TimeoutsMigrationsHistory`, so the component migrates apart from the primary. The primary schema and the timeouts schema are independent, and the connection string is the primary's unless `TimeoutManagement/Database/ConnectionString` is set.
+SQL Server and PostgreSQL keep the component in the `timeouts` schema, or the schema of `TimeoutManagement/Database/Schema`. The migration history table is `__TimeoutsMigrationsHistory`, so the component migrates apart from the primary. The primary schema and the timeouts schema are independent, and the connection string is the primary's unless `TimeoutManagement/Database/ConnectionString` is set. On PostgreSQL either connection string can use token authentication with the `Token Authentication` and `Token Scope` keywords, as the primary's can, and the timeout store asks for a token on every new connection.
 
 | Table | Content |
 | --- | --- |

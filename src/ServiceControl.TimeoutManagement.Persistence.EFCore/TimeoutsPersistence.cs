@@ -27,7 +27,12 @@ public abstract partial class TimeoutsPersistence<TContext>(TimeoutManagementSto
     [System.Text.RegularExpressions.GeneratedRegex("^[A-Za-z_][A-Za-z0-9_]*$")]
     private static partial System.Text.RegularExpressions.Regex SchemaPattern();
 
-    protected abstract void ConfigureProvider(DbContextOptionsBuilder options, TimeoutManagementStorageSettings settings, string schema);
+    protected abstract void ConfigureProvider(IServiceProvider services, DbContextOptionsBuilder options, TimeoutManagementStorageSettings settings, string schema);
+
+    /// <summary>Registers what <see cref="ConfigureProvider"/> resolves.</summary>
+    protected virtual void AddProviderServices(IServiceCollection services)
+    {
+    }
 
     protected abstract TimeoutsSqlDialect CreateDialect(string schema);
 
@@ -75,10 +80,12 @@ public abstract partial class TimeoutsPersistence<TContext>(TimeoutManagementSto
 
     void AddContext(IServiceCollection services)
     {
-        services.AddDbContextFactory<TContext>(options =>
+        AddProviderServices(services);
+
+        services.AddDbContextFactory<TContext>((provider, options) =>
         {
             var schema = Schema;
-            ConfigureProvider(options, settings, schema);
+            ConfigureProvider(provider, options, settings, schema);
 
             ((IDbContextOptionsBuilderInfrastructure)options).AddOrUpdateExtension(new TimeoutsSchemaOptionsExtension(schema));
             options.ReplaceService<IModelCacheKeyFactory, TimeoutsModelCacheKeyFactory>();

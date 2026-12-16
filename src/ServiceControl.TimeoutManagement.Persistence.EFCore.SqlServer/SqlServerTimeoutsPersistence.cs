@@ -13,7 +13,7 @@ public sealed class SqlServerTimeoutManagementPersistenceConfiguration : ITimeou
 
 public sealed class SqlServerTimeoutsPersistence(TimeoutManagementStorageSettings settings) : TimeoutsPersistence<SqlServerTimeoutsDbContext>(settings)
 {
-    protected override void ConfigureProvider(DbContextOptionsBuilder options, TimeoutManagementStorageSettings storage, string schema)
+    protected override void ConfigureProvider(IServiceProvider services, DbContextOptionsBuilder options, TimeoutManagementStorageSettings storage, string schema)
     {
         options.UseSqlServer(storage.ConnectionString, sql =>
         {
