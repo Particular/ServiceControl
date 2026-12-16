@@ -58,7 +58,7 @@ to a valid PostgreSQL connection string. It must name a database that exists, be
 
 ## Timeout management persistence
 
-`ServiceControl.TimeoutManagement.Tests` runs one contract suite against the in-memory store, SQL Server and PostgreSQL. The SQL fixtures take their connection strings from `ServiceControl_Persistence_SqlServer_ConnectionString` and `ServiceControl_Persistence_PostgreSql_ConnectionString`, as above, and start a Testcontainers container when they are not set. They use a schema named `sc_tm_<guid>` for each test, apply the real migrations to it and drop it afterwards.
+The timeout store contract suite runs against the in-memory store in `ServiceControl.TimeoutManagement.Tests`, which is in the `DefaultCore` category. It runs against SQL Server in `ServiceControl.TimeoutManagement.Persistence.Tests.SqlServer` and against PostgreSQL in `ServiceControl.TimeoutManagement.Persistence.Tests.PostgreSql`, which are in the `SqlServer` and `PostgreSql` categories, so CI provides their databases on both Windows and Linux. The SQL fixtures take their connection strings from `ServiceControl_Persistence_SqlServer_ConnectionString` and `ServiceControl_Persistence_PostgreSql_ConnectionString`, as above, and start a Testcontainers container when they are not set. They use a schema named `sc_tm_<guid>` for each test, apply the real migrations to it and drop it afterwards.
 
 ## Schema cleanup
 

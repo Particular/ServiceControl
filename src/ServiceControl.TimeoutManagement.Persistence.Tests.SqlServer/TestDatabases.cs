@@ -4,10 +4,8 @@ using System;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Data.SqlClient;
-using Npgsql;
 using NUnit.Framework;
 using Testcontainers.MsSql;
-using Testcontainers.PostgreSql;
 
 /// <summary>
 /// The databases of the persistence tests. A connection string in the environment wins, as in the other persistence suites,
@@ -16,15 +14,11 @@ using Testcontainers.PostgreSql;
 static class TestDatabases
 {
     public const string SqlServerVariable = "ServiceControl_Persistence_SqlServer_ConnectionString";
-    public const string PostgreSqlVariable = "ServiceControl_Persistence_PostgreSql_ConnectionString";
     const string DatabaseName = "ServiceControlTests";
 
     static readonly SemaphoreSlim sqlServerGate = new(1, 1);
-    static readonly SemaphoreSlim postgreSqlGate = new(1, 1);
     static MsSqlContainer sqlServer;
     static string sqlServerConnectionString;
-    static PostgreSqlContainer postgreSql;
-    static string postgreSqlConnectionString;
 
     public static async Task<string> SqlServer(CancellationToken cancellationToken = default)
     {
@@ -59,42 +53,11 @@ static class TestDatabases
         }
     }
 
-    public static async Task<string> PostgreSql(CancellationToken cancellationToken = default)
-    {
-        var fromEnvironment = Environment.GetEnvironmentVariable(PostgreSqlVariable);
-        if (!string.IsNullOrEmpty(fromEnvironment))
-        {
-            return fromEnvironment;
-        }
-
-        await postgreSqlGate.WaitAsync(cancellationToken);
-        try
-        {
-            if (postgreSqlConnectionString is null)
-            {
-                postgreSql = new PostgreSqlBuilder("postgres:16").WithDatabase("servicecontroltests").Build();
-                await postgreSql.StartAsync(cancellationToken);
-                postgreSqlConnectionString = postgreSql.GetConnectionString();
-            }
-
-            return postgreSqlConnectionString;
-        }
-        finally
-        {
-            postgreSqlGate.Release();
-        }
-    }
-
     public static async Task Stop()
     {
         if (sqlServer is not null)
         {
             await sqlServer.DisposeAsync();
-        }
-
-        if (postgreSql is not null)
-        {
-            await postgreSql.DisposeAsync();
         }
     }
 
@@ -112,15 +75,6 @@ static class TestDatabases
             EXEC sp_executesql @sql;
             """;
         command.Parameters.AddWithValue("@schema", schema);
-        await command.ExecuteNonQueryAsync();
-    }
-
-    public static async Task DropPostgreSqlSchema(string connectionString, string schema)
-    {
-        await using var connection = new NpgsqlConnection(connectionString);
-        await connection.OpenAsync();
-        await using var command = connection.CreateCommand();
-        command.CommandText = $"DROP SCHEMA IF EXISTS \"{schema}\" CASCADE";
         await command.ExecuteNonQueryAsync();
     }
 }

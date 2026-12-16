@@ -111,7 +111,7 @@ The target is at least 40 events per second per vCPU on SQL Server and 75 on Pos
 
 How they were measured:
 
-- Store only: `IngestionBenchmark` in `ServiceControl.TimeoutManagement.Tests`, run with `dotnet test --filter Category=Benchmark` against a database. It applies about 10,500 shuffled events, so the events of one timeout land in different batches, with 10 percent duplicates, in batches of a given size by a number of parallel writers.
+- Store only: `IngestionBenchmark` in `ServiceControl.TimeoutManagement.Persistence.Tests.SqlServer` and `ServiceControl.TimeoutManagement.Persistence.Tests.PostgreSql`, run with `dotnet test --filter Category=Benchmark` against a database. It applies about 10,500 shuffled events, so the events of one timeout land in different batches, with 10 percent duplicates, in batches of a given size by a number of parallel writers.
 - Whole path: a load generator writes about 16,400 messages with the same mix into the timeout queue of the Learning transport, and the run times a primary with the settings under test until the queue is empty and the history stops growing.
 
 | Store, batch of events by writers | SQL Server | PostgreSQL |
@@ -168,7 +168,7 @@ The approved files `src/ServiceControl.TimeoutManagement.Tests/ApprovalFiles/Wir
 
 ## Tests
 
-`ServiceControl.TimeoutManagement.Tests` holds the unit tests, the persistence contract suite, the migration approvals and the wire samples. The acceptance tests under `ServiceControl.AcceptanceTests/Timeouts` run on SQL Server and PostgreSQL only, send protocol messages to the timeout queue of a primary and read them back over the API. Each acceptance test gets its own timeout schema through `Settings.TimeoutManagementCustomization`.
+`ServiceControl.TimeoutManagement.Tests` holds the unit tests, the persistence contract suite on the in-memory store, the migration approvals and the wire samples. `ServiceControl.TimeoutManagement.Persistence.Tests.SqlServer` and `ServiceControl.TimeoutManagement.Persistence.Tests.PostgreSql` run the contract suite and the database-only tests on each provider. They share their sources through `src/ServiceControl.TimeoutManagement.Persistence.Tests`. The acceptance tests under `ServiceControl.AcceptanceTests/Timeouts` run on SQL Server and PostgreSQL only, send protocol messages to the timeout queue of a primary and read them back over the API. Each acceptance test gets its own timeout schema through `Settings.TimeoutManagementCustomization`.
 
 ## Upgrading to a version with timeout management
 
