@@ -27,7 +27,7 @@ class When_the_background_copy_is_controlled_from_the_api : MigrationApiAcceptan
     {
         var copiesFrom = DateTime.UtcNow.Date.AddDays(-2);
 
-        await ExpectExitCode(MigrateCommand.Run(MigrationSettings(), AllowingAnUnreleasedMigration()));
+        await ExpectExitCode(MigrateCommand.Run(MigrationSettings()));
         await RunHostUntilTheApiAnswers(builder => builder.MakeMigrationCategoriesUncopyable(MigrationCategoryIds.GroupComments));
         await WaitUntilEveryOptionalCategoryIsFinished(MigrationCategoryIds.GroupComments);
         await DeleteCheckpoint(MigrationCategoryIds.EventLog);
@@ -72,7 +72,7 @@ class When_the_background_copy_is_controlled_from_the_api : MigrationApiAcceptan
         // Two batches, and the second write is held, so the API pauses the event log between its batches.
         var parked = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        await ExpectExitCode(MigrateCommand.Run(MigrationSettings(), AllowingAnUnreleasedMigration()));
+        await ExpectExitCode(MigrateCommand.Run(MigrationSettings()));
         await RunHostUntilTheApiAnswers(builder => builder.ParkMigrationWrite(MigrationCategoryIds.EventLog, 2, parked, release.Task));
 
         _ = await ActOn(MigrationCategoryIds.EventLog, MigrationAction.Start);

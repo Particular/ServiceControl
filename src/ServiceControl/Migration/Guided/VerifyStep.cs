@@ -34,7 +34,7 @@ sealed class VerifyStep : IMigrationStep
 
     /// <summary>
     /// Prints the verification report for the required categories and returns the exit code: 0 clean, 1 a category is INCOMPLETE, 2 rows were not read.
-    /// The optional categories are left out, because ServicePulse starts and shows them.
+    /// The optional categories are not verified, only named as what still has to copy.
     /// </summary>
     public static async Task<int> Report(MigrationConsole console, IReadOnlyList<MigrationCheckpoint> checkpoints, IMigrationSource source, CancellationToken cancellationToken = default)
     {
@@ -71,12 +71,14 @@ sealed class VerifyStep : IMigrationStep
         {
             console.WriteLine("Every required category is Done or Abandoned, but rows were not read.");
             console.WriteLine("Read the report above before you decommission the source.");
+            WriteWhatCopiesNext(console, checkpoints);
             return 2;
         }
 
         if (faults == 0)
         {
             console.WriteLine("Every required category is Done or Abandoned.");
+            WriteWhatCopiesNext(console, checkpoints);
             return 0;
         }
 
@@ -85,6 +87,11 @@ sealed class VerifyStep : IMigrationStep
         console.WriteLine("Each copy lists the ids of the rows it skipped as faults when it ends. Do not decommission the source.");
         return 1;
     }
+
+    static void WriteWhatCopiesNext(MigrationConsole console, IReadOnlyList<MigrationCheckpoint> checkpoints) =>
+        BackgroundCopyNote.Write(console, checkpoints,
+            "ServiceControl still has to copy these categories in the background, after it starts:",
+            $"Keep {PersistenceFactory.MigrationSourcePersistenceType} running until ServicePulse shows every one of them as Done or Abandoned.");
 
     static void PrintSkipReasons(MigrationConsole console, IReadOnlyList<MigrationVerificationResult> results)
     {

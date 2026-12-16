@@ -39,8 +39,7 @@ public static class MigrationSkipReasonExtensions
     /// may be a real loss.
     /// </summary>
     public static bool IsBenign(this MigrationSkipReason reason) =>
-        reason is MigrationSkipReason.PastRetention
-               or MigrationSkipReason.BlankGroupComment
+        reason is MigrationSkipReason.BlankGroupComment
                or MigrationSkipReason.SourceStorageCheck;
 
     /// <summary>

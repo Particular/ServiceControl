@@ -26,7 +26,7 @@ public sealed class SmokeCheckInfo
 
     public required string Title { get; init; }
 
-    /// <summary>What the check does and which ServiceControl API effect it verifies, or for a manual row what a person must verify.</summary>
+    /// <summary>What the check does and which ServiceControl API effect it verifies.</summary>
     public required string Description { get; init; }
 
     public SmokeCheckStatus Status { get; init; }
@@ -44,7 +44,5 @@ public enum SmokeCheckStatus
     Running,
     Passed,
     Failed,
-    /// <summary>The check is not automated. A person verifies it.</summary>
-    Manual,
     Canceled
 }

@@ -32,7 +32,6 @@ using ServiceControl.AcceptanceTesting.InfrastructureConfig;
 using ServiceControl.Contracts.CustomChecks;
 using ServiceControl.Hosting.Commands;
 using ServiceControl.Infrastructure.WebApi;
-using ServiceControl.Migration.Checks;
 using ServiceControl.MessageFailures;
 using ServiceControl.Monitoring;
 using ServiceControl.Notifications;
@@ -93,8 +92,6 @@ abstract class MigrationAcceptanceTest
         SetSourceVariable("SERVICECONTROL_RAVENDB_DATABASENAME", Source.PrimaryDatabase);
         SetSourceVariable("LICENSINGCOMPONENT_RAVENDB_THROUGHPUTDATABASENAME", Source.ThroughputDatabase);
         SetSourceVariable("SERVICECONTROL_ERRORRETENTIONPERIOD", "10.00:00:00");
-        // Cleared because a developer who set it to smoke test the migration would let every test past the release check, which only the test host's own AllowUnreleasedMigration registration may do.
-        SetSourceVariable(RunCommand.AllowUnreleasedMigrationVariable, null);
 
         // Settings.Port has no public setter, so the port has to come in as the environment variable a customer would set.
         SetSourceVariable("SERVICECONTROL_PORT", PortUtility.GetAssignedOrAvailablePort(33500).ToString(CultureInfo.InvariantCulture));
@@ -403,19 +400,10 @@ abstract class MigrationAcceptanceTest
         return sourceSupportedCategoryIds;
     }
 
-
-    // No build carries the whole migration until its last phase ships, so without this marker every copy is refused.
-    protected static Action<WebApplicationBuilder> AllowingAnUnreleasedMigration(Action<WebApplicationBuilder> customize = null) =>
-        builder =>
-        {
-            builder.Services.AddSingleton<AllowUnreleasedMigration>();
-            customize?.Invoke(builder);
-        };
-
     protected async Task MigrateThenRunHost(Action<WebApplicationBuilder> customize = null)
     {
         await StopHost();
-        await ExpectExitCode(MigrateCommand.Run(Settings, AllowingAnUnreleasedMigration(customize)));
+        await ExpectExitCode(MigrateCommand.Run(Settings, customize));
         await RunHostUntilTheApiAnswers(customize);
     }
 
@@ -448,7 +436,7 @@ abstract class MigrationAcceptanceTest
 
         var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         hostCancellation = new CancellationTokenSource();
-        runningHost = RunCommand.Run(Settings, AllowingAnUnreleasedMigration(SignallingOnceStarted(started, customize)), hostCancellation.Token);
+        runningHost = RunCommand.Run(Settings, SignallingOnceStarted(started, customize), hostCancellation.Token);
 
         await WaitForEndpointSettingsResponse(TimeSpan.FromMinutes(2));
 

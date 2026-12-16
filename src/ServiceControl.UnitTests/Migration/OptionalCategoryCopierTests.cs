@@ -14,7 +14,6 @@ using Microsoft.Extensions.Time.Testing;
 using NUnit.Framework;
 using ServiceControl.Infrastructure.DomainEvents;
 using ServiceControl.Migration;
-using ServiceControl.Migration.Checks;
 using ServiceControl.Persistence.DataMigration;
 using ServiceControl.UnitTests.Migration.Fakes;
 using ServiceControl.UnitTests.Operations;
@@ -224,7 +223,7 @@ class OptionalCategoryCopierTests
 
         Assert.That(async () => await runs.NextRun(), Throws.Nothing, "a run that failed must not stop the copier answering the next wake");
         await copier.StopAsync(CancellationToken.None);
-        Assert.That(logger.Errors, Has.Count.EqualTo(2), "nothing registers AllowUnreleasedMigration, so each run with a started category fails and is logged");
+        Assert.That(logger.Errors, Has.Count.EqualTo(2), "nothing registers the settings or the migration target, so each run with a started category fails and is logged");
     }
 
     static async Task RunToTheEnd(ServiceProvider services, IMigrationSourceFactory sourceFactory, MigrationCopierCoordinator coordinator, ErrorLogger logger)
@@ -272,7 +271,6 @@ class OptionalCategoryCopierTests
                 .AddSingleton<IMigrationTarget>(Target)
                 .AddSingleton<IMigrationTargetReadiness>(Readiness)
                 .AddSingleton<TimeProvider>(Clock)
-                .AddSingleton<AllowUnreleasedMigration>()
                 .AddSingleton(new ServiceBus.Management.Infrastructure.Settings.Settings(transportType: "LearningTransport", storageType: "SQLServer", errorRetentionPeriod: TimeSpan.FromDays(10)))
                 .AddSingleton<ILogger<MigrationEngine>>(NullLogger<MigrationEngine>.Instance)
                 .AddSingleton<IDomainEvents>(DomainEvents)

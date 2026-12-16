@@ -15,7 +15,6 @@ using ServiceBus.Management.Infrastructure.Settings;
 using ServiceControl.Infrastructure.Api;
 using ServiceControl.Infrastructure.DomainEvents;
 using ServiceControl.Migration;
-using ServiceControl.Migration.Checks;
 using ServiceControl.Persistence.DataMigration;
 using ServiceControl.UnitTests.Migration.Fakes;
 using ServiceControl.UnitTests.Operations;
@@ -341,7 +340,7 @@ class OptionalCategoryCopyRunTests
             Cursor = "EventLogItem/40",
             CopiedCount = 40,
             SkippedCount = 2,
-            SkipReasons = new Dictionary<MigrationSkipReason, long> { [MigrationSkipReason.PastRetention] = 2 },
+            SkipReasons = new Dictionary<MigrationSkipReason, long> { [MigrationSkipReason.BlankGroupComment] = 2 },
             StartedAt = Start.UtcDateTime.AddHours(-1),
             LastError = "The RavenDB migration source could not be opened"
         });
@@ -789,7 +788,6 @@ class OptionalCategoryCopyRunTests
                 .AddSingleton<IMigrationTarget>(Target)
                 .AddSingleton<IMigrationTargetReadiness>(Readiness)
                 .AddSingleton<TimeProvider>(Clock)
-                .AddSingleton<AllowUnreleasedMigration>()
                 .AddSingleton(NewSettings())
                 .AddSingleton<ILogger<MigrationEngine>>(NullLogger<MigrationEngine>.Instance)
                 .AddSingleton<IDomainEvents>(DomainEvents)

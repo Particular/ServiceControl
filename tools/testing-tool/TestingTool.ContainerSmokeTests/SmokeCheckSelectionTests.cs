@@ -7,9 +7,9 @@ class SmokeCheckSelectionTests
 {
     static readonly IReadOnlyList<SmokeCheck> Checks =
     [
-        SmokeCheck.Manual("error-large-body", "e", "e"),
-        SmokeCheck.Manual("audit-large-body", "a", "a"),
-        SmokeCheck.Manual("other", "o", "o")
+        new("error-large-body", "e", "e", (_, _) => Task.CompletedTask),
+        new("audit-large-body", "a", "a", (_, _) => Task.CompletedTask),
+        new("other", "o", "o", (_, _) => Task.CompletedTask)
     ];
 
     static IEnumerable<string> Ids(string? commonStorage, params (string Key, string Value)[] env) =>

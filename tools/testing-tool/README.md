@@ -103,7 +103,7 @@ release-test scenarios can be kicked off manually by name:
 
 ### Smoke tests
 
-The **Smoke tests** tab runs an API-verified version of the functionality checklist in [docs/testing-scenarios.md](/docs/testing-scenarios.md). **Run all** executes the automated checks one after another, **Stop** cancels the run, and each row shows pending, running, passed, failed, canceled or manual with the observed detail. The run state lives in the tool, so reloading the page shows the current or last run.
+The **Smoke tests** tab runs automated checks for the API behavior covered by the [functionality checklist](/docs/testing-scenarios.md). **Run all** executes the checks one after another. **Stop** cancels the run. Each row shows its status (pending, running, passed, failed, or canceled) and any observed detail. The run state lives in the tool, so reloading the page shows the current or last run.
 
 Every check sends its own messages with a run identifier (`smoke-<8 hex digits>`) and reads the effect back through the ServiceControl APIs. A check matches only what it created: a custom check id, an endpoint name, a message id, a conversation id, a saga id or a failure group that contains the run identifier. Background load and leftovers from earlier runs cannot satisfy a check. An HTTP 202 alone never passes a check, and a transport error or an unexpected status fails the check with the reason. When ServiceControl reports incomplete cross-instance results (`X-Particular-Incomplete-Results`), the check keeps polling and names the missing instances in the timeout detail; data that matches the run identifier still passes. Checks run in order, and a failed check does not stop later checks. Each check attempts cleanup after completion, cancellation, or shutdown.
 
@@ -139,7 +139,7 @@ Limits of the automation:
 
 - The custom check, heartbeat, monitoring and redirect checks start real NServiceBus endpoints, each in its own host in the tool process, next to `TestingTool.Load`. They use the same transport, topology and serializer as the load endpoint, send failures to the same error queue, and handle only smoke messages. Their input addresses come from the transport (`ReceiveAddresses.MainReceiveAddress`), so SQL Server schema and catalog are included. Stopping a host, which a check does explicitly for the heartbeat and always at the end (before any API cleanup, so an unreachable ServiceControl cannot delay it), stops that endpoint and its plugins; it does not stop the tool or the load endpoint. It also does not delete the queues or tables the endpoint created: those run-scoped transport entities stay until the broker or database is torn down. The checks exercise the NServiceBus.CustomChecks, NServiceBus.Heartbeat and NServiceBus.Metrics.ServiceControl plugins.
 - The saga is a real saga in the tool endpoint with the NServiceBus.SagaAudit plugin and learning persistence in the temp folder, not a snapshot written by hand.
-- Rows marked manual are not automated: instance installation and upgrade, how ServicePulse renders custom checks, heartbeats, recoverability screens, search, the sequence diagram, the saga view and the monitoring graphs, the public integration events sample, chaos testing, and performance, load and stability testing. The API data behind the rendered views is verified by the automated rows above.
+- Use the [testing scenarios checklist](/docs/testing-scenarios.md) for manual checks such as installation, upgrades, and verifying what ServicePulse displays.
 
 API:
 
@@ -216,7 +216,7 @@ To test a specific ServiceControl image tag (e.g. a PR-based prerelease tag):
 aspire run tools/testing-tool/TestingTool.AppHost/TestingTool.AppHost.csproj -- --tag pr-1234
 ```
 
-To select a storage backend for the ServiceControl error instance (`RavenDb`,
+To select the storage for the ServiceControl error and audit instances (`RavenDb`,
 `SqlServer`, or `PostgreSql`; defaults to `RavenDb`):
 
 ```bash
@@ -236,16 +236,18 @@ separator) or `--name:value` (colon separator):
 
 | Flag | Default | Values | Description |
 |---|---|---|---|
-| `--storage` | `RavenDb` | `RavenDb`, `SqlServer`, `PostgreSql` | Storage backend for the ServiceControl error instance and for the audit instances |
+| `--storage` | `RavenDb` | `RavenDb`, `SqlServer`, `PostgreSql` | Storage backend for the ServiceControl error instance and for the audit instances. `SqlServer` and `PostgreSql` start a database container and register it with the storage API of `Particular.Aspire.Hosting.ServicePlatform`, without a RavenDB container. The error instance uses the default schema of the database, and the audit instances use `sc_audit` |
 | `--transport` | `RabbitMq` | `RabbitMq`, `SqlServer` | Transport shared by ServiceControl and the testing tool. `SqlServer` reuses the storage SQL Server container with a separate `Transport` database |
 | `--tag` | *(none — uses the current build's image)* | any image tag, e.g. `pr-1234` or `6.3.1` | Override the ServiceControl container image tag (useful for testing PR-based prereleases) |
 | `--error-ingestion-scale-unit` | `0` | non-negative integer | Number of additional error-ingestion-only scale-out instances to spin up alongside the primary error instance (each runs with `--error-ingestion-only`) |
-| `--audit-instances` | `0` | non-negative integer | Number of ServiceControl.Audit instances to add. They take the same `--storage` backend, report custom checks to the primary and export OTel to the collector |
-| `--azure-blob-body-storage` | *(none — uses file-system body storage)* | `"<connection string>"` | Store message bodies in Azure Blob Storage instead of the container file system. Applies only with `--storage:SqlServer` or `--storage:PostgreSql`. Quote the value because connection strings contain semicolons. The error instance and its scale-out units share the `error-bodies` container, and each audit instance gets its own `audit-bodies-<instance name>` container |
-| `--s3-body-storage` | *(none — uses file-system body storage)* | `<bucket name>` | Store message bodies in an S3 bucket instead of the container file system. Applies only with `--storage:SqlServer` or `--storage:PostgreSql`, and cannot be combined with `--azure-blob-body-storage`. Setup creates the bucket if it is missing and the credentials permit it. The error instance and its scale-out units share the `error-bodies/` key prefix, and each audit instance gets its own `audit-bodies-<instance name>/` prefix |
+| `--audit-instances` | `0` | non-negative integer | Number of ServiceControl.Audit instances to add. They take the same `--storage` backend, report custom checks to the primary and export OTel to the collector. With `SqlServer` or `PostgreSql` they share the `sc_audit` schema, so the error instance queries only the first of them, and all of them keep message bodies where the first one does |
+| `--azure-blob-body-storage` | *(none: a volume)* | `"<connection string>"` | Store message bodies in Azure Blob Storage instead of a volume. Applies only with `--storage:SqlServer` or `--storage:PostgreSql`. Quote the value because connection strings contain semicolons. The error instance and its scale-out units share the `error-bodies` container, and the audit instances share the `audit-bodies-audit0` container |
+| `--s3-body-storage` | *(none: a volume)* | `<bucket name>` | Store message bodies in an S3 bucket instead of a volume. Applies only with `--storage:SqlServer` or `--storage:PostgreSql`, and cannot be combined with `--azure-blob-body-storage`. Setup creates the bucket if it is missing and the credentials permit it. The error instance and its scale-out units share the `error-bodies/` key prefix, and the audit instances share the `audit-bodies-audit0/` prefix |
 | `--s3-region` | SDK default | region name, e.g. `eu-west-1` | Region for `--s3-body-storage`. Requires `--s3-body-storage` |
 | `--s3-service-url` | AWS | absolute `http` or `https` URL | S3-compatible endpoint, e.g. MinIO or LocalStack. The ServiceControl containers connect to it, so it must be reachable from inside a container. Requires `--s3-body-storage` |
 | `--s3-access-key-id`, `--s3-secret-access-key` | *(none — default AWS credential chain)* | key pair | Static credentials for `--s3-body-storage`. Set both or neither. Without them, the AWS default credential chain runs inside each container; the host's credentials are not forwarded. Static keys appear in the container environment |
+
+Without `--azure-blob-body-storage` or `--s3-body-storage`, SQL Server and PostgreSQL storage keep message bodies on a Docker volume that the Aspire package creates for each database schema and mounts at `/home/app` in the instances that use the schema. The volume stays after the run, as the database volume does.
 
 Pass static credentials explicitly, or omit both key options when the containers can use the AWS default credential chain:
 

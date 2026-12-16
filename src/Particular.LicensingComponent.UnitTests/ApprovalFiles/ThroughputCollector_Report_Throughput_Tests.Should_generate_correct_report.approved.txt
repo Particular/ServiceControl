@@ -145,7 +145,16 @@
         "UserIndicator": "NotNServiceBusEndpoint",
         "Scope": "",
         "ScopeHash": "",
-        "DailyThroughputFromBroker": [],
+        "DailyThroughputFromBroker": [
+          {
+            "DateUTC": "2024-04-24",
+            "MessageCount": 15
+          },
+          {
+            "DateUTC": "2024-04-25",
+            "MessageCount": 4
+          }
+        ],
         "DailyThroughputFromAudit": [],
         "DailyThroughputFromMonitoring": [],
         "DailyThroughputFromEndpoint": []
