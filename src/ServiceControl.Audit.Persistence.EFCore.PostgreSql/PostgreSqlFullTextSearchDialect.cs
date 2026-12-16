@@ -6,6 +6,8 @@ using ServiceControl.Audit.Persistence.EFCore.Infrastructure;
 
 class PostgreSqlFullTextSearchDialect : IFullTextSearchDialect
 {
+    public bool PagesSearchByKey => false;
+
     public IQueryable<AuditMessageEntity> Search(IQueryable<AuditMessageEntity> source, string searchTerms) =>
         source.Where(message =>
             EF.Functions.ToTsVector(FullTextSearchSql.Configuration,

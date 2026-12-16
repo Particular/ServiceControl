@@ -6,6 +6,8 @@ using ServiceControl.Audit.Persistence.EFCore.Infrastructure;
 
 class SqlServerFullTextSearchDialect : IFullTextSearchDialect
 {
+    public bool PagesSearchByKey => true;
+
     public IQueryable<AuditMessageEntity> Search(IQueryable<AuditMessageEntity> source, string searchTerms)
     {
         var searchCondition = ToPhrases(searchTerms);

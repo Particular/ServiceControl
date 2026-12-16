@@ -31,11 +31,11 @@ sealed class AuditDataStore(
 
     public Task<QueryResult<IList<MessagesView>>> QueryMessages(string searchParam, PagingInfo pagingInfo, SortInfo sortInfo, DateTimeRange? timeSentRange = null, CancellationToken cancellationToken = default) =>
         Page(messages => Search(messages, searchParam)
-            .FilterBySentTimeRange(timeSentRange), pagingInfo, sortInfo, cancellationToken);
+            .FilterBySentTimeRange(timeSentRange), pagingInfo, sortInfo, cancellationToken, isKeywordSearch: !string.IsNullOrWhiteSpace(searchParam));
 
     public Task<QueryResult<IList<MessagesView>>> QueryMessagesByReceivingEndpointAndKeyword(string endpoint, string keyword, PagingInfo pagingInfo, SortInfo sortInfo, DateTimeRange? timeSentRange = null, CancellationToken cancellationToken = default) =>
         Page(messages => Search(messages.Where(message => message.ReceivingEndpointName == endpoint), keyword)
-            .FilterBySentTimeRange(timeSentRange), pagingInfo, sortInfo, cancellationToken);
+            .FilterBySentTimeRange(timeSentRange), pagingInfo, sortInfo, cancellationToken, isKeywordSearch: !string.IsNullOrWhiteSpace(keyword));
 
     public Task<QueryResult<IList<MessagesView>>> QueryMessagesByReceivingEndpoint(bool includeSystemMessages, string endpointName, PagingInfo pagingInfo, SortInfo sortInfo, DateTimeRange? timeSentRange = null, CancellationToken cancellationToken = default) =>
         Page(messages => messages
@@ -176,17 +176,33 @@ sealed class AuditDataStore(
         Func<IQueryable<AuditMessageEntity>, IQueryable<AuditMessageEntity>> filter,
         PagingInfo pagingInfo,
         SortInfo sortInfo,
-        CancellationToken cancellationToken) =>
+        CancellationToken cancellationToken,
+        bool isKeywordSearch = false) =>
         ExecuteQueryWithDbContext(async (dbContext, token) =>
         {
             var messages = filter(dbContext.AuditMessages.AsNoTracking());
 
             var total = await messages.Take(TotalCountCap).LongCountAsync(token);
 
-            var rows = await messages
+            var page = messages
                 .Sort(sortInfo)
                 .Skip(pagingInfo.Offset)
-                .Take(pagingInfo.PageSize)
+                .Take(pagingInfo.PageSize);
+
+            if (isKeywordSearch && fullTextSearch.PagesSearchByKey && sortInfo?.Sort is null or "time_sent")
+            {
+                // The search predicate otherwise runs against the wide rows. Paging the keys first reads each page row once, by key.
+                page = page
+                    .Select(message => new { message.CreatedOn, message.Id })
+                    .Join(
+                        dbContext.AuditMessages.AsNoTracking(),
+                        key => new { key.CreatedOn, key.Id },
+                        message => new { message.CreatedOn, message.Id },
+                        (key, message) => message)
+                    .Sort(sortInfo);
+            }
+
+            var rows = await page
                 .ToMessageRows()
                 .ToListAsync(token);
 
