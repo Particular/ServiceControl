@@ -189,9 +189,9 @@ sealed class AuditDataStore(
                 .Skip(pagingInfo.Offset)
                 .Take(pagingInfo.PageSize);
 
-            if (isKeywordSearch && fullTextSearch.PagesSearchByKey && sortInfo?.Sort is null or "time_sent")
+            if (isKeywordSearch && fullTextSearch.PagesSearchByKey)
             {
-                // The search predicate otherwise runs against the wide rows. Paging the keys first reads each page row once, by key.
+                // Keep the response payload out of the sort so SQL Server can fetch it after paging.
                 page = page
                     .Select(message => new { message.CreatedOn, message.Id })
                     .Join(

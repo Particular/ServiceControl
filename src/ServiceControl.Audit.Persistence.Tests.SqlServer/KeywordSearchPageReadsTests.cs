@@ -9,7 +9,6 @@ namespace ServiceControl.Audit.Persistence.Tests
     using ServiceControl.Audit.Auditing.MessagesView;
     using ServiceControl.Audit.Infrastructure;
 
-    // A keyword search sorted by TimeSent pages by key, so the wide header payload is read only for the rows on the page.
     class KeywordSearchPageReadsTests : EFPersistenceTestFixture
     {
         [TestCase(false)]
@@ -19,14 +18,14 @@ namespace ServiceControl.Audit.Persistence.Tests
             await Seed();
 
             var page = new PagingInfo(page: 2, pageSize: PageSize);
-            var sort = new SortInfo("time_sent", "desc");
-            var result = withEndpoint
-                ? await MessagesViewStore.QueryMessagesByReceivingEndpointAndKeyword(Endpoint, Keyword, page, sort, cancellationToken: TestTimeoutCancellationToken)
-                : await MessagesViewStore.QueryMessages(Keyword, page, sort, cancellationToken: TestTimeoutCancellationToken);
-            var pageReads = await PageQueryReads();
+            var result = await Search(new SortInfo("time_sent", "desc"));
+            var pageReads = await PageQueryReads("TimeSent");
+            var byMessageType = await Search(new SortInfo("message_type", "desc"));
+            var messageTypePageReads = await PageQueryReads("MessageType");
 
-            // Matching rows are every hundredth row, newest first, so page 2 starts at match PageSize.
-            var expectedTimeSent = Enumerable.Range(PageSize, PageSize).Select(match => TimeSent.AddSeconds(-100 * match)).ToList();
+            // Matching rows are every hundredth row. TimeSent and MessageType sort in opposite directions.
+            var expectedTimeSent = Enumerable.Range(PageSize, PageSize).Select(match => TimeSent.AddSeconds(-100 * match));
+            var expectedByMessageType = Enumerable.Range((Rows / 100) - (2 * PageSize), PageSize).Reverse().Select(match => TimeSent.AddSeconds(-100 * match));
 
             using (Assert.EnterMultipleScope())
             {
@@ -35,7 +34,13 @@ namespace ServiceControl.Audit.Persistence.Tests
                 Assert.That(result.Results.Select(message => PaddingLength(message)), Has.All.EqualTo(PaddingSize));
                 Assert.That(pageReads, Is.Not.Empty, "The page query was not found in the plan cache.");
                 Assert.That(pageReads, Has.All.LessThan(MaxReads));
+                Assert.That(byMessageType.Results.Select(message => message.TimeSent), Is.EqualTo(expectedByMessageType));
+                Assert.That(messageTypePageReads, Is.Not.Empty, "The alternate sort did not page keys before joining the payload.");
             }
+
+            Task<QueryResult<IList<MessagesView>>> Search(SortInfo sort) => withEndpoint
+                ? MessagesViewStore.QueryMessagesByReceivingEndpointAndKeyword(Endpoint, Keyword, page, sort, cancellationToken: TestTimeoutCancellationToken)
+                : MessagesViewStore.QueryMessages(Keyword, page, sort, cancellationToken: TestTimeoutCancellationToken);
         }
 
         static int PaddingLength(MessagesView message) => message.Headers.Single(header => header.Key == "Padding").Value.Length;
@@ -49,8 +54,8 @@ namespace ServiceControl.Audit.Persistence.Tests
             await using var command = connection.CreateCommand();
             command.CommandText = $$"""
                 WITH n AS (SELECT TOP ({{Rows}}) ROW_NUMBER() OVER (ORDER BY (SELECT NULL)) - 1 AS i FROM sys.all_objects a CROSS JOIN sys.all_objects b)
-                INSERT [{{configuration.Schema}}].[AuditMessages] (CreatedOn, UniqueMessageId, TimeSent, ProcessedAt, IsSystemMessage, Status, ReceivingEndpointName, HeadersJson, BodyState, BodySize)
-                SELECT DATEADD(hour, -(i % 168), @sent), NEWID(), DATEADD(second, -i, @sent), DATEADD(second, -i, @sent), 0, 1, @endpoint,
+                INSERT [{{configuration.Schema}}].[AuditMessages] (CreatedOn, UniqueMessageId, TimeSent, ProcessedAt, MessageType, IsSystemMessage, Status, ReceivingEndpointName, HeadersJson, BodyState, BodySize)
+                SELECT DATEADD(hour, -(i % 168), @sent), NEWID(), DATEADD(second, -i, @sent), DATEADD(second, -i, @sent), RIGHT(CONCAT('00000', i), 5), 0, 1, @endpoint,
                        N'{"Padding": "' + REPLICATE(N'x', {{PaddingSize}}) + N'", "Order.Reference": "' + CASE WHEN i % 100 = 0 THEN @keyword ELSE N'other' END + N'"}', 0, 0
                 FROM n;
                 UPDATE STATISTICS [{{configuration.Schema}}].[AuditMessages] WITH FULLSCAN;
@@ -61,7 +66,7 @@ namespace ServiceControl.Audit.Persistence.Tests
             await command.ExecuteNonQueryAsync(TestTimeoutCancellationToken);
         }
 
-        async Task<List<long>> PageQueryReads()
+        async Task<List<long>> PageQueryReads(string sortColumn)
         {
             await using var connection = new SqlConnection(configuration.ConnectionString);
             await connection.OpenAsync(TestTimeoutCancellationToken);
@@ -72,8 +77,10 @@ namespace ServiceControl.Audit.Persistence.Tests
                 FROM sys.dm_exec_query_stats AS qs
                 CROSS APPLY sys.dm_exec_sql_text(qs.sql_handle) AS st
                 WHERE CHARINDEX(@table, st.text) > 0 AND CHARINDEX('CONTAINS', st.text) > 0 AND CHARINDEX('OFFSET', st.text) > 0
+                  AND CHARINDEX('INNER JOIN', st.text) > 0 AND CHARINDEX(@sort, st.text) > 0
                 """;
             command.Parameters.AddWithValue("@table", $"[{configuration.Schema}].[AuditMessages]");
+            command.Parameters.AddWithValue("@sort", $".[{sortColumn}] DESC");
 
             var reads = new List<long>();
             await using var reader = await command.ExecuteReaderAsync(TestTimeoutCancellationToken);
