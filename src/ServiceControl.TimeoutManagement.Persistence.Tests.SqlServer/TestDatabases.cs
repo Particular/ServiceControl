@@ -83,5 +83,5 @@ static class TestDatabases
 class StopTestDatabases
 {
     [OneTimeTearDown]
-    public Task Stop() => TestDatabases.Stop();
+    public static Task Stop() => TestDatabases.Stop();
 }
