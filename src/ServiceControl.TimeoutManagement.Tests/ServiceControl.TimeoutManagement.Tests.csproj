@@ -24,8 +24,11 @@
     <PackageReference Include="NUnit.Analyzers" />
     <PackageReference Include="NUnit3TestAdapter" />
     <PackageReference Include="Particular.Approvals" />
-    <PackageReference Include="Testcontainers.MsSql" />
-    <PackageReference Include="Testcontainers.PostgreSql" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Compile Include="..\ServiceControl.TimeoutManagement.Persistence.Tests\StoreHarness.cs" LinkBase="Shared" />
+    <Compile Include="..\ServiceControl.TimeoutManagement.Persistence.Tests\TimeoutStoreContractTests.cs" LinkBase="Shared" />
   </ItemGroup>
 
 </Project>

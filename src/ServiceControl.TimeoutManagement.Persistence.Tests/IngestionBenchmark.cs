@@ -130,15 +130,3 @@ abstract class IngestionBenchmark
             $"events_per_s={events.Count / clock.Elapsed.TotalSeconds:0} batch_ms_median={sorted[sorted.Length / 2]:0} batch_ms_p95={sorted[(int)(sorted.Length * 0.95)]:0} retries={store.IngestRetries}");
     }
 }
-
-[TestFixture]
-class SqlServerIngestionBenchmark : IngestionBenchmark
-{
-    protected override Task<StoreHarness> CreateHarness() => StoreHarness.SqlServer();
-}
-
-[TestFixture]
-class PostgreSqlIngestionBenchmark : IngestionBenchmark
-{
-    protected override Task<StoreHarness> CreateHarness() => StoreHarness.PostgreSql();
-}
