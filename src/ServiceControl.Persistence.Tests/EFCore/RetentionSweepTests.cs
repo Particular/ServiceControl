@@ -25,6 +25,7 @@ class RetentionSweepTests : ErrorIngestionTestBase
     readonly CancelAfterBatchDelete cancelAfterBatchDelete = new();
     readonly CancelDuringNextQuery cancelDuringNextQuery = new();
     readonly FailCheckpointReads failCheckpointReads = new();
+    readonly HoldSweep holdSweep = new();
 
     public RetentionSweepTests()
     {
@@ -35,6 +36,7 @@ class RetentionSweepTests : ErrorIngestionTestBase
             PersistenceTestsContext.InterceptDatabaseCommands(services, cancelAfterBatchDelete);
             PersistenceTestsContext.InterceptDatabaseCommands(services, cancelDuringNextQuery);
             PersistenceTestsContext.InterceptDatabaseCommands(services, failCheckpointReads);
+            PersistenceTestsContext.InterceptDatabaseCommands(services, holdSweep);
         };
     }
 
@@ -657,8 +659,11 @@ class RetentionSweepTests : ErrorIngestionTestBase
 
         EFSettings.ErrorRetentionPeriod = TimeSpan.FromDays(30);
 
+        // Against an empty database the sweep can finish before the status is read.
+        holdSweep.Arm();
         var second = await sweeper.TryStartManualSweep(null, null);
         var running = sweeper.GetStatus();
+        holdSweep.Release();
 
         await WaitForManualSweepToFinish();
 
@@ -758,6 +763,7 @@ class RetentionSweepTests : ErrorIngestionTestBase
         cancelAfterBatchDelete.Cancellation = null;
         cancelDuringNextQuery.Arm(null, null);
         failCheckpointReads.Armed = false;
+        holdSweep.Release();
     }
 
     [Test]
@@ -1056,6 +1062,42 @@ class RetentionSweepTests : ErrorIngestionTestBase
             }
 
             return base.ReaderExecutingAsync(command, eventData, result, cancellationToken);
+        }
+    }
+
+    // Holds the sweep at its first command after the checkpoint read until released.
+    class HoldSweep : DbCommandInterceptor
+    {
+        TaskCompletionSource gate;
+
+        public void Arm() => gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public void Release() => Interlocked.Exchange(ref gate, null)?.TrySetResult();
+
+        public override async ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result, CancellationToken cancellationToken = default)
+        {
+            await WaitIfHeld(command, cancellationToken);
+            return result;
+        }
+
+        public override async ValueTask<InterceptionResult<int>> NonQueryExecutingAsync(DbCommand command, CommandEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
+        {
+            await WaitIfHeld(command, cancellationToken);
+            return result;
+        }
+
+        public override async ValueTask<InterceptionResult<object>> ScalarExecutingAsync(DbCommand command, CommandEventData eventData, InterceptionResult<object> result, CancellationToken cancellationToken = default)
+        {
+            await WaitIfHeld(command, cancellationToken);
+            return result;
+        }
+
+        async Task WaitIfHeld(DbCommand command, CancellationToken cancellationToken)
+        {
+            if (!ReadsCheckpoints(command) && Volatile.Read(ref gate) is { } held)
+            {
+                await held.Task.WaitAsync(cancellationToken);
+            }
         }
     }
 
