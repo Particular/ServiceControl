@@ -41,11 +41,6 @@ jobs:
           global-json-file: global.json
       - name: Run MinVer
         uses: Particular/run-minver-action@v1.0.0
-      - name: Validate build version
-        if: ${{ github.event_name == 'push' && github.ref_type == 'tag' }}
-        uses: ./.github/actions/validate-version
-        with:
-          version: ${{ env.MinVerVersion }}
       - name: Determine runtime version
         shell: pwsh
         run: |

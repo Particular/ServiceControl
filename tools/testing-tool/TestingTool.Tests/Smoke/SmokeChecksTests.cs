@@ -39,7 +39,7 @@ public class SmokeChecksTests
     {
         try
         {
-            await checks.Create().Single(c => c.Id == id).Run!(context, CancellationToken.None);
+            await checks.Create().Single(c => c.Id == id).Run(context, CancellationToken.None);
         }
         finally
         {
