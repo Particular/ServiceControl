@@ -103,25 +103,41 @@ class ParkingTests
     }
 
     [Test]
-    public async Task Parking_is_bounded_by_size_and_reports_what_it_dropped()
+    public async Task Retention_bounds_parking_by_size_and_reports_what_it_dropped()
     {
         var limits = new ParkingLimits(4000, TimeSpan.FromDays(30));
-        var dropped = 0;
+        var droppedWhileParking = 0;
 
         for (var i = 0; i < 10; i++)
         {
-            dropped += await store.Park(Parked($"t{i}", size: 1000), limits, TestData.Now);
+            droppedWhileParking += await store.Park(Parked($"t{i}", size: 1000), limits, TestData.Now);
         }
+
+        var parkedBeforeRetention = (await store.GetSummary()).Count;
+        var retention = await store.RunRetention(PolicyWith(limits));
 
         var summary = await store.GetSummary();
         Assert.Multiple(() =>
         {
+            Assert.That(droppedWhileParking, Is.Zero);
+            Assert.That(parkedBeforeRetention, Is.EqualTo(10));
             Assert.That(summary.Bytes, Is.LessThanOrEqualTo(4000));
-            Assert.That(dropped, Is.GreaterThan(0));
-            Assert.That(summary.DroppedTotal, Is.EqualTo(dropped));
-            Assert.That(summary.Count + dropped, Is.EqualTo(10));
+            Assert.That(retention.ParkedDropped, Is.GreaterThan(0));
+            Assert.That(summary.DroppedTotal, Is.EqualTo(retention.ParkedDropped));
+            Assert.That(summary.Count + retention.ParkedDropped, Is.EqualTo(10));
         });
     }
+
+    static RetentionPolicy PolicyWith(ParkingLimits limits) => new()
+    {
+        NowUtc = TestData.Now,
+        HistoryRetention = TimeSpan.FromDays(14),
+        TerminalRetention = TimeSpan.FromDays(7),
+        TombstoneRetention = TimeSpan.FromDays(30),
+        OperationRetention = TimeSpan.FromDays(14),
+        InstanceRetention = TimeSpan.FromDays(30),
+        Parking = limits
+    };
 
     [Test]
     public async Task Parking_is_bounded_by_age()

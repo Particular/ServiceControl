@@ -442,7 +442,9 @@ public sealed class EfTimeoutManagementStore(ITimeoutsDbContextFactory contextFa
             await TrackInstance(message, cancellationToken).ConfigureAwait(false);
         }
 
-        return await EnforceParkingLimits(db, limits, nowUtc, cancellationToken).ConfigureAwait(false);
+        var dropped = await DropParkedOverAge(db, limits, nowUtc, cancellationToken).ConfigureAwait(false);
+        await AddDropped(db, dropped, cancellationToken).ConfigureAwait(false);
+        return dropped;
     }
 
     async Task TrackInstance(ParkedMessage message, CancellationToken cancellationToken)
@@ -465,10 +467,16 @@ public sealed class EfTimeoutManagementStore(ITimeoutsDbContextFactory contextFa
         await Ingest(batch, cancellationToken).ConfigureAwait(false);
     }
 
-    async Task<int> EnforceParkingLimits(TimeoutsDbContext db, ParkingLimits limits, DateTime nowUtc, CancellationToken cancellationToken)
+    async Task<int> DropParkedOverAge(TimeoutsDbContext db, ParkingLimits limits, DateTime nowUtc, CancellationToken cancellationToken)
     {
         var ageCutoff = nowUtc - limits.MaxAge;
-        var dropped = await db.Parked.Where(p => p.ReceivedUtc < ageCutoff).ExecuteDeleteAsync(cancellationToken).ConfigureAwait(false);
+        return await db.Parked.Where(p => p.ReceivedUtc < ageCutoff).ExecuteDeleteAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    // The byte budget is enforced by retention only, so a parked insert does not scan the whole table.
+    async Task<int> DropParkedOverBudget(TimeoutsDbContext db, ParkingLimits limits, CancellationToken cancellationToken)
+    {
+        var dropped = 0;
 
         // The newest messages that fit stay. The newest message stays even when it alone is over the limit, so the last event is never the one dropped.
         var threshold = await db.Database.SqlQueryRaw<long?>(dialect.Expand("""
@@ -484,16 +492,16 @@ public sealed class EfTimeoutManagementStore(ITimeoutsDbContextFactory contextFa
             dropped += await db.Parked.Where(p => p.Seq <= seq).ExecuteDeleteAsync(cancellationToken).ConfigureAwait(false);
         }
 
-        if (dropped > 0)
-        {
-            await AddDropped(db, dropped, cancellationToken).ConfigureAwait(false);
-        }
-
         return dropped;
     }
 
     async Task AddDropped(TimeoutsDbContext db, int dropped, CancellationToken cancellationToken)
     {
+        if (dropped == 0)
+        {
+            return;
+        }
+
         var updated = await db.ComponentState.Where(s => s.Key == ParkedDroppedKey)
             .ExecuteUpdateAsync(s => s.SetProperty(x => x.Value, x => x.Value + dropped), cancellationToken)
             .ConfigureAwait(false);
@@ -629,7 +637,9 @@ public sealed class EfTimeoutManagementStore(ITimeoutsDbContextFactory contextFa
         var tombstones = await Delete(db, "$Tombstones", "\"CreatedUtc\" < {0}", policy.NowUtc - policy.TombstoneRetention, batch, cancellationToken).ConfigureAwait(false);
         var operations = await Delete(db, "$Operations", "\"CreatedUtc\" < {0}", policy.NowUtc - policy.OperationRetention, batch, cancellationToken).ConfigureAwait(false);
         var instances = await Delete(db, "$Instances", "\"LastReceivedUtc\" < {0}", policy.NowUtc - policy.InstanceRetention, batch, cancellationToken).ConfigureAwait(false);
-        var parked = await EnforceParkingLimits(db, policy.Parking, policy.NowUtc, cancellationToken).ConfigureAwait(false);
+        var parked = await DropParkedOverAge(db, policy.Parking, policy.NowUtc, cancellationToken).ConfigureAwait(false);
+        parked += await DropParkedOverBudget(db, policy.Parking, cancellationToken).ConfigureAwait(false);
+        await AddDropped(db, parked, cancellationToken).ConfigureAwait(false);
 
         var more = history >= batch || terminal >= batch || tombstones >= batch || operations >= batch || instances >= batch;
         return new RetentionResult(history, terminal, tombstones, operations, instances, parked, more);
