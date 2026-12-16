@@ -5,7 +5,7 @@ using NUnit.Framework;
 public class CleanTransportDirectoryOnStartup
 {
     [OneTimeSetUp]
-    public void RemoveTransportDirectories()
+    public static void RemoveTransportDirectories()
     {
         var path = Path.Combine(Path.GetTempPath(), "ServiceControlTests", "TestTransport");
 

@@ -6,7 +6,7 @@ using NUnit.Framework;
 public class AppSettingsFixture
 {
     [OneTimeSetUp]
-    public void LoadAppSettings()
+    public static void LoadAppSettings()
     {
         var assemblyName = Assembly.GetExecutingAssembly().GetName();
         var configuration = ConfigurationManager.OpenExeConfiguration($"{assemblyName.Name}.dll");

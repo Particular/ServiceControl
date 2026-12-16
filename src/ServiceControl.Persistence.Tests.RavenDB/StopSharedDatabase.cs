@@ -8,6 +8,6 @@
     public class StopSharedDatabase
     {
         [OneTimeTearDown]
-        public async Task Teardown() => await SharedEmbeddedServer.Stop();
+        public static async Task Teardown() => await SharedEmbeddedServer.Stop();
     }
 }

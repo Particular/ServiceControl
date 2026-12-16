@@ -8,5 +8,5 @@ using Persistence.Tests;
 public class StopSharedPostgreSql
 {
     [OneTimeTearDown]
-    public async Task Teardown() => await PostgreSqlSharedContainer.Stop();
+    public static async Task Teardown() => await PostgreSqlSharedContainer.Stop();
 }
