@@ -12,7 +12,12 @@ This list is long but not exhaustive. Not every change needs every test.
 
 ## Functionality
 
-The **Smoke tests** tab of the [testing tool](../tools/testing-tool/README.md#smoke-tests) automates the API-level part of the custom checks, heartbeats, recoverability, audits, saga auditing, integration events and monitoring items below: it generates the messages and verifies the results through the ServiceControl APIs. The ServicePulse screens, the installation steps, the public integration events sample, chaos testing and performance testing stay manual.
+> [!Tip] 
+> This group of tests is now automated and can be run against container builds using:
+> 
+> * **[testing tool](../tools/testing-tool/README.md#smoke-tests):** using The **Smoke tests** tab.
+> * **[container-smoke-tests](https://github.com/Particular/ServiceControl/blob/master/.github/workflows/container-smoke-tests.yml) workflow:** Run this against a chosen tag from docker hub or GHCR.
+> * **Release workflow.** Automatically runs the `container-smoke-tests` workflow against the release build's GHCR tag.
 
 - [ ] Install and run ServiceControl Primary, Audit, and Monitoring instances
 - [ ] [Install the ServiceControl.SmokeTesting tool](https://github.com/Particular/ServiceControl.SmokeTest#installing)
