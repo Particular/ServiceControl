@@ -63,7 +63,7 @@ class SmokeTests
         } while (run.Running);
 
         var notPassed = run.Checks
-            .Where(c => c.Status is not (SmokeCheckStatus.Passed or SmokeCheckStatus.Manual))
+            .Where(c => c.Status != SmokeCheckStatus.Passed)
             .Select(c => $"{c.Id}: {c.Status} - {c.Detail}")
             .ToList();
 
