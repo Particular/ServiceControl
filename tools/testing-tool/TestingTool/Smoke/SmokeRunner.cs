@@ -89,7 +89,7 @@ public sealed class SmokeRunner(
     {
         try
         {
-            foreach (var state in states.Where(s => !s.Check.IsManual))
+            foreach (var state in states)
             {
                 if (current.Cancellation.IsCancellationRequested)
                 {
@@ -127,7 +127,7 @@ public sealed class SmokeRunner(
             timeoutSource.CancelAfter(timeout);
             try
             {
-                await state.Check.Run!(context, timeoutSource.Token);
+                await state.Check.Run(context, timeoutSource.Token);
                 (status, detail) = (SmokeCheckStatus.Passed, context.Detail);
             }
             catch (OperationCanceledException) when (current.Cancellation.IsCancellationRequested)
@@ -213,11 +213,11 @@ public sealed class SmokeRunner(
     sealed class CheckState(SmokeCheck check)
     {
         public SmokeCheck Check { get; } = check;
-        public SmokeCheckStatus Status { get; set; } = check.IsManual ? SmokeCheckStatus.Manual : SmokeCheckStatus.Pending;
+        public SmokeCheckStatus Status { get; set; } = SmokeCheckStatus.Pending;
         public string? Detail { get; set; }
         public TimeSpan? Duration { get; set; }
 
-        public void Reset() => (Status, Detail, Duration) = (Check.IsManual ? SmokeCheckStatus.Manual : SmokeCheckStatus.Pending, null, null);
+        public void Reset() => (Status, Detail, Duration) = (SmokeCheckStatus.Pending, null, null);
 
         public SmokeCheckInfo ToInfo() => new()
         {
