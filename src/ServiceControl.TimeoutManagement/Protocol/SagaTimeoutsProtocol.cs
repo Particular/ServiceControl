@@ -15,7 +15,7 @@ public static class SagaTimeoutsProtocol
         public const string TimeoutId = "NServiceBus.SagaTimeouts.TimeoutId";
         public const string TimeoutMessageId = "NServiceBus.SagaTimeouts.MessageId";
         public const string Routing = "NServiceBus.SagaTimeouts.Routing";
-        public const string Control = "NServiceBus.SagaTimeouts.Control";
+        public const string InfrastructureMessage = "NServiceBus.InfrastructureMessage";
         public const string EnclosedMessageTypes = "NServiceBus.EnclosedMessageTypes";
         public const string ContentType = "NServiceBus.ContentType";
         public const string MessageId = "NServiceBus.MessageId";

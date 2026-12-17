@@ -215,7 +215,7 @@ public class TimeoutCommandService(
         var headers = new Dictionary<string, string>
         {
             [Headers.Protocol] = Format(Latest),
-            [Headers.Control] = "true",
+            [Headers.InfrastructureMessage] = "true",
             [Headers.EnclosedMessageTypes] = messageType,
             [Headers.ContentType] = ControlContentType
         };

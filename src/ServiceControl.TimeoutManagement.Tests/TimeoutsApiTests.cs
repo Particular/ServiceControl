@@ -176,7 +176,7 @@ class TimeoutsApiTests
             Assert.That(sent.Destination, Is.EqualTo("Sales.control"));
             Assert.That(sent.Headers[SagaTimeoutsProtocol.Headers.EnclosedMessageTypes], Is.EqualTo(SagaTimeoutsProtocol.WireNames.CancelTimeout));
             Assert.That(sent.Headers[SagaTimeoutsProtocol.Headers.Protocol], Is.EqualTo("saga-timeouts/1.0"));
-            Assert.That(sent.Headers[SagaTimeoutsProtocol.Headers.Control], Is.EqualTo("true"));
+            Assert.That(sent.Headers[SagaTimeoutsProtocol.Headers.InfrastructureMessage], Is.EqualTo("true"));
             Assert.That(sent.Headers[SagaTimeoutsProtocol.Headers.ContentType], Is.EqualTo(SagaTimeoutsProtocol.ControlContentType));
             Assert.That(body.RootElement.GetProperty("operationId").GetString(), Is.EqualTo(accepted.OperationId));
             Assert.That(body.RootElement.GetProperty("expectedVersion").GetInt64(), Is.EqualTo(1));
