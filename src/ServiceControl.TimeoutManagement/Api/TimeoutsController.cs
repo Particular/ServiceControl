@@ -231,23 +231,9 @@ public class TimeoutsController(
                 : Conflict(new ConflictModel("versionMismatch", storedVersion, $"The stored version is {storedVersion}."));
         }, cancellationToken);
 
-    // Logged directly rather than through AuditedOperation, which records every result that does not throw as a success, so a 409 would read as one.
-    async Task<IActionResult> Audited(MessageActionKind kind, string resource, Func<CancellationToken, Task<IActionResult>> action, CancellationToken cancellationToken)
-    {
-        var user = userAccessor.Resolve(User);
-        var success = false;
-
-        try
-        {
-            var result = await action(cancellationToken);
-            success = result is IStatusCodeActionResult { StatusCode: >= 200 and < 300 };
-            return result;
-        }
-        finally
-        {
-            auditLog.Operation(user, kind, Permissions.TimeoutsManage, MessageActionScope.Single, resource, null, AuditOperationId(), success);
-        }
-    }
+    Task<IActionResult> Audited(MessageActionKind kind, string resource, Func<CancellationToken, Task<IActionResult>> action, CancellationToken cancellationToken) =>
+        auditLog.ApiOperation(userAccessor.Resolve(User), kind, Permissions.TimeoutsManage, MessageActionScope.Single, resource, null, AuditOperationId(),
+            action, result => result is IStatusCodeActionResult { StatusCode: >= 200 and < 300 }, cancellationToken);
 
     // The same operation id as the other audited actions: the request's TraceIdentifier, which is also the RequestId on its log lines.
     string AuditOperationId()
