@@ -19,8 +19,10 @@ It has its own endpoint identity and queue, its own settings group, its own sche
 
 | Host | What runs |
 | --- | --- |
-| Primary | The component next to everything else, unless `TimeoutManagement/Enabled` is `false`. |
-| `--timeout-management-only` | Only the component. See [primary instance scale-out](primary-instance-scale-out.md). |
+| Primary | The component next to everything else, unless `TimeoutManagement/Enabled` is `false`. It always serves the timeout API and advertises the timeout queue, and ServicePulse reaches timeout management only through it. |
+| `--timeout-management-only` | Only the component, as a worker that scales out ingestion. See [primary instance scale-out](primary-instance-scale-out.md). |
+
+Keep the component enabled in the primary, also when `--timeout-management-only` hosts do the ingestion. The primary is where ServicePulse learns the protocol endpoint, the routes and the timeout queue. With `TimeoutManagement/Enabled` set to `false` there, the primary serves no `/api/timeouts` routes and advertises no queue, and a `--timeout-management-only` host does not make up for it.
 
 The component starts only on a storage type whose persister names a `TimeoutManagementTypeName`. That is SQL Server and PostgreSQL. On other storage a primary logs why the component is inactive, advertises no timeout queue and serves no `/api/timeouts` routes, and `--timeout-management-only` refuses to start.
 
@@ -36,7 +38,7 @@ Every key is under `TimeoutManagement/` in the `ServiceControl` namespace.
 
 | Key | Default |
 | --- | --- |
-| `Enabled` | `true`. Ignored by the dedicated host. |
+| `Enabled` | `true`. Ignored by the dedicated host. Leave it `true` in the primary, which serves the timeout API and advertises the queue, see [hosting](#hosting). |
 | `Queue` | `<primary queue>.timeouts` |
 | `Database/ConnectionString` | The primary `Database/ConnectionString` |
 | `Database/Schema` | `timeouts` |

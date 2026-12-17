@@ -138,7 +138,7 @@ sealed class TimeoutManagementRuntime
     {
         if (!IsActive)
         {
-            logger.LogInformation("Timeout management is inactive: {Reason}. No timeout queue is advertised and /api/timeouts is not served", InactiveReason);
+            logger.LogInformation("Timeout management is inactive: {Reason}. No timeout queue is advertised and /api/timeouts is not served, so ServicePulse cannot use timeout management through this instance. Dedicated --timeout-management-only hosts do not replace it", InactiveReason);
         }
     }
 
