@@ -28,6 +28,8 @@ The component starts only on a storage type whose persister names a `TimeoutMana
 
 A host that starts activates the component only when that record exists. Otherwise the component is inactive: the host creates nothing, logs a warning with the reason, advertises no `TimeoutManagementQueue`, and removes the `/api/timeouts` routes, so `GET /api/timeouts/protocol` answers 404. The same holds when `TimeoutManagement/Enabled` is `false` and when the storage cannot store timeouts, where the log message is informational. `--timeout-management-only` refuses to start instead. The record is checked once, when the host is built, so a restart is needed after setup.
 
+The `timeout-ingestion` health check reports the receiver and the parked messages. It takes part in `/health/ready` on a `--timeout-management-only` host only, because ingesting is the work of that host. In the primary the component is optional, so a failing receiver does not make the primary unready. The check is still registered there, without the `ready` tag.
+
 The ingestion receiver is raw transport infrastructure, as the error ingestion receiver is, and not an NServiceBus endpoint with handlers. A handler pipeline takes one message at a time, and ingestion writes batches. Command dispatch uses the dispatcher of the same infrastructure.
 
 ## Settings
