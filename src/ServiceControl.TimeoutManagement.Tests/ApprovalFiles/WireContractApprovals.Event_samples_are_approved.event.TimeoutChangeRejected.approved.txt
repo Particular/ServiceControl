@@ -1,0 +1,16 @@
+NServiceBus.EnclosedMessageTypes: NServiceBus.SagaTimeouts.TimeoutChangeRejected
+NServiceBus.SagaTimeouts.Protocol: saga-timeouts/1.0
+
+{
+  "reason": "versionMismatch",
+  "requestedChange": "cancel",
+  "timeoutId": "0a1b2c3d4e5f60718293a4b5c6d7e8f9",
+  "version": 2,
+  "endpointName": "Sales",
+  "hostId": "6f1d3f0e-2c5b-4f55-9d41-0b7d0f7a9e11",
+  "sagaType": "Sales.OrderSaga",
+  "sagaId": "2f9c1a52-5d38-4a5b-8d0e-3b6d5a1c7e90",
+  "sentUtc": "2026-12-01T12:07:00\u002B00:00",
+  "controlQueue": "Sales.control",
+  "operationId": "op-3"
+}

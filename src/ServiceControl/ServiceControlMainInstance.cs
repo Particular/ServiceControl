@@ -6,6 +6,7 @@ namespace Particular.ServiceControl
     using global::ServiceControl.Migration;
     using global::ServiceControl.Monitoring;
     using global::ServiceControl.Recoverability;
+    using global::ServiceControl.TimeoutManagement;
 
     static class ServiceControlMainInstance
     {
@@ -17,7 +18,8 @@ namespace Particular.ServiceControl
             new HeartbeatMonitoringComponent(),
             new CustomChecksComponent(),
             new LicensingComponent(),
-            new MigrationComponent()
+            new MigrationComponent(),
+            new TimeoutManagementComponent()
         };
     }
 }

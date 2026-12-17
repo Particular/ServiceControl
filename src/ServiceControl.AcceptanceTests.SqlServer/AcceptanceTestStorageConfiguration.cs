@@ -29,6 +29,11 @@ public class AcceptanceTestStorageConfiguration : IAcceptanceTestStorageConfigur
         schemas.Add(schema);
         bodyStoragePaths.Add(bodyStoragePath);
 
+        // The timeout component keeps its own schema, so each test gets one of its own as well.
+        var timeoutSchema = $"sc_at_tm_{Guid.NewGuid():n}";
+        schemas.Add(timeoutSchema);
+        settings.TimeoutManagementCustomization = timeoutSettings => timeoutSettings with { Schema = timeoutSchema };
+
         settings.PersisterSpecificSettings = new SqlServerPersisterSettings
         {
             ConnectionString = connectionString,

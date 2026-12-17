@@ -31,6 +31,12 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- The timeout management component stores its data with the primary's database, so its persister ships in this folder -->
+    <ProjectReference Include="../ServiceControl.TimeoutManagement.Persistence.EFCore/ServiceControl.TimeoutManagement.Persistence.EFCore.csproj" />
+    <ProjectReference Include="../ServiceControl.TimeoutManagement.Persistence.EFCore.PostgreSql/ServiceControl.TimeoutManagement.Persistence.EFCore.PostgreSql.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
     <PackageReference Include="AWSSDK.RDS" />
     <!-- AWSSDK.Core loads it by name for web identity (EKS IRSA) and assume-role credentials -->
     <PackageReference Include="AWSSDK.SecurityToken" />

@@ -1,0 +1,9 @@
+NServiceBus.EnclosedMessageTypes: NServiceBus.SagaTimeouts.EndpointStarted
+NServiceBus.SagaTimeouts.Protocol: saga-timeouts/1.0
+
+{
+  "endpointName": "Sales",
+  "hostId": "6f1d3f0e-2c5b-4f55-9d41-0b7d0f7a9e11",
+  "sentUtc": "2026-12-01T12:00:00\u002B00:00",
+  "protocol": "saga-timeouts/1.0"
+}

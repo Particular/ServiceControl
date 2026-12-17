@@ -1,6 +1,6 @@
 # Primary instance scale-out
 
-Exactly one full primary instance runs against a database and its queues. A full instance is a primary started without `--error-ingestion-only`. Error ingestion scales out with `--error-ingestion-only` workers that run beside the full instance on SQL Server or PostgreSQL storage. [Scaling out error ingestion](https://docs.particular.net/servicecontrol/servicecontrol-instances/scaling-out-ingestion) is the public contract for workers. It calls the primary the Error instance. The reasoning is in [the scale-out decision](decisions/2026-10-09-primary-instance-scale-out.md).
+Exactly one full primary instance runs against a database and its queues. A full instance is a primary started without `--error-ingestion-only` or `--timeout-management-only`. Error ingestion scales out with `--error-ingestion-only` workers that run beside the full instance on SQL Server or PostgreSQL storage. Timeout management scales out separately with `--timeout-management-only` hosts, see below. [Scaling out error ingestion](https://docs.particular.net/servicecontrol/servicecontrol-instances/scaling-out-ingestion) is the public contract for workers. It calls the primary the Error instance. The reasoning is in [the scale-out decision](decisions/2026-10-09-primary-instance-scale-out.md).
 
 ## What a worker runs
 
@@ -13,6 +13,19 @@ Exactly one full primary instance runs against a database and its queues. A full
 
 The command refuses RavenDB storage, for the reason given in [the ingestion pipeline page](ingestion-pipeline.md).
 
+## What a timeout management host runs
+
+`TimeoutManagementOnlyCommand` builds a host from the [timeout management component](timeout-management.md) alone. It has no error store, no event log, no recoverability, heartbeat monitoring or integration events, and it serves only `/api/timeouts`, the permissions route and the health endpoints. The command sets `Settings.TimeoutManagementOnly`, which makes the component start even when `TimeoutManagement/Enabled` is false. It refuses to start on storage that has no timeout persister, and before `--setup --timeout-management-only` has finished.
+
+Several `--timeout-management-only` hosts, and any number of primaries that host the component, can share one database and one `<primary queue>.timeouts` queue. The component keeps no state outside the database:
+
+- Event ingestion. Hosts compete for messages on the timeout queue. A batch orders its timeouts by ID before it writes, and it applies an event only when its version and rank are greater than the stored pair, so concurrent batches converge on one state. History rows are keyed by timeout, version, event type and operation, and a repeated event adds nothing.
+- Operator requests. An operation row exists before the command leaves and the outcome event updates it by operation ID, so the host that sent a command need not be the host that receives its outcome.
+- Retention, partition maintenance and parked message replay. A host claims a named lease row, insert-if-absent or takeover of an expired lease, before it runs one of these jobs.
+- Endpoint protocol versions. Each instance row is written only when the event was sent later than the stored one, so a late event of one host does not overwrite a newer one of another.
+
+A deployment that runs a primary with the component and a dedicated host against the same queue splits the ingestion work between them. The component is not in the table below, because no part of it assumes a single process.
+
 ## What tolerates several processes
 
 Workers rely on these paths, and a new component can rely on them too:
@@ -23,6 +36,7 @@ Workers rely on these paths, and a new component can rely on them too:
 - Authentication. JWT bearer tokens need no cookie, session or data protection key ring.
 - Subscription, settings, custom check and known endpoint rows. Their upserts handle the insert race.
 - Message bodies in Azure Blob Storage, Amazon S3 or a shared file system mount. Bodies are immutable and keyed by message id.
+- Timeout management. Everything the [component](timeout-management.md) keeps is in its own schema, and its jobs take leases.
 
 ## What assumes a single full instance
 
@@ -51,4 +65,6 @@ A new hosted service, message handler or controller in the primary answers two q
 - Does it keep state that an API answer or a guard depends on? Then the state belongs in the database, or the component is added to the table on this page.
 - May a deployment run it only once? Then it checks `Settings.ErrorIngestionOnly` so that workers leave it out, and it goes in the same table.
 
-`When_hosting_error_ingestion_only` fails when a worker gains a hosted service that the test does not expect. The test runs with default settings, so it does not see a hosted service that only an opt-in setting registers.
+A component that has its own host, as timeout management has, answers a third question: does it reach into the error domain? It must not. It receives what it needs through an interface that the primary implements, and the dedicated host leaves that interface at its default.
+
+`When_hosting_error_ingestion_only` fails when a worker gains a hosted service that the test does not expect. `When_hosting_timeout_management_only` does the same for the timeout host and also fails when a service of the error domain appears in its container. The test runs with default settings, so it does not see a hosted service that only an opt-in setting registers.

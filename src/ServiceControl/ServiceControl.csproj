@@ -25,6 +25,7 @@
     <ProjectReference Include="..\ServiceControl.Persistence\ServiceControl.Persistence.csproj" />
     <ProjectReference Include="..\ServiceControl.Transports\ServiceControl.Transports.csproj" />
     <ProjectReference Include="..\ServiceControl.Hosting\ServiceControl.Hosting.csproj" />
+    <ProjectReference Include="..\ServiceControl.TimeoutManagement\ServiceControl.TimeoutManagement.csproj" />
   </ItemGroup>
 
   <ItemGroup>
@@ -75,6 +76,7 @@
     <InternalsVisibleTo Include="ServiceControl.Persistence.Tests.PostgreSql" />
     <InternalsVisibleTo Include="ServiceControl.Persistence.Tests.RavenDB" />
     <InternalsVisibleTo Include="ServiceControl.Persistence.Tests.SqlServer" />
+    <InternalsVisibleTo Include="ServiceControl.TimeoutManagement.Tests" />
     <InternalsVisibleTo Include="ServiceControl.UnitTests" />
   </ItemGroup>
 

@@ -3,6 +3,7 @@
   "DisplayName": "PostgreSQL",
   "Description": "PostgreSQL ServiceControl persister",
   "AssemblyName": "ServiceControl.Persistence.EFCore.PostgreSql",
+  "TimeoutManagementTypeName": "ServiceControl.TimeoutManagement.Persistence.EFCore.PostgreSql.PostgreSqlTimeoutManagementPersistenceConfiguration, ServiceControl.TimeoutManagement.Persistence.EFCore.PostgreSql",
   "TypeName": "ServiceControl.Persistence.EFCore.PostgreSql.PostgreSqlPersistenceConfiguration, ServiceControl.Persistence.EFCore.PostgreSql",
   "Settings": [
     {

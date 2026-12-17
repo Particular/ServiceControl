@@ -69,6 +69,7 @@
   "IngestErrorMessages": true,
   "RunRetryProcessor": true,
   "ErrorIngestionOnly": false,
+  "TimeoutManagementOnly": false,
   "ErrorRetentionPeriod": "10.00:00:00",
   "EventsRetentionPeriod": "14.00:00:00",
   "InstanceName": "Particular.ServiceControl",
