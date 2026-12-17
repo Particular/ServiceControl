@@ -1,6 +1,8 @@
 namespace ServiceControl.TimeoutManagement.Tests;
 
 using System;
+using System.Collections.Generic;
+using System.Threading;
 using System.Text;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -45,6 +47,67 @@ class ParkingTests
         };
     }
 
+    static async Task RunReplay(ParkedMessageReplayService replay)
+    {
+        await replay.StartAsync(CancellationToken.None);
+        await replay.ExecuteTask;
+    }
+
+    [Test]
+    public async Task Replay_does_not_hold_up_the_host_start()
+    {
+        var gate = new TaskCompletionSource();
+        var parked = new BlockingParkedStore(store, gate.Task);
+        var replay = new ParkedMessageReplayService(store, parked, store, time, NullLogger<ParkedMessageReplayService>.Instance);
+
+        await replay.StartAsync(CancellationToken.None);
+
+        Assert.That(replay.ExecuteTask.IsCompleted, Is.False, "StartAsync returned while the replay is still waiting on the store");
+
+        gate.SetResult();
+        await replay.ExecuteTask;
+        await replay.StopAsync(CancellationToken.None);
+    }
+
+    [Test]
+    public async Task Replay_failure_is_logged_and_does_not_fault_the_service()
+    {
+        var parked = new BlockingParkedStore(store, Task.FromException(new InvalidOperationException("store is down")));
+        var replay = new ParkedMessageReplayService(store, parked, store, time, NullLogger<ParkedMessageReplayService>.Instance);
+
+        await replay.StartAsync(CancellationToken.None);
+
+        Assert.That(async () => await replay.ExecuteTask, Throws.Nothing);
+    }
+
+    [Test]
+    public async Task Replay_stops_quietly_when_the_host_stops()
+    {
+        var parked = new BlockingParkedStore(store, new TaskCompletionSource().Task);
+        var replay = new ParkedMessageReplayService(store, parked, store, time, NullLogger<ParkedMessageReplayService>.Instance);
+
+        await replay.StartAsync(CancellationToken.None);
+        await replay.StopAsync(CancellationToken.None);
+
+        // Stopping before the host got to run the replay leaves the task canceled. Either way it must not fault.
+        Assert.That(replay.ExecuteTask.IsFaulted, Is.False);
+    }
+
+    sealed class BlockingParkedStore(IParkedMessageStore inner, Task gate) : IParkedMessageStore
+    {
+        public Task<int> Park(ParkedMessage message, ParkingLimits limits, DateTime nowUtc, CancellationToken cancellationToken = default) => inner.Park(message, limits, nowUtc, cancellationToken);
+
+        public async Task<ParkedSummary> GetSummary(CancellationToken cancellationToken = default)
+        {
+            await gate.WaitAsync(cancellationToken);
+            return await inner.GetSummary(cancellationToken);
+        }
+
+        public Task<IReadOnlyList<ParkedMessage>> Get(long afterSeq, int take, CancellationToken cancellationToken = default) => inner.Get(afterSeq, take, cancellationToken);
+
+        public Task Remove(IReadOnlyCollection<long> seqs, CancellationToken cancellationToken = default) => inner.Remove(seqs, cancellationToken);
+    }
+
     [Test]
     public async Task Replay_applies_messages_this_version_understands_and_removes_them()
     {
@@ -52,7 +115,7 @@ class ParkingTests
         await store.Park(Parked("t1"), Limits, TestData.Now);
         var replay = new ParkedMessageReplayService(store, store, store, time, NullLogger<ParkedMessageReplayService>.Instance);
 
-        await replay.StartAsync();
+        await RunReplay(replay);
 
         Assert.Multiple(async () =>
         {
@@ -68,7 +131,7 @@ class ParkingTests
         await store.Park(future, Limits, TestData.Now);
         var replay = new ParkedMessageReplayService(store, store, store, time, NullLogger<ParkedMessageReplayService>.Instance);
 
-        await replay.StartAsync();
+        await RunReplay(replay);
 
         Assert.Multiple(async () =>
         {
@@ -84,7 +147,7 @@ class ParkingTests
         await store.Park(Parked("t1"), Limits, TestData.Now);
         var replay = new ParkedMessageReplayService(store, store, store, time, NullLogger<ParkedMessageReplayService>.Instance);
 
-        await replay.StartAsync();
+        await RunReplay(replay);
 
         // Version 2 arrived first, so a replay that did not order by version would let version 1 overwrite it.
         Assert.That((await store.Get("t1", TimeSpan.Zero, TestData.Now))!.Summary.Version, Is.EqualTo(2));
@@ -97,7 +160,7 @@ class ParkingTests
         await store.TryAcquireLease(ParkedMessageReplayService.LeaseName, "other-host", TimeSpan.FromMinutes(5), TestData.Now);
         var replay = new ParkedMessageReplayService(store, store, store, time, NullLogger<ParkedMessageReplayService>.Instance);
 
-        await replay.StartAsync();
+        await RunReplay(replay);
 
         Assert.That((await store.GetSummary()).Count, Is.EqualTo(1));
     }
