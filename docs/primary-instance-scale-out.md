@@ -17,6 +17,8 @@ The command refuses RavenDB storage, for the reason given in [the ingestion pipe
 
 `TimeoutManagementOnlyCommand` builds a host from the [timeout management component](timeout-management.md) alone. It has no error store, no event log, no recoverability, heartbeat monitoring or integration events, and it serves only `/api/timeouts`, the permissions route and the health endpoints. The command sets `Settings.TimeoutManagementOnly`, which makes the component start even when `TimeoutManagement/Enabled` is false. It refuses to start on storage that has no timeout persister, and before `--setup --timeout-management-only` has finished.
 
+The timeout API for ServicePulse always lives in the primary, which advertises the timeout queue. `--timeout-management-only` hosts are workers that scale out the processing of incoming timeout events. The primary has to keep the component enabled, because `TimeoutManagement/Enabled=false` there removes the routes and the advertised queue for everyone.
+
 Several `--timeout-management-only` hosts, and any number of primaries that host the component, can share one database and one `<primary queue>.timeouts` queue. The component keeps no state outside the database:
 
 - Event ingestion. Hosts compete for messages on the timeout queue. A batch orders its timeouts by ID before it writes, and it applies an event only when its version and rank are greater than the stored pair, so concurrent batches converge on one state. History rows are keyed by timeout, version, event type and operation, and a repeated event adds nothing.
