@@ -18,6 +18,7 @@ namespace ServiceControl.AcceptanceTests.Timeouts
     using ServiceControl.Connection;
     using ServiceControl.Hosting.Commands;
     using ServiceControl.Infrastructure;
+    using ServiceControl.Infrastructure.Auth;
     using ServiceControl.Persistence;
     using ServiceControl.TimeoutManagement;
     using ServiceControl.TimeoutManagement.Persistence;
@@ -41,6 +42,7 @@ namespace ServiceControl.AcceptanceTests.Timeouts
                 {
                     Assert.That(host.Services.GetService<IMessageSession>(), Is.Null, "the host must not run an NServiceBus endpoint");
                     Assert.That(host.Services.GetService<ITimeoutManagementStore>(), Is.Not.Null);
+                    Assert.That(host.Services.GetService<IMessageActionAuditLog>(), Is.Not.Null, "timeout actions are audited");
                     Assert.That(host.Services.GetService<IFailedMessageQueryDataStore>(), Is.Null, "the host must not open the error store");
                     Assert.That(host.Services.GetService<IRetentionSweeper>(), Is.Null);
 
