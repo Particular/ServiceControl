@@ -69,7 +69,7 @@ namespace ServiceControl.Hosting.Commands
             services.AddStartupChecks();
             services.AddHttpLogging();
 
-            hostBuilder.AddTimeoutManagement(runtime.TimeoutSettings, runtime.Persistence);
+            hostBuilder.AddTimeoutManagement(runtime.TimeoutSettings, runtime.Persistence, isDedicatedHost: true);
             hostBuilder.AddTimeoutManagementApi(settings.CorsSettings);
 
             if (WindowsServiceHelpers.IsWindowsService())

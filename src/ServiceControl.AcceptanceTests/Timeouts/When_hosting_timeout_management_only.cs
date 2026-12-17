@@ -7,6 +7,7 @@ namespace ServiceControl.AcceptanceTests.Timeouts
     using System.Threading.Tasks;
     using Microsoft.AspNetCore.Mvc;
     using Microsoft.Extensions.DependencyInjection;
+    using Microsoft.Extensions.Diagnostics.HealthChecks;
     using Microsoft.Extensions.Options;
     using Microsoft.Extensions.Hosting;
     using Microsoft.Extensions.Logging;
@@ -43,6 +44,8 @@ namespace ServiceControl.AcceptanceTests.Timeouts
                     Assert.That(host.Services.GetService<ITimeoutManagementStore>(), Is.Not.Null);
                     Assert.That(host.Services.GetService<IFailedMessageQueryDataStore>(), Is.Null, "the host must not open the error store");
                     Assert.That(host.Services.GetService<IRetentionSweeper>(), Is.Null);
+                    Assert.That(host.Services.GetRequiredService<IOptions<HealthCheckServiceOptions>>().Value.Registrations
+                        .Single(r => r.Name == "timeout-ingestion").Tags, Does.Contain("ready"), "a failing receiver makes the dedicated host unready");
 
                     Assert.That(hostedServices, Is.EquivalentTo(ExpectedHostedServices),
                         "the set of hosted services in the timeout management only host changed. Every one of these runs on every "
@@ -97,6 +100,10 @@ namespace ServiceControl.AcceptanceTests.Timeouts
                 Assert.That(hostBuilder.Services.Any(d => d.ServiceType == typeof(ITimeoutManagementStore)), Is.True);
                 Assert.That(hostBuilder.Services.Any(d => d.ServiceType == typeof(IProvidePlatformConnectionDetails)), Is.True);
             }
+
+            using var provider = hostBuilder.Services.BuildServiceProvider();
+            Assert.That(provider.GetRequiredService<IOptions<HealthCheckServiceOptions>>().Value.Registrations
+                .Single(r => r.Name == "timeout-ingestion").Tags, Does.Not.Contain("ready"), "a failing receiver must not make the primary unready");
         }
 
         [Test]

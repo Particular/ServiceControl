@@ -11,12 +11,20 @@ using ServiceControl.TimeoutManagement.Retention;
 
 public static class TimeoutManagementServiceCollectionExtensions
 {
+    internal const string ReadyTag = "ready";
+
     /// <summary>
     /// Adds the timeout component to a host: its storage, API parts and background work. The primary and the
-    /// <c>--timeout-management-only</c> host both call this, and nothing else in the component depends on which
-    /// of them it runs in.
+    /// <c>--timeout-management-only</c> host both call this.
     /// </summary>
-    public static void AddTimeoutManagement(this IHostApplicationBuilder hostBuilder, TimeoutManagementSettings settings, ITimeoutManagementPersistence persistence)
+    /// <param name="hostBuilder">The host to add the component to.</param>
+    /// <param name="settings">The settings of the component.</param>
+    /// <param name="persistence">The storage of the component.</param>
+    /// <param name="isDedicatedHost">
+    /// Whether the host exists to run the component, as <c>--timeout-management-only</c> does. Only then does a failing receiver make
+    /// the host unready. The component is optional in the primary, so a fault of it must not take the primary out of rotation.
+    /// </param>
+    public static void AddTimeoutManagement(this IHostApplicationBuilder hostBuilder, TimeoutManagementSettings settings, ITimeoutManagementPersistence persistence, bool isDedicatedHost = false)
     {
         ArgumentNullException.ThrowIfNull(settings);
         ArgumentNullException.ThrowIfNull(persistence);
@@ -40,8 +48,9 @@ public static class TimeoutManagementServiceCollectionExtensions
 
         services.TryAddEnumerable(ServiceDescriptor.Singleton<ICustomCheck, ParkedMessagesCustomCheck>());
 
-        // The tag is the one ServiceControl's readiness endpoint selects.
-        services.AddHealthChecks().AddCheck<TimeoutManagementHealthCheck>("timeout-ingestion", tags: ["ready"]);
+        // The tag is the one ServiceControl's readiness endpoint selects. Without it the check is still registered, but only
+        // a dedicated host answers readiness for the component.
+        services.AddHealthChecks().AddCheck<TimeoutManagementHealthCheck>("timeout-ingestion", tags: isDedicatedHost ? [ReadyTag] : []);
     }
 
     /// <summary>Adds what setup needs: the storage installer. The queue is provisioned by the host.</summary>
