@@ -10,7 +10,8 @@ using Microsoft.Extensions.Logging;
 using ServiceControl.TimeoutManagement.Persistence;
 
 /// <summary>
-/// Replays parked messages when the host starts, before the receiver does. A message that this version understands goes
+/// Replays parked messages in the background after the host starts, so a large backlog never delays the host, the primary's API included.
+/// The replay and the receiver can run at the same time. A message that this version understands goes
 /// through the regular ingestion and leaves the parking table, in the order it was received. A message that still needs a later
 /// version stays. Events that arrive late are safe because every event carries a version.
 /// </summary>
@@ -19,12 +20,32 @@ sealed class ParkedMessageReplayService(
     IParkedMessageStore parkedStore,
     ITimeoutMaintenanceStore maintenanceStore,
     TimeProvider timeProvider,
-    ILogger<ParkedMessageReplayService> logger) : IHostedService
+    ILogger<ParkedMessageReplayService> logger) : BackgroundService
 {
     internal const string LeaseName = "parked-replay";
     const int PageSize = 100;
 
-    public async Task StartAsync(CancellationToken cancellationToken = default)
+    protected override async Task ExecuteAsync(CancellationToken cancellationToken = default)
+    {
+        // Hand control back to the host at once, so not even the first store call runs inside StartAsync.
+        await Task.Yield();
+
+        try
+        {
+            await ReplayUnderLease(cancellationToken).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            // The host is stopping. What is still parked is replayed at the next start.
+        }
+        catch (Exception e)
+        {
+            // A failed replay must not stop the host. The messages stay parked and the next start replays them.
+            logger.LogError(e, "Replaying parked timeout messages failed. They stay parked until the next start");
+        }
+    }
+
+    async Task ReplayUnderLease(CancellationToken cancellationToken)
     {
         var summary = await parkedStore.GetSummary(cancellationToken).ConfigureAwait(false);
 
@@ -51,8 +72,6 @@ sealed class ParkedMessageReplayService(
             await maintenanceStore.ReleaseLease(LeaseName, owner, CancellationToken.None).ConfigureAwait(false);
         }
     }
-
-    public Task StopAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
 
     internal async Task Replay(long parkedCount, CancellationToken cancellationToken = default)
     {
