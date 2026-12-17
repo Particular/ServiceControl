@@ -72,4 +72,29 @@ public static class MessageActionAuditLogExtensions
             auditLog.Operation(user, kind, permission, scope, resource, count, operationId, success);
         }
     }
+
+    /// <summary>
+    /// Executes an API action and records the operation-level audit entry. Unlike <see cref="AuditedOperation{T}"/>,
+    /// which records every result that does not throw as a success, the outcome is decided by
+    /// <paramref name="isSuccess"/> from the returned result, so a rejected request such as a 409 version
+    /// conflict is recorded as a failure. A thrown exception, including cancellation, is also recorded as a
+    /// failure and rethrown.
+    /// </summary>
+    public static async Task<T> ApiOperation<T>(this IMessageActionAuditLog auditLog, AuditUser user,
+        MessageActionKind kind, string permission, MessageActionScope scope, string? resource,
+        int? count, string operationId, Func<CancellationToken, Task<T>> action, Func<T, bool> isSuccess,
+        CancellationToken cancellationToken = default)
+    {
+        var success = false;
+        try
+        {
+            var result = await action(cancellationToken).ConfigureAwait(false);
+            success = isSuccess(result);
+            return result;
+        }
+        finally
+        {
+            auditLog.Operation(user, kind, permission, scope, resource, count, operationId, success);
+        }
+    }
 }
