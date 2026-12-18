@@ -14,7 +14,6 @@ namespace ServiceControl.Audit.Persistence.Tests
     using ServiceControl.Audit.Persistence.EFCore.Implementation;
     using ServiceControl.Audit.Persistence.EFCore.Infrastructure;
     using ServiceControl.Audit.Persistence.EFCore.Infrastructure.Metrics;
-    using ServiceControl.SagaAudit;
 
     class EFRetentionMetricsTests : EFPersistenceTestFixture
     {
@@ -200,14 +199,6 @@ namespace ServiceControl.Audit.Persistence.Tests
                 Assert.That(whileLocked, Is.False);
                 Assert.That(recorded.RecordedAnything(), Is.True, "the recorder sees nothing at all, so the first assertion proves nothing");
             }
-        }
-
-        async Task IngestSagaSnapshot()
-        {
-            await using var unitOfWork = await StartAuditUnitOfWork(1);
-            await unitOfWork.RecordSagaSnapshot(new SagaSnapshot { SagaId = Guid.NewGuid(), Status = SagaStateChangeStatus.New });
-            await unitOfWork.Complete();
-            await configuration.CompleteDBOperation();
         }
 
         RecordedAuditRetentionMetrics Listen() => new(ServiceProvider.GetRequiredService<IMeterFactory>());

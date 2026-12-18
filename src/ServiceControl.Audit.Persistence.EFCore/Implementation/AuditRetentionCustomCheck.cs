@@ -1,52 +1,62 @@
 namespace ServiceControl.Audit.Persistence.EFCore.Implementation;
 
+using Microsoft.Extensions.DependencyInjection;
 using NServiceBus.CustomChecks;
+using ServiceControl.Audit.Persistence.EFCore.Abstractions;
+using ServiceControl.Audit.Persistence.EFCore.DbContexts;
+using ServiceControl.Audit.Persistence.EFCore.Infrastructure;
+using ServiceControl.Audit.Persistence.EFCore.Infrastructure.Metrics;
 
-class AuditRetentionCustomCheck(AuditRetentionCustomCheck.State state)
+class AuditRetentionCustomCheck(
+    IServiceScopeFactory scopeFactory,
+    IAuditPartitionManager partitions,
+    EFPersisterSettings settings,
+    TimeProvider timeProvider,
+    AuditRetentionCustomCheck.State state)
     : CustomCheck("Audit retention", "ServiceControl.Audit Health", TimeSpan.FromHours(1))
 {
-    public override Task<CheckResult> PerformCheck(CancellationToken cancellationToken = default)
-    {
-        var (consecutiveFailedSweeps, lastFailure) = state.Current;
+    public static readonly TimeSpan Tolerance = TimeSpan.FromHours(3);
 
-        return Task.FromResult(consecutiveFailedSweeps < 3
-            ? CheckResult.Pass
-            : CheckResult.Failed($"The last {consecutiveFailedSweeps} audit retention sweeps failed. Last failure: {lastFailure}. See https://docs.particular.net/servicecontrol/troubleshooting for guidance on resolving the issue."));
+    public override async Task<CheckResult> PerformCheck(CancellationToken cancellationToken = default)
+    {
+        await using var scope = scopeFactory.CreateAsyncScope();
+        var dbContext = scope.ServiceProvider.GetRequiredService<AuditDbContext>();
+
+        var overdueBefore = AuditHours.Truncate(timeProvider.GetUtcNow().UtcDateTime - settings.AuditRetentionPeriod - Tolerance);
+
+        List<string> overdue = [];
+        foreach (var entity in Entities)
+        {
+            if (await partitions.OldestExpired(dbContext, entity, overdueBefore, cancellationToken) is { } oldest)
+            {
+                overdue.Add($"{entity} from {oldest:u}");
+            }
+        }
+
+        if (overdue.Count == 0)
+        {
+            return CheckResult.Pass;
+        }
+
+        var cause = state.LastFailure is { } lastFailure
+            ? $"Last sweep failure: {lastFailure}."
+            : "No sweep failed since this instance started, so the sweep removes rows slower than they expire or did not complete yet.";
+
+        return CheckResult.Failed(
+            $"Audit retention is behind. Rows stay more than {Tolerance.TotalHours:0} hours after the retention period of {settings.AuditRetentionPeriod} ended for them: {string.Join(", ", overdue)}. " +
+            $"The database grows while this continues. {cause} See https://docs.particular.net/servicecontrol/troubleshooting for guidance on resolving the issue.");
     }
+
+    static readonly AuditRetentionEntity[] Entities = Enum.GetValues<AuditRetentionEntity>();
 
     internal class State
     {
-        readonly object gate = new();
-        int consecutiveFailedSweeps;
-        string? lastFailure;
+        volatile string? lastFailure;
 
-        public (int ConsecutiveFailedSweeps, string? LastFailure) Current
-        {
-            get
-            {
-                lock (gate)
-                {
-                    return (consecutiveFailedSweeps, lastFailure);
-                }
-            }
-        }
+        public string? LastFailure => lastFailure;
 
-        public void SweepSucceeded()
-        {
-            lock (gate)
-            {
-                consecutiveFailedSweeps = 0;
-                lastFailure = null;
-            }
-        }
+        public void SweepSucceeded() => lastFailure = null;
 
-        public void SweepFailed(string reason)
-        {
-            lock (gate)
-            {
-                consecutiveFailedSweeps++;
-                lastFailure = reason;
-            }
-        }
+        public void SweepFailed(string reason) => lastFailure = reason;
     }
 }
