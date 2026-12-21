@@ -73,6 +73,7 @@ for (int i = 0; i < auditInstanceCount; i++)
 
 // --- Testing tool ---
 builder.AddDotnetProject("testing-tool", "../TestingTool/TestingTool.csproj")
+    .WithSagaTimeoutsPersistence()
     .WithParticularPlatform(platform)
     .WithEnvironment("TestingTool__ServiceControlApiUrl", primaryErrorInstance.GetEndpoint("http"))
     .WithEnvironment("TestingTool__MonitoringApiUrl", monitoringInstance.GetEndpoint("http"))

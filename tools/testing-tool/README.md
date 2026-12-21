@@ -10,7 +10,7 @@ The tool runs an NServiceBus endpoint (`TestingTool.Load`) that sends messages
 through a handler which fails based on the active scenario. Failed messages are routed to the
 `error` queue for ServiceControl to ingest. Each scenario throws a real exception type
 from its own method, so ServiceControl's default grouping (exception type + first stack frame)
-puts each failure shape in its own group, and immediate retries are disabled so groups stay clean. Six scenarios are built in:
+puts each failure shape in its own group, and immediate retries are disabled so groups stay clean. Six scenarios are built in, plus the [saga timeouts scenario](#saga-timeouts-scenario), which sends no failures:
 
 | Scenario | Category | Failure shape |
 |---|---|---|
@@ -61,6 +61,18 @@ Jobs do not auto-start; start them from the UI (or `/api/jobs`) when needed. Con
 
 All telemetry is exported via OTLP (traces + metrics + logs) and a Prometheus `/metrics` endpoint.
 
+### Saga timeouts scenario
+
+`saga-timeouts` starts one real saga per interval so ServiceControl timeout management and ServicePulse have live timeouts to show. It sends ordinary NServiceBus messages from a dedicated endpoint, `TestingTool.SagaTimeouts`, and never calls the ServiceControl timeout API. You act on the timeouts in ServicePulse, or use the ServiceControl API.
+
+- Start sends the first saga at once and then one every 15 seconds (`intervalSeconds`, 1 second to 1 hour) for 10 minutes (`durationSeconds`). Stop ends the sends, not the endpoint: timeouts still fire, and an operator can still reschedule or cancel them, until the tool shuts down. Stop and the end of the duration purge nothing.
+- Each saga has one timeout. The first saga and every third one after it is Manual: its timeout is `ManualTimeout`, due in 5 minutes, and nothing touches it. The others are Quick: `QuickTimeout`, due in 90 seconds. Both carry the run ID (`run-<yyyyMMdd-HHmmss>`), the sequence and the role in the payload. In steady state about six or seven Manual timeouts are pending.
+- On the tick after it starts a Quick saga, the tool picks at random one of three outcomes: leave the timeout alone, send the saga a message that makes it reschedule its own timeout to about 2 minutes later, or send a message that makes it cancel its own timeout. A tick that comes late is not made up. A message for a saga that already finished, or for a timeout that is gone, does nothing.
+- Canceling does not complete the saga, so canceled instances leave rows in the saga database. Use a disposable database.
+
+The endpoint uses the transport of the load endpoint. When `ConnectionStrings__sagatimeouts` is set, it uses SQL Persistence with a dedicated saga database, separate from ServiceControl. The AppHost supplies that connection string if it already has a SQL Server resource. Otherwise the endpoint uses file-backed Learning Persistence in `TestingTool.SagaTimeouts` under the system temporary directory.
+
+The ServiceControl primary still needs SQL Server or PostgreSQL storage. Run its `--setup` and restart it so `/api/connection` advertises `TimeoutManagementQueue`.
 ### Direct error-queue bypass writer
 
 In addition to the handler path, the tool can write failed-message envelopes directly to the
@@ -71,6 +83,20 @@ failed message and groups it like the equivalent handler failure. Control via:
 - `POST /api/bypass/start` — `{ "scenario": "third-party-outage", "rate": 100, "durationSeconds": 60 }`
 - `POST /api/bypass/stop`
 - `GET /api/bypass/status`
+
+### Direct timeout-queue writer
+
+Loads the timeout database of ServiceControl without any saga or endpoint. It writes the protocol events of whole timeout lifecycles to the timeout ingestion queue. It has its own start, stop and status, and runs independently of the error and audit writers: each can run at the same time, and stopping one does not touch the others. Control via:
+
+- `POST /api/timeout-bypass/start` — `{ "rate": 10, "parallelism": 4, "durationSeconds": 60 }`
+- `POST /api/timeout-bypass/stop`
+- `GET /api/timeout-bypass/status`
+
+- The writer reads `TimeoutManagementQueue` from `GET /api/connection` and sends the protocol events to that queue over the transport. It does not touch the database or call the timeout API. The start fails with an error and writes nothing when ServiceControl cannot be reached or advertises no timeout queue; see [saga timeouts scenario](#saga-timeouts-scenario) for what the primary needs.
+- The rate is timeout lifecycles per second, default 10, and `achievedRate` in the status has the same unit. Every lifecycle is three wire events of protocol `saga-timeouts/1.0`: requested at version 1, rescheduled at version 2, then canceled at version 2 for odd lifecycles and triggered at version 2 for even ones. The default rate of 10 is 30 events per second. Triggered means that one timeout fired. The saga does not complete, so no saga completed event is sent.
+- On transports that support delayed delivery, the writer sends the request immediately and schedules the reschedule and terminal event for about 10 and 20 seconds later. Otherwise it sends all three back-to-back. Stop prevents new sends; it does not retract events already scheduled on the transport. If a send fails, the writer counts it in `eventsFailed` and skips the remaining events in that lifecycle.
+- The status keeps `eventsWritten` and `eventsFailed`, totals since process start, after the run stops.
+- The events come from the synthetic endpoint `TestingTool.SagaTimeoutLoad-<shard>` with `controlCommands: false`, so ServiceControl never sends it a command. Timeout ids and saga ids are stable per lifecycle and differ between runs, because ServiceControl ignores an event whose version is not above the stored one.
 
 ### Direct audit-queue writer
 

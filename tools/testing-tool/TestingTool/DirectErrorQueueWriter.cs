@@ -71,6 +71,12 @@ public sealed class DirectErrorQueueWriter
             return false;
         }
 
+        if (scenario.DefaultInterval is not null)
+        {
+            error = $"Scenario '{scenarioName}' is paced by an interval and has no failure to write";
+            return false;
+        }
+
         if (rate <= 0)
         {
             error = "Rate must be greater than 0";

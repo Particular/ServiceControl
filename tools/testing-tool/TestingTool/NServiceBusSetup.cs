@@ -5,7 +5,9 @@ using Amazon.SQS;
 using Microsoft.Data.SqlClient;
 using Microsoft.Extensions.Options;
 using NServiceBus;
+using NServiceBus.Configuration.AdvancedExtensibility;
 using NServiceBus.Features;
+using NServiceBus.Transport;
 using Npgsql;
 using TestingTool.Auditing;
 using TestingTool.Smoke;
@@ -92,7 +94,7 @@ public static class NServiceBusEndpointExtensions
     /// <see cref="AddTestingToolEndpoint"/>. The smoke tests call it for their own endpoints too, so they
     /// share the transport and topology of the load endpoint.
     /// </summary>
-    public static SelectedTransport ConfigureTransport(EndpointConfiguration config, IConfiguration configuration)
+    public static SelectedTransport ConfigureTransport(EndpointConfiguration config, IConfiguration configuration, bool useOutbox = false)
     {
         var transportConnectionString = configuration.GetConnectionString("transport");
         string transportName;
@@ -118,17 +120,35 @@ public static class NServiceBusEndpointExtensions
         else if (IsAzureServiceBusConnectionString(transportConnectionString))
         {
             transportName = "AzureServiceBus";
-            config.UseTransport(new AzureServiceBusTransport(transportConnectionString, TopicTopology.Default));
+            var transport = new AzureServiceBusTransport(transportConnectionString, TopicTopology.Default);
+            if (useOutbox)
+            {
+                transport.TransportTransactionMode = TransportTransactionMode.ReceiveOnly;
+            }
+
+            config.UseTransport(transport);
         }
         else if (IsSqlServerConnectionString(transportConnectionString))
         {
             transportName = "SqlServer";
-            config.UseTransport(new SqlServerTransport(transportConnectionString));
+            var transport = new SqlServerTransport(transportConnectionString);
+            if (useOutbox)
+            {
+                transport.TransportTransactionMode = TransportTransactionMode.ReceiveOnly;
+            }
+
+            config.UseTransport(transport);
         }
         else if (IsPostgreSqlConnectionString(transportConnectionString))
         {
             transportName = "PostgreSql";
-            config.UseTransport(new PostgreSqlTransport(transportConnectionString));
+            var transport = new PostgreSqlTransport(transportConnectionString);
+            if (useOutbox)
+            {
+                transport.TransportTransactionMode = TransportTransactionMode.ReceiveOnly;
+            }
+
+            config.UseTransport(transport);
         }
         else if (TryParseSqsConnectionString(transportConnectionString, out var sqs))
         {
@@ -167,7 +187,7 @@ public static class NServiceBusEndpointExtensions
                 "Initial Catalog/Database for SQL Server, a PostgreSQL connection string with Host for PostgreSQL, Region=...[;QueueNamePrefix=...][;TopicNamePrefix=...] for Amazon SQS, or ProjectId=...[;ResourceNamePrefix=...] for Google Cloud Pub/Sub. Leave it unset to use the Learning transport.");
         }
 
-        return new SelectedTransport(transportName);
+        return new SelectedTransport(transportName, config.GetSettings().Get<TransportDefinition>().SupportsDelayedDelivery);
     }
 
     static bool IsAzureServiceBusConnectionString(string connectionString)
@@ -251,4 +271,4 @@ public static class NServiceBusEndpointExtensions
 }
 
 /// <summary>The transport the load endpoint was configured with, for startup logging.</summary>
-public sealed record SelectedTransport(string Name);
+public sealed record SelectedTransport(string Name, bool SupportsDelayedDelivery);

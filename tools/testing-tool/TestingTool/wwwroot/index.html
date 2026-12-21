@@ -293,6 +293,33 @@
       </div>
     </div>
 
+    <div class="section-head" style="margin-top:1.4rem">
+      <h2>Direct Timeout-Queue Bypass</h2>
+    </div>
+    <div class="scenario-card" id="timeout-bypass-card">
+      <div class="desc" style="margin-bottom:.8rem">
+        Writes saga timeout protocol events directly to the timeout ingestion queue of ServiceControl to load its timeout
+        database. Every lifecycle is three events: requested, rescheduled, then canceled or triggered, alternating. Needs a
+        primary instance with timeout management enabled. It runs independently of the error and audit writers.
+      </div>
+      <div class="controls">
+        <span class="field-label">Rate (lifecycles/s):</span>
+        <input type="number" id="timeout-bypass-rate" value="10" min="1" step="1" title="A lifecycle is three timeout events" />
+        <span class="field-label">Workers:</span>
+        <input type="number" id="timeout-bypass-parallelism" value="" min="1" step="1" placeholder="auto" title="Number of parallel worker tasks (default: CPU count)" />
+        <span class="field-label">Duration (sec, optional):</span>
+        <input type="number" id="timeout-bypass-duration" value="" min="1" step="1" placeholder="&#8734;" />
+      </div>
+      <div class="controls">
+        <button class="btn start" onclick="startTimeoutBypass()" id="btn-timeout-bypass-start">&#9654; Start Timeout Load</button>
+        <button class="btn stop" onclick="stopTimeoutBypass()" id="btn-timeout-bypass-stop" disabled>&#9209; Stop Timeout Load</button>
+      </div>
+      <div class="stats" id="timeout-bypass-stats" style="margin-top:.8rem">
+        <span>Status: <strong>idle</strong></span>
+        <span>Timeout events written: <strong>0</strong></span>
+      </div>
+    </div>
+
     </div>
 
     <!-- Tab: Smoke tests -->
@@ -472,26 +499,37 @@
           </div>
           <div class="desc">${esc(s.description)}</div>
           <div class="controls">
-            <span class="field-label">Rate (msg/s):</span>
+            ${s.defaultIntervalSeconds != null
+              ? `<span class="field-label">Interval (sec):</span>
+            <input type="number" id="int-${esc(s.name)}" value="${s.defaultIntervalSeconds}" min="1" step="1" ${s.running ? 'disabled' : ''} />
+            <span class="field-label">Duration (sec):</span>
+            <input type="number" id="${durId}" value="${s.defaultDurationSeconds ?? ''}" min="1" step="1" placeholder="∞" ${s.running ? 'disabled' : ''} />`
+              : `<span class="field-label">Rate (msg/s):</span>
             <input type="number" id="${rateId}" value="${s.defaultRate}" min="1" step="1" ${s.running ? 'disabled' : ''} />
             <span class="field-label">Duration (sec, optional):</span>
-            <input type="number" id="${durId}" value="" min="1" step="1" placeholder="∞" ${s.running ? 'disabled' : ''} />
+            <input type="number" id="${durId}" value="" min="1" step="1" placeholder="∞" ${s.running ? 'disabled' : ''} />`}
           </div>
-          <div class="stats">
-            <span>Errors sent: <strong>${fmtNum(s.errorsSent)}</strong></span>
-            <span>Rate: <strong>${s.running ? `${s.achievedRate ?? 0} / ${s.currentRate} msg/s` : '0 msg/s'}</strong></span>
-            ${s.sendsFailed ? `<span style="color:var(--err)">Send failures: <strong>${fmtNum(s.sendsFailed)}</strong></span>` : ''}
-            ${s.cooldown ? `<span>Cooldown: <strong>${esc(s.cooldown)}</strong></span>` : ''}
-          </div>
+          <div class="stats">${renderScenarioStats(s)}</div>
         </div>`;
+    }
+
+    function renderScenarioStats(s) {
+      const interval = s.defaultIntervalSeconds != null;
+      return `
+        ${interval ? `<span>Messages sent: <strong>${fmtNum(s.messagesSent)}</strong></span>` : `<span>Errors sent: <strong>${fmtNum(s.errorsSent)}</strong></span>
+        <span>Rate: <strong>${s.running ? `${s.achievedRate ?? 0} / ${s.currentRate} msg/s` : '0 msg/s'}</strong></span>`}
+        ${s.sendsFailed ? `<span style="color:var(--err)">Send failures: <strong>${fmtNum(s.sendsFailed)}</strong></span>` : ''}
+        ${s.cooldown ? `<span>Cooldown: <strong>${esc(s.cooldown)}</strong></span>` : ''}`;
     }
 
     // --- Actions ---
     async function startScenario(name) {
       const rateVal = parseFloat(document.getElementById(`rate-${name}`)?.value);
+      const intervalVal = parseFloat(document.getElementById(`int-${name}`)?.value);
       const durVal = parseInt(document.getElementById(`dur-${name}`)?.value);
       const body = {};
       if (rateVal && rateVal > 0) body.rate = rateVal;
+      if (intervalVal && intervalVal > 0) body.intervalSeconds = intervalVal;
       if (durVal && durVal > 0) body.durationSeconds = durVal; // seconds
 
       try {
@@ -632,7 +670,7 @@
     // --- Bypass ---
     function populateBypassScenarios() {
       const sel = document.getElementById('bypass-scenario');
-      sel.innerHTML = scenarios.map(s => `<option value="${s.name}">${s.name} (${s.category})</option>`).join('');
+      sel.innerHTML = scenarios.filter(s => s.defaultIntervalSeconds == null).map(s => `<option value="${s.name}">${s.name} (${s.category})</option>`).join('');
     }
 
     async function startBypass() {
@@ -735,6 +773,54 @@
       } catch (e) { /* ignore */ }
     }
 
+    // --- Timeout bypass ---
+    async function startTimeoutBypass() {
+      const rate = parseFloat(document.getElementById('timeout-bypass-rate').value);
+      const dur = parseInt(document.getElementById('timeout-bypass-duration').value);
+      const par = parseInt(document.getElementById('timeout-bypass-parallelism').value);
+      const body = {};
+      if (rate && rate > 0) body.rate = rate;
+      if (par && par > 0) body.parallelism = par;
+      if (dur && dur > 0) body.durationSeconds = dur;
+      try {
+        await api('POST', '/api/timeout-bypass/start', body);
+        toast('Started timeout load', 'ok');
+        await refreshTimeoutBypass();
+      } catch (e) {
+        toast(`Failed to start timeout load: ${e.message}`, 'error');
+      }
+    }
+
+    async function stopTimeoutBypass() {
+      try {
+        await api('POST', '/api/timeout-bypass/stop');
+        toast('Stopped timeout-queue writer', 'ok');
+        await refreshTimeoutBypass();
+      } catch (e) {
+        toast(`Failed: ${e.message}`, 'error');
+      }
+    }
+
+    async function refreshTimeoutBypass() {
+      try {
+        const timeouts = await api('GET', '/api/timeout-bypass/status');
+        const stats = document.getElementById('timeout-bypass-stats');
+        const startBtn = document.getElementById('btn-timeout-bypass-start');
+        const stopBtn = document.getElementById('btn-timeout-bypass-stop');
+        const card = document.getElementById('timeout-bypass-card');
+        card.classList.toggle('running', timeouts.running);
+        startBtn.disabled = timeouts.running;
+        stopBtn.disabled = !timeouts.running;
+        document.querySelectorAll('#timeout-bypass-card input').forEach(el => el.disabled = timeouts.running);
+        stats.innerHTML = `
+          <span>Status: <strong>${timeouts.running ? 'running' : 'idle'}</strong></span>
+          ${timeouts.running ? `<span>Rate: <strong>${timeouts.achievedRate ?? 0} / ${timeouts.rate ?? 0} lifecycles/s</strong></span>` : ''}
+          <span>Timeout events written: <strong>${fmtNum(timeouts.eventsWritten)}</strong></span>
+          ${timeouts.eventsFailed ? `<span style="color:var(--err)">Failed: <strong>${fmtNum(timeouts.eventsFailed)}</strong></span>` : ''}
+        `;
+      } catch (e) { /* ignore */ }
+    }
+
     // --- Smoke tests ---
     async function refreshSmoke() {
       try {
@@ -790,14 +876,7 @@
           badge.textContent = s.running ? 'running' : 'idle';
           card.classList.toggle('running', s.running);
           const stats = card.querySelector('.stats');
-          if (stats) {
-            stats.innerHTML = `
-              <span>Errors sent: <strong>${fmtNum(s.errorsSent)}</strong></span>
-              <span>Rate: <strong>${s.running ? `${s.achievedRate ?? 0} / ${s.currentRate} msg/s` : '0 msg/s'}</strong></span>
-            ${s.sendsFailed ? `<span style="color:var(--err)">Send failures: <strong>${fmtNum(s.sendsFailed)}</strong></span>` : ''}
-              ${s.cooldown ? `<span>Cooldown: <strong>${s.cooldown}</strong></span>` : ''}
-            `;
-          }
+          if (stats) stats.innerHTML = renderScenarioStats(s);
           // Enable/disable buttons
           card.querySelector('.btn.start').disabled = s.running;
           card.querySelector('.btn.stop').disabled = !s.running;
@@ -837,10 +916,12 @@
     loadAll().then(() => populateBypassScenarios());
     refreshBypass();
     refreshAuditBypass();
+    refreshTimeoutBypass();
     refreshSmoke();
     refreshTimer = setInterval(refresh, 2000);
     setInterval(refreshBypass, 2000);
     setInterval(refreshAuditBypass, 2000);
+    setInterval(refreshTimeoutBypass, 2000);
     setInterval(refreshSmoke, 2000);
   </script>
 </body>

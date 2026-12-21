@@ -13,6 +13,17 @@ public sealed class ServiceControlClient(HttpClient http, ILogger<ServiceControl
     public string BaseUrl => http.BaseAddress?.ToString() ?? "(not configured)";
 
     /// <summary>
+    /// Returns the connection details document that ServiceControl serves at <c>/api/connection</c>. Throws when
+    /// ServiceControl cannot be reached or does not answer with success.
+    /// </summary>
+    public async Task<string> GetConnectionDetailsAsync(CancellationToken ct = default)
+    {
+        using var response = await http.GetAsync("/api/connection", ct);
+        response.EnsureSuccessStatusCode();
+        return await response.Content.ReadAsStringAsync(ct);
+    }
+
+    /// <summary>
     /// Fetches the active error (failure) groups from ServiceControl. These are the recoverability
     /// groups that the retry and archive jobs operate on.
     /// </summary>
