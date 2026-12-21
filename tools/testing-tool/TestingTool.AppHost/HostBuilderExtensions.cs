@@ -1,3 +1,4 @@
+using Aspire.Hosting.Dotnet;
 using Particular.Aspire.Hosting.ServicePlatform.Platform;
 using Particular.Aspire.Hosting.ServicePlatform.Transport;
 
@@ -23,6 +24,18 @@ public static class HostBuilderExtensions
             .WithImageRegistry(null)
             .WithDataVolume("test-tool-sql-data");
         return server.AddDatabase(dbResourceName, databaseName);
+    }
+
+    public static IResourceBuilder<DotnetProjectResource> WithSagaTimeoutsPersistence(this IResourceBuilder<DotnetProjectResource> project)
+    {
+        var builder = project.ApplicationBuilder;
+        if (builder.Resources.TryGetByName("sqlserver", out var resource) && resource is SqlServerServerResource server)
+        {
+            var database = builder.CreateResourceBuilder(server).AddDatabase("saga-timeouts", "SagaTimeouts");
+            project.WithReference(database, "sagatimeouts").WaitFor(database);
+        }
+
+        return project;
     }
 
     public static IResourceBuilder<IResourceWithConnectionString> AddPostgresPersistence(

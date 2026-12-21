@@ -70,11 +70,9 @@ All telemetry is exported via OTLP (traces + metrics + logs) and a Prometheus `/
 - On the tick after it starts a Quick saga, the tool picks at random one of three outcomes: leave the timeout alone, send the saga a message that makes it reschedule its own timeout to about 2 minutes later, or send a message that makes it cancel its own timeout. A tick that comes late is not made up. A message for a saga that already finished, or for a timeout that is gone, does nothing.
 - Canceling does not complete the saga, so canceled instances leave rows in the saga database. Use a disposable database.
 
-The endpoint uses the transport of the load endpoint, SQL Persistence with SQL Server in its own database, and the timeout management queue that the primary advertises as `TimeoutManagementQueue` in `/api/connection`. Start fails with a setup error when one of these is missing:
+The endpoint uses the transport of the load endpoint. When `ConnectionStrings__sagatimeouts` is set, it uses SQL Persistence with a dedicated saga database, separate from ServiceControl. The AppHost supplies that connection string if it already has a SQL Server resource. Otherwise the endpoint uses file-backed Learning Persistence in `TestingTool.SagaTimeouts` under the system temporary directory.
 
-- The `sagatimeouts` connection string (`ConnectionStrings__sagatimeouts`) names a SQL Server database that is not the ServiceControl database. The AppHost sets it to the database `SagaTimeouts` on its SQL Server when it runs with `--storage SqlServer`.
-- The primary uses SQL Server or PostgreSQL storage, its `--setup` created the timeouts schema and queue, and it restarted after that. The setup error reports a missing `TimeoutManagementQueue`.
-- The tool build includes the saga timeout packages, see below.
+The ServiceControl primary still needs SQL Server or PostgreSQL storage. Run its `--setup` and restart it so `/api/connection` advertises `TimeoutManagementQueue`. The tool build must also include the saga timeout packages below.
 
 #### Build with the saga timeout packages
 

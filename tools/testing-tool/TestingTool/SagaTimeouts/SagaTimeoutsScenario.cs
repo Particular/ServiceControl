@@ -15,7 +15,7 @@ public sealed class SagaTimeoutsScenario(string shardId) : ScenarioBase(shardId)
     public override string Description =>
         "Starts one saga per interval, each with one managed timeout. The first saga and every third one after it is Manual: its timeout is due in 5 minutes and nothing touches it, so you can act on it in ServicePulse. " +
         "The others are Quick: due in 90 seconds, and on the next tick the saga leaves its timeout alone, reschedules it to about 2 minutes from then, or cancels it. " +
-        "Stop ends the sends, not the endpoint: outstanding timeouts still fire and can still be managed until the tool shuts down. Needs a SQL Server primary with timeout management, see the README.";
+        "Stop ends the sends, not the endpoint: outstanding timeouts still fire and can still be managed until the tool shuts down. Needs a ServiceControl primary with timeout management enabled; see the README.";
 
     public override string Category => "Saga timeouts";
 

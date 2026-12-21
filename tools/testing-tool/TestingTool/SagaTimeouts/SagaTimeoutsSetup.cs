@@ -65,10 +65,6 @@ public static class SagaTimeoutsSetup
         }
     }
 
-    public static string MissingConnectionStringError() =>
-        $"Saga timeouts need a SQL Server database of their own, separate from the ServiceControl database. Set the '{ConnectionStringName}' connection string (ConnectionStrings__{ConnectionStringName}). " +
-        "The Aspire AppHost sets it when it runs with --storage SqlServer.";
-
     public static string MissingTimeoutManagementError(string serviceControlUrl) =>
         $"ServiceControl at {serviceControlUrl} does not advertise a TimeoutManagementQueue in /api/connection, so its timeout management component is not active. " +
         "The primary needs SQL Server or PostgreSQL storage, a finished --setup that created the timeouts schema and queue, a restart after that setup, and TimeoutManagement/Enabled not set to false.";

@@ -6,8 +6,8 @@ using NServiceBus;
 namespace TestingTool.SagaTimeouts;
 
 /// <summary>
-/// An NServiceBus endpoint in its own host, as the smoke endpoints are, with the transport of the load endpoint and SQL Persistence
-/// in a database of its own. It reports its saga timeouts to ServiceControl and takes timeout commands on its control queue.
+/// An NServiceBus endpoint in its own host, with the load endpoint's transport and its own saga storage.
+/// It reports its saga timeouts to ServiceControl and takes timeout commands on its control queue.
 /// </summary>
 public sealed class SagaTimeoutsEndpoint(
     ServiceControlClient serviceControl,
@@ -29,11 +29,6 @@ public sealed class SagaTimeoutsEndpoint(
         try
         {
             var connectionString = configuration.GetConnectionString(SagaTimeoutsSetup.ConnectionStringName);
-            if (string.IsNullOrWhiteSpace(connectionString))
-            {
-                return SagaTimeoutsSetup.MissingConnectionStringError();
-            }
-
             string connectionDetails;
             try
             {
@@ -87,7 +82,7 @@ public sealed class SagaTimeoutsEndpoint(
         }
     }
 
-    IHost Create(string connectionString, string connectionDetails)
+    IHost Create(string? connectionString, string connectionDetails)
     {
         var settings = options.Value;
         var config = new EndpointConfiguration(EndpointName);
@@ -95,12 +90,21 @@ public sealed class SagaTimeoutsEndpoint(
         config.AddSaga<ManagedTimeoutSaga>();
         config.UseSerialization<SystemJsonSerializer>();
         config.SendFailedMessagesTo(settings.ErrorQueueName);
-        NServiceBusEndpointExtensions.ConfigureTransport(config, configuration, useOutbox: true);
+        var useSqlPersistence = !string.IsNullOrWhiteSpace(connectionString);
+        NServiceBusEndpointExtensions.ConfigureTransport(config, configuration, useOutbox: useSqlPersistence);
 
-        var persistence = config.UsePersistence<SqlPersistence>();
-        persistence.SqlDialect<SqlDialect.MsSqlServer>();
-        persistence.ConnectionBuilder(() => new SqlConnection(connectionString));
-        config.EnableOutbox();
+        if (useSqlPersistence)
+        {
+            var persistence = config.UsePersistence<SqlPersistence>();
+            persistence.SqlDialect<SqlDialect.MsSqlServer>();
+            persistence.ConnectionBuilder(() => new SqlConnection(connectionString));
+            config.EnableOutbox();
+        }
+        else
+        {
+            config.UsePersistence<LearningPersistence>()
+                .SagaStorageDirectory(Path.Combine(Path.GetTempPath(), "TestingTool.SagaTimeouts"));
+        }
 
         config.ServiceControlErrorInstanceQueue(settings.ServiceControlInputQueue);
         config.ServiceControlConnectionDetails(connectionDetails);
