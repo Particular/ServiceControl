@@ -19,16 +19,6 @@ public interface ISagaTimeoutsEndpoint
     IMessageSession Session { get; }
 }
 
-/// <summary>Stands in for the endpoint in a build that does not reference the saga timeout packages.</summary>
-public sealed class UnavailableSagaTimeoutsEndpoint : ISagaTimeoutsEndpoint
-{
-    public Task<string?> EnsureStartedAsync(CancellationToken ct) => Task.FromResult<string?>(
-        "This build of the testing tool does not include saga timeouts. Build it with -p:SagaTimeoutsFeaturePackages=true " +
-        "and the saga timeout packages in a local feed. The testing tool README describes the steps.");
-
-    public IMessageSession Session => throw new InvalidOperationException("The saga timeouts endpoint is not available in this build.");
-}
-
 public static class SagaTimeoutsSetup
 {
     public const string ConnectionStringName = "sagatimeouts";
@@ -72,16 +62,11 @@ public static class SagaTimeoutsSetup
 
 public static class SagaTimeoutsServiceCollectionExtensions
 {
-    /// <summary>Registers the real endpoint when the saga timeout packages are referenced, otherwise a stand-in that explains how to enable it.</summary>
     public static IServiceCollection AddSagaTimeoutsEndpoint(this IServiceCollection services)
     {
-#if SAGA_TIMEOUTS_FEATURE
         services.AddSingleton<SagaTimeoutsEndpoint>();
         services.AddSingleton<ISagaTimeoutsEndpoint>(sp => sp.GetRequiredService<SagaTimeoutsEndpoint>());
         services.AddHostedService(sp => sp.GetRequiredService<SagaTimeoutsEndpoint>());
-#else
-        services.AddSingleton<ISagaTimeoutsEndpoint, UnavailableSagaTimeoutsEndpoint>();
-#endif
         return services;
     }
 }

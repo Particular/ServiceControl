@@ -1,4 +1,3 @@
-#if SAGA_TIMEOUTS_FEATURE
 using Microsoft.Data.SqlClient;
 using Microsoft.Extensions.Options;
 using NServiceBus;
@@ -153,4 +152,3 @@ public sealed class SagaTimeoutsEndpoint(
         }
     }
 }
-#endif

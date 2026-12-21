@@ -72,23 +72,18 @@ All telemetry is exported via OTLP (traces + metrics + logs) and a Prometheus `/
 
 The endpoint uses the transport of the load endpoint. When `ConnectionStrings__sagatimeouts` is set, it uses SQL Persistence with a dedicated saga database, separate from ServiceControl. The AppHost supplies that connection string if it already has a SQL Server resource. Otherwise the endpoint uses file-backed Learning Persistence in `TestingTool.SagaTimeouts` under the system temporary directory.
 
-The ServiceControl primary still needs SQL Server or PostgreSQL storage. Run its `--setup` and restart it so `/api/connection` advertises `TimeoutManagementQueue`. The tool build must also include the saga timeout packages below.
+The ServiceControl primary still needs SQL Server or PostgreSQL storage. Run its `--setup` and restart it so `/api/connection` advertises `TimeoutManagementQueue`.
 
 #### Build with the saga timeout packages
 
-The saga timeouts need prerelease packages of NServiceBus and NServiceBus.Persistence.Sql that nuget.org does not have. A default build uses the released packages and compiles without them. Start of the scenario then reports that the build does not include saga timeouts, and nothing else changes.
-
-To include them, put the two packages in a local folder, make that folder a NuGet source named `local packages`, and set `SagaTimeoutsFeaturePackages`:
+Until the saga timeout packages are published, the TestTool requires a local NuGet feed containing the NServiceBus and NServiceBus.Persistence.Sql versions pinned in `TestingTool/TestingTool.csproj`. Build the packages from their feature branches with `dotnet build -p:MinVerVersionOverride=<version>` and copy the resulting `.nupkg` files from each repository's `nugets` folder into your feed. Build SQL Persistence against the matching Core prerelease.
 
 ```bash
 dotnet nuget add source /path/to/feed --name "local packages"
-dotnet build tools/testing-tool/TestingTool.slnx -p:SagaTimeoutsFeaturePackages=true
-dotnet run --project tools/testing-tool/TestingTool -p:SagaTimeoutsFeaturePackages=true
+dotnet build tools/testing-tool/TestingTool.slnx
 ```
 
-The source must be named `local packages` because the `nuget.config` of the repository maps packages only for the sources it names, so a source with another name, or `-p:RestoreAdditionalProjectSources`, restores nothing. To keep the source out of your user configuration, pass `-p:RestoreConfigFile=<file>` with a copy of the repository `nuget.config` that adds the source. The property can also be an environment variable of the same name, which is how the AppHost passes it to the tool.
-
-The versions default to `SagaTimeoutsCoreVersion` `10.3.0-sagatimeouts.9` and `SagaTimeoutsSqlPersistenceVersion` `9.2.0-sagatimeouts.9`. Override them with `-p:` when the folder has other versions. The SQL Persistence package must depend on the Core version you use. Build the packages from the branches of the saga timeout work in NServiceBus and NServiceBus.Persistence.Sql with `dotnet build`, which writes the `.nupkg` files to the `nugets` folder of the repository. Pass `-p:MinVerVersionOverride=<version>` to give them a version that cannot collide with a package on nuget.org.
+The source must be named `local packages` to match the repository's NuGet package source mapping. To avoid changing your user configuration, use `-p:RestoreConfigFile=<file>` with a copy of the repository `nuget.config` that adds the source.
 
 ### Direct error-queue bypass writer
 

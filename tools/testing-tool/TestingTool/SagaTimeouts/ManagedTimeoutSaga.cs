@@ -1,4 +1,3 @@
-#if SAGA_TIMEOUTS_FEATURE
 using Microsoft.Extensions.Logging;
 using NServiceBus;
 
@@ -81,4 +80,3 @@ public class ManagedTimeoutSagaData : ContainSagaData
     public ManagedTimeoutRole Role { get; set; }
     public string? TimeoutId { get; set; }
 }
-#endif
