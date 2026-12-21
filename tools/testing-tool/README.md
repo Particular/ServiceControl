@@ -73,18 +73,6 @@ All telemetry is exported via OTLP (traces + metrics + logs) and a Prometheus `/
 The endpoint uses the transport of the load endpoint. When `ConnectionStrings__sagatimeouts` is set, it uses SQL Persistence with a dedicated saga database, separate from ServiceControl. The AppHost supplies that connection string if it already has a SQL Server resource. Otherwise the endpoint uses file-backed Learning Persistence in `TestingTool.SagaTimeouts` under the system temporary directory.
 
 The ServiceControl primary still needs SQL Server or PostgreSQL storage. Run its `--setup` and restart it so `/api/connection` advertises `TimeoutManagementQueue`.
-
-#### Build with the saga timeout packages
-
-Until the saga timeout packages are published, the TestTool requires a local NuGet feed containing the NServiceBus and NServiceBus.Persistence.Sql versions pinned in `TestingTool/TestingTool.csproj`. Build the packages from their feature branches with `dotnet build -p:MinVerVersionOverride=<version>` and copy the resulting `.nupkg` files from each repository's `nugets` folder into your feed. Build SQL Persistence against the matching Core prerelease.
-
-```bash
-dotnet nuget add source /path/to/feed --name "local packages"
-dotnet build tools/testing-tool/TestingTool.slnx
-```
-
-The source must be named `local packages` to match the repository's NuGet package source mapping. To avoid changing your user configuration, use `-p:RestoreConfigFile=<file>` with a copy of the repository `nuget.config` that adds the source.
-
 ### Direct error-queue bypass writer
 
 In addition to the handler path, the tool can write failed-message envelopes directly to the
