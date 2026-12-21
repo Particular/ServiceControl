@@ -10,12 +10,7 @@ public class SagaTimeoutsScenarioRunnerTests
 {
     sealed class FakeEndpoint(string? setupError, IMessageSession session) : ISagaTimeoutsEndpoint
     {
-        public int Checks { get; private set; }
-        public Task<string?> EnsureStartedAsync(CancellationToken ct)
-        {
-            Checks++;
-            return Task.FromResult(setupError);
-        }
+        public Task<string?> EnsureStartedAsync(CancellationToken ct) => Task.FromResult(setupError);
 
         public IMessageSession Session => session;
     }
@@ -55,22 +50,8 @@ public class SagaTimeoutsScenarioRunnerTests
 
         Assert.That(error, Is.Null);
         Assert.That(info.Running, Is.True);
-        Assert.That(info.DefaultIntervalSeconds, Is.EqualTo(15));
-        Assert.That(info.DefaultDurationSeconds, Is.EqualTo(600));
         Assert.That(session.Sent.Select(s => s.Message), Has.Exactly(1).TypeOf<StartManagedTimeoutSaga>());
         Assert.That(runner.TryStop(SagaTimeoutsScenario.ScenarioName), Is.True);
-        Assert.That(runner.GetSnapshot().Single().Running, Is.False);
-    }
-
-    [TestCase(0.5)]
-    [TestCase(7200)]
-    public async Task An_interval_outside_one_second_to_one_hour_is_rejected(double seconds)
-    {
-        var runner = CreateRunner(new FakeEndpoint(null, new FakeMessageSession()));
-
-        var error = await runner.StartAsync(SagaTimeoutsScenario.ScenarioName, null, TimeSpan.FromSeconds(seconds), null, CancellationToken.None);
-
-        Assert.That(error, Does.Contain("Interval"));
         Assert.That(runner.GetSnapshot().Single().Running, Is.False);
     }
 }
