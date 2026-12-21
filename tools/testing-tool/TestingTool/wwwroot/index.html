@@ -472,26 +472,37 @@
           </div>
           <div class="desc">${esc(s.description)}</div>
           <div class="controls">
-            <span class="field-label">Rate (msg/s):</span>
+            ${s.defaultIntervalSeconds != null
+              ? `<span class="field-label">Interval (sec):</span>
+            <input type="number" id="int-${esc(s.name)}" value="${s.defaultIntervalSeconds}" min="1" step="1" ${s.running ? 'disabled' : ''} />
+            <span class="field-label">Duration (sec):</span>
+            <input type="number" id="${durId}" value="${s.defaultDurationSeconds ?? ''}" min="1" step="1" placeholder="∞" ${s.running ? 'disabled' : ''} />`
+              : `<span class="field-label">Rate (msg/s):</span>
             <input type="number" id="${rateId}" value="${s.defaultRate}" min="1" step="1" ${s.running ? 'disabled' : ''} />
             <span class="field-label">Duration (sec, optional):</span>
-            <input type="number" id="${durId}" value="" min="1" step="1" placeholder="∞" ${s.running ? 'disabled' : ''} />
+            <input type="number" id="${durId}" value="" min="1" step="1" placeholder="∞" ${s.running ? 'disabled' : ''} />`}
           </div>
-          <div class="stats">
-            <span>Errors sent: <strong>${fmtNum(s.errorsSent)}</strong></span>
-            <span>Rate: <strong>${s.running ? `${s.achievedRate ?? 0} / ${s.currentRate} msg/s` : '0 msg/s'}</strong></span>
-            ${s.sendsFailed ? `<span style="color:var(--err)">Send failures: <strong>${fmtNum(s.sendsFailed)}</strong></span>` : ''}
-            ${s.cooldown ? `<span>Cooldown: <strong>${esc(s.cooldown)}</strong></span>` : ''}
-          </div>
+          <div class="stats">${renderScenarioStats(s)}</div>
         </div>`;
+    }
+
+    function renderScenarioStats(s) {
+      const interval = s.defaultIntervalSeconds != null;
+      return `
+        ${interval ? `<span>Messages sent: <strong>${fmtNum(s.messagesSent)}</strong></span>` : `<span>Errors sent: <strong>${fmtNum(s.errorsSent)}</strong></span>
+        <span>Rate: <strong>${s.running ? `${s.achievedRate ?? 0} / ${s.currentRate} msg/s` : '0 msg/s'}</strong></span>`}
+        ${s.sendsFailed ? `<span style="color:var(--err)">Send failures: <strong>${fmtNum(s.sendsFailed)}</strong></span>` : ''}
+        ${s.cooldown ? `<span>Cooldown: <strong>${esc(s.cooldown)}</strong></span>` : ''}`;
     }
 
     // --- Actions ---
     async function startScenario(name) {
       const rateVal = parseFloat(document.getElementById(`rate-${name}`)?.value);
+      const intervalVal = parseFloat(document.getElementById(`int-${name}`)?.value);
       const durVal = parseInt(document.getElementById(`dur-${name}`)?.value);
       const body = {};
       if (rateVal && rateVal > 0) body.rate = rateVal;
+      if (intervalVal && intervalVal > 0) body.intervalSeconds = intervalVal;
       if (durVal && durVal > 0) body.durationSeconds = durVal; // seconds
 
       try {
@@ -632,7 +643,7 @@
     // --- Bypass ---
     function populateBypassScenarios() {
       const sel = document.getElementById('bypass-scenario');
-      sel.innerHTML = scenarios.map(s => `<option value="${s.name}">${s.name} (${s.category})</option>`).join('');
+      sel.innerHTML = scenarios.filter(s => s.defaultIntervalSeconds == null).map(s => `<option value="${s.name}">${s.name} (${s.category})</option>`).join('');
     }
 
     async function startBypass() {
@@ -790,14 +801,7 @@
           badge.textContent = s.running ? 'running' : 'idle';
           card.classList.toggle('running', s.running);
           const stats = card.querySelector('.stats');
-          if (stats) {
-            stats.innerHTML = `
-              <span>Errors sent: <strong>${fmtNum(s.errorsSent)}</strong></span>
-              <span>Rate: <strong>${s.running ? `${s.achievedRate ?? 0} / ${s.currentRate} msg/s` : '0 msg/s'}</strong></span>
-            ${s.sendsFailed ? `<span style="color:var(--err)">Send failures: <strong>${fmtNum(s.sendsFailed)}</strong></span>` : ''}
-              ${s.cooldown ? `<span>Cooldown: <strong>${s.cooldown}</strong></span>` : ''}
-            `;
-          }
+          if (stats) stats.innerHTML = renderScenarioStats(s);
           // Enable/disable buttons
           card.querySelector('.btn.start').disabled = s.running;
           card.querySelector('.btn.stop').disabled = !s.running;

@@ -10,7 +10,7 @@ The tool runs an NServiceBus endpoint (`TestingTool.Load`) that sends messages
 through a handler which fails based on the active scenario. Failed messages are routed to the
 `error` queue for ServiceControl to ingest. Each scenario throws a real exception type
 from its own method, so ServiceControl's default grouping (exception type + first stack frame)
-puts each failure shape in its own group, and immediate retries are disabled so groups stay clean. Six scenarios are built in:
+puts each failure shape in its own group, and immediate retries are disabled so groups stay clean. Six scenarios are built in, plus the [saga timeouts scenario](#saga-timeouts-scenario), which sends no failures:
 
 | Scenario | Category | Failure shape |
 |---|---|---|
@@ -60,6 +60,37 @@ Jobs do not auto-start; start them from the UI (or `/api/jobs`) when needed. Con
 - `POST /api/jobs/stop-all`
 
 All telemetry is exported via OTLP (traces + metrics + logs) and a Prometheus `/metrics` endpoint.
+
+### Saga timeouts scenario
+
+`saga-timeouts` starts one real saga per interval so ServiceControl timeout management and ServicePulse have live timeouts to show. It sends ordinary NServiceBus messages from a dedicated endpoint, `TestingTool.SagaTimeouts`, and never calls the ServiceControl timeout API. You act on the timeouts in ServicePulse, or use the ServiceControl API.
+
+- Start sends the first saga at once and then one every 15 seconds (`intervalSeconds`, 1 second to 1 hour) for 10 minutes (`durationSeconds`). Stop ends the sends, not the endpoint: timeouts still fire, and an operator can still reschedule or cancel them, until the tool shuts down. Stop and the end of the duration purge nothing.
+- Each saga has one timeout. The first saga and every third one after it is Manual: its timeout is `ManualTimeout`, due in 5 minutes, and nothing touches it. The others are Quick: `QuickTimeout`, due in 90 seconds. Both carry the run ID (`run-<yyyyMMdd-HHmmss>`), the sequence and the role in the payload. In steady state about six or seven Manual timeouts are pending.
+- On the tick after it starts a Quick saga, the tool picks at random one of three outcomes: leave the timeout alone, send the saga a message that makes it reschedule its own timeout to about 2 minutes later, or send a message that makes it cancel its own timeout. A tick that comes late is not made up. A message for a saga that already finished, or for a timeout that is gone, does nothing.
+- Canceling does not complete the saga, so canceled instances leave rows in the saga database. Use a disposable database.
+
+The endpoint uses the transport of the load endpoint, SQL Persistence with SQL Server in its own database, and the timeout management queue that the primary advertises as `TimeoutManagementQueue` in `/api/connection`. Start fails with a setup error when one of these is missing:
+
+- The `sagatimeouts` connection string (`ConnectionStrings__sagatimeouts`) names a SQL Server database that is not the ServiceControl database. The AppHost sets it to the database `SagaTimeouts` on its SQL Server when it runs with `--storage SqlServer`.
+- The primary uses SQL Server or PostgreSQL storage, its `--setup` created the timeouts schema and queue, and it restarted after that. The setup error reports a missing `TimeoutManagementQueue`.
+- The tool build includes the saga timeout packages, see below.
+
+#### Build with the saga timeout packages
+
+The saga timeouts need prerelease packages of NServiceBus and NServiceBus.Persistence.Sql that nuget.org does not have. A default build uses the released packages and compiles without them. Start of the scenario then reports that the build does not include saga timeouts, and nothing else changes.
+
+To include them, put the two packages in a local folder, make that folder a NuGet source named `local packages`, and set `SagaTimeoutsFeaturePackages`:
+
+```bash
+dotnet nuget add source /path/to/feed --name "local packages"
+dotnet build tools/testing-tool/TestingTool.slnx -p:SagaTimeoutsFeaturePackages=true
+dotnet run --project tools/testing-tool/TestingTool -p:SagaTimeoutsFeaturePackages=true
+```
+
+The source must be named `local packages` because the `nuget.config` of the repository maps packages only for the sources it names, so a source with another name, or `-p:RestoreAdditionalProjectSources`, restores nothing. To keep the source out of your user configuration, pass `-p:RestoreConfigFile=<file>` with a copy of the repository `nuget.config` that adds the source. The property can also be an environment variable of the same name, which is how the AppHost passes it to the tool.
+
+The versions default to `SagaTimeoutsCoreVersion` `10.3.0-sagatimeouts.9` and `SagaTimeoutsSqlPersistenceVersion` `9.2.0-sagatimeouts.9`. Override them with `-p:` when the folder has other versions. The SQL Persistence package must depend on the Core version you use. Build the packages from the branches of the saga timeout work in NServiceBus and NServiceBus.Persistence.Sql with `dotnet build`, which writes the `.nupkg` files to the `nugets` folder of the repository. Pass `-p:MinVerVersionOverride=<version>` to give them a version that cannot collide with a package on nuget.org.
 
 ### Direct error-queue bypass writer
 

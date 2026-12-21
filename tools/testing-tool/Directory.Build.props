@@ -17,6 +17,21 @@
     <NuGetAuditMode Condition="'$(NuGetAuditMode)' == ''">all</NuGetAuditMode>
   </PropertyGroup>
 
+  <!--
+    Saga timeouts scenario. By default the tool builds against released packages and its Start reports that the scenario is
+    unavailable. -p:SagaTimeoutsFeaturePackages=true, or an environment variable of the same name, builds against the saga
+    timeout prerelease packages and compiles the saga and its endpoint. NSBEXP0001 is the experimental marker on those APIs.
+  -->
+  <PropertyGroup>
+    <SagaTimeoutsCoreVersion Condition="'$(SagaTimeoutsCoreVersion)' == ''">10.3.0-sagatimeouts.9</SagaTimeoutsCoreVersion>
+    <SagaTimeoutsSqlPersistenceVersion Condition="'$(SagaTimeoutsSqlPersistenceVersion)' == ''">9.2.0-sagatimeouts.9</SagaTimeoutsSqlPersistenceVersion>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="'$(SagaTimeoutsFeaturePackages)' == 'true'">
+    <DefineConstants>$(DefineConstants);SAGA_TIMEOUTS_FEATURE</DefineConstants>
+    <NoWarn>$(NoWarn);NSBEXP0001</NoWarn>
+  </PropertyGroup>
+
   <PropertyGroup Condition="'$(CI)' != ''">
     <ContinuousIntegrationBuild>true</ContinuousIntegrationBuild>
   </PropertyGroup>

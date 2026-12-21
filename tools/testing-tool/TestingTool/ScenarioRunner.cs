@@ -4,6 +4,7 @@ using System.Diagnostics.Metrics;
 using Microsoft.Extensions.Logging;
 using NServiceBus;
 using TestingTool.Contracts;
+using TestingTool.SagaTimeouts;
 using TestingTool.Scenarios;
 
 namespace TestingTool;
@@ -21,21 +22,42 @@ public sealed class ScenarioRunner
     private readonly TestingToolMetrics _metrics;
     private readonly Meter _meter;
     private readonly ILogger<ScenarioRunner> _logger;
+    private readonly ISagaTimeoutsEndpoint _sagaTimeoutsEndpoint;
 
     // Per-scenario runtime state.
     private readonly ConcurrentDictionary<string, ScenarioRuntime> _running = new(StringComparer.OrdinalIgnoreCase);
 
-    public ScenarioRunner(IMessageSession session, IScenarioRegistry registry, TestingToolMetrics metrics, Meter meter, ILogger<ScenarioRunner> logger)
+    public ScenarioRunner(IMessageSession session, IScenarioRegistry registry, TestingToolMetrics metrics, Meter meter, ILogger<ScenarioRunner> logger, ISagaTimeoutsEndpoint sagaTimeoutsEndpoint)
     {
         _session = session;
         _registry = registry;
         _metrics = metrics;
         _meter = meter;
         _logger = logger;
+        _sagaTimeoutsEndpoint = sagaTimeoutsEndpoint;
+    }
+
+    /// <summary>
+    /// Starts a scenario like <see cref="TryStart"/>, after the setup check that the saga timeouts scenario needs: it starts its
+    /// endpoint on the first start and fails with a setup error when ServiceControl or the database cannot take saga timeouts.
+    /// </summary>
+    /// <returns>The error to show the user, or null when the scenario started.</returns>
+    public async Task<string?> StartAsync(string scenarioName, double? rate, TimeSpan? interval, TimeSpan? duration, CancellationToken ct)
+    {
+        if (_registry.Get(scenarioName) is SagaTimeoutsScenario && !_running.ContainsKey(scenarioName)
+            && await _sagaTimeoutsEndpoint.EnsureStartedAsync(ct) is { } setupError)
+        {
+            return setupError;
+        }
+
+        return TryStart(scenarioName, rate, interval, duration, out var error) ? null : error;
     }
 
     /// <summary>Starts a scenario with an optional rate override and auto-stop duration.</summary>
-    public bool TryStart(string scenarioName, double? rate, TimeSpan? duration, out string? error)
+    public bool TryStart(string scenarioName, double? rate, TimeSpan? duration, out string? error) =>
+        TryStart(scenarioName, rate, null, duration, out error);
+
+    private bool TryStart(string scenarioName, double? rate, TimeSpan? interval, TimeSpan? duration, out string? error)
     {
         var scenario = _registry.Get(scenarioName);
         if (scenario is null)
@@ -50,6 +72,20 @@ public sealed class ScenarioRunner
             return false;
         }
 
+        var isSagaTimeouts = scenario is SagaTimeoutsScenario;
+        if (isSagaTimeouts)
+        {
+            interval ??= scenario.DefaultInterval;
+            duration ??= scenario.DefaultDuration;
+            if (interval is not { } checkedInterval || checkedInterval < MinSagaTimeoutsInterval || checkedInterval > MaxSagaTimeoutsInterval)
+            {
+                error = "Interval must be between 1 second and 1 hour";
+                return false;
+            }
+
+            rate = 1 / checkedInterval.TotalSeconds;
+        }
+
         var targetRate = rate ?? scenario.DefaultRate;
         if (targetRate <= 0)
         {
@@ -57,12 +93,12 @@ public sealed class ScenarioRunner
             return false;
         }
 
-        var runtime = new ScenarioRuntime(scenario, targetRate, duration, _meter, _logger);
+        var runtime = new ScenarioRuntime(scenario, targetRate, duration, interval, _meter, _logger);
         if (_running.TryAdd(scenarioName, runtime))
         {
-            runtime.Start(GenerateLoadAsync, OnLoopCompleted);
+            runtime.Start(isSagaTimeouts ? GenerateSagaTimeoutsAsync : GenerateLoadAsync, OnLoopCompleted);
             UpdateAggregateMetrics();
-            _logger.LogInformation("Started scenario {Scenario} at {Rate:F1} msg/s{Duration}",
+            _logger.LogInformation("Started scenario {Scenario} at {Rate:F3} msg/s{Duration}",
                 scenarioName, targetRate, duration is null ? "" : $" for {duration.Value}");
             error = null;
             return true;
@@ -126,6 +162,8 @@ public sealed class ScenarioRunner
                 SendsFailed = runtime?.SendsFailed ?? 0,
                 ErrorsSent = runtime?.ErrorsSent ?? 0,
                 DefaultRate = scenario.DefaultRate,
+                DefaultIntervalSeconds = scenario.DefaultInterval?.TotalSeconds,
+                DefaultDurationSeconds = scenario.DefaultDuration?.TotalSeconds,
                 Cooldown = scenario.Cooldown?.ToString()
             });
         }
@@ -142,6 +180,9 @@ public sealed class ScenarioRunner
     // sub-millisecond periods) and avoids spinning; the ceiling keeps low-rate scenarios responsive.
     private static readonly TimeSpan MinTick = TimeSpan.FromMilliseconds(10);
     private static readonly TimeSpan MaxTick = TimeSpan.FromSeconds(1);
+
+    private static readonly TimeSpan MinSagaTimeoutsInterval = TimeSpan.FromSeconds(1);
+    private static readonly TimeSpan MaxSagaTimeoutsInterval = TimeSpan.FromHours(1);
 
     /// <summary>
     /// The load generation loop: sends LoadMessages at the target rate until cancelled.
@@ -168,6 +209,22 @@ public sealed class ScenarioRunner
             }
         }
         catch (OperationCanceledException) { }
+    }
+
+    /// <summary>
+    /// The saga timeouts loop: one saga per interval. The messages go through the session of the saga timeouts endpoint, which
+    /// <see cref="StartAsync"/> has started. Every message sent, start or mutation, counts as a message sent.
+    /// </summary>
+    private Task GenerateSagaTimeoutsAsync(ScenarioRuntime runtime, CancellationToken ct)
+    {
+        var run = new SagaTimeoutsRun(
+            _sagaTimeoutsEndpoint.Session,
+            SagaTimeoutsRun.NewRunId(TimeProvider.System),
+            () => (QuickTimeoutAction)Random.Shared.Next(3),
+            _logger,
+            () => runtime.IncrementSent(),
+            () => runtime.IncrementSendsFailed());
+        return run.RunAsync(runtime.Interval!.Value, TimeProvider.System, ct);
     }
 
     private async Task SendOneAsync(ScenarioRuntime runtime, long seq, CancellationToken ct)
@@ -229,11 +286,12 @@ internal sealed class ScenarioRuntime
     private CancellationTokenSource? _cts;
     private Task? _loop;
 
-    public ScenarioRuntime(IScenario scenario, double rate, TimeSpan? duration, Meter meter, ILogger logger)
+    public ScenarioRuntime(IScenario scenario, double rate, TimeSpan? duration, TimeSpan? interval, Meter meter, ILogger logger)
     {
         Scenario = scenario;
         TargetRate = rate;
         Duration = duration;
+        Interval = interval;
         StartedAt = DateTimeOffset.UtcNow;
         _meter = meter;
         _logger = logger;
@@ -243,6 +301,9 @@ internal sealed class ScenarioRuntime
     public IScenario Scenario { get; }
     public double TargetRate { get; }
     public TimeSpan? Duration { get; }
+
+    /// <summary>The time between sends of an interval-paced scenario, null for a rate-paced one.</summary>
+    public TimeSpan? Interval { get; }
     public DateTimeOffset StartedAt { get; }
     public long ErrorsSent => Interlocked.Read(ref _errorsSent);
     public long MessagesSent => Interlocked.Read(ref _messagesSent);

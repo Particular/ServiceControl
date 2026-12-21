@@ -21,6 +21,12 @@ public interface IScenario
     /// <summary>Default recommended emission rate in messages/second.</summary>
     double DefaultRate { get; }
 
+    /// <summary>The time between sends for a scenario that sends on a timer instead of at <see cref="DefaultRate"/>, otherwise null.</summary>
+    TimeSpan? DefaultInterval { get; }
+
+    /// <summary>How long the scenario runs when the start request gives no duration, or null to run until stopped.</summary>
+    TimeSpan? DefaultDuration { get; }
+
     /// <summary>Fixed message body size in bytes, or null for the default 3–6 KB range.</summary>
     int? BodySizeBytes { get; }
 

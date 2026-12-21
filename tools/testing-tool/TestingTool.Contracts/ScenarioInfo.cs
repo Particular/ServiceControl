@@ -37,6 +37,12 @@ public sealed class ScenarioInfo
     /// <summary>Default recommended rate in messages/second.</summary>
     public double DefaultRate { get; init; }
 
+    /// <summary>Seconds between sends for a scenario paced by an interval instead of a rate, otherwise null. The UI shows an interval field for it instead of a rate field.</summary>
+    public double? DefaultIntervalSeconds { get; init; }
+
+    /// <summary>Seconds the scenario runs when the start request gives no duration, otherwise null.</summary>
+    public double? DefaultDurationSeconds { get; init; }
+
     /// <summary>Optional cooldown duration between failure bursts (ISO 8601 duration, null = continuous).</summary>
     public string? Cooldown { get; init; }
 }

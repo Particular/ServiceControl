@@ -12,7 +12,8 @@
   </ItemGroup>
 
   <ItemGroup>
-    <PackageReference Include="NServiceBus" Version="10.2.11" />
+    <PackageReference Include="NServiceBus" Version="10.2.11" Condition="'$(SagaTimeoutsFeaturePackages)' != 'true'" />
+    <PackageReference Include="NServiceBus" Version="$(SagaTimeoutsCoreVersion)" Condition="'$(SagaTimeoutsFeaturePackages)' == 'true'" />
     <PackageReference Include="NServiceBus.AmazonSQS" Version="9.1.1" />
     <PackageReference Include="NServiceBus.CustomChecks" Version="6.0.1" />
     <PackageReference Include="NServiceBus.Heartbeat" Version="6.0.1" />
@@ -30,6 +31,11 @@
     <PackageReference Include="OpenTelemetry.Instrumentation.AspNetCore" Version="1.20.2" />
     <PackageReference Include="OpenTelemetry.Instrumentation.Http" Version="1.20.2" />
     <PackageReference Include="ServiceControl.Contracts" Version="5.1.0" />
+  </ItemGroup>
+
+  <!-- Opt in with -p:SagaTimeoutsFeaturePackages=true, see the README. These prerelease packages are not on nuget.org. -->
+  <ItemGroup Label="Saga timeouts feature packages" Condition="'$(SagaTimeoutsFeaturePackages)' == 'true'">
+    <PackageReference Include="NServiceBus.Persistence.Sql" Version="$(SagaTimeoutsSqlPersistenceVersion)" />
   </ItemGroup>
 
   <ItemGroup Label="Direct references to transitive dependencies to avoid versions with CVE">

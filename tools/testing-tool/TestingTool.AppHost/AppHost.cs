@@ -72,7 +72,8 @@ for (int i = 0; i < auditInstanceCount; i++)
 }
 
 // --- Testing tool ---
-builder.AddDotnetProject("testing-tool", "../TestingTool/TestingTool.csproj")
+var testingTool = builder.AddDotnetProject("testing-tool", "../TestingTool/TestingTool.csproj");
+testingTool
     .WithParticularPlatform(platform)
     .WithEnvironment("TestingTool__ServiceControlApiUrl", primaryErrorInstance.GetEndpoint("http"))
     .WithEnvironment("TestingTool__MonitoringApiUrl", monitoringInstance.GetEndpoint("http"))
@@ -82,6 +83,15 @@ builder.AddDotnetProject("testing-tool", "../TestingTool/TestingTool.csproj")
     //.WaitFor(primaryErrorInstance)
     .WaitFor(transport)
     .WaitFor(observability.Collector);
+
+// The saga timeouts scenario keeps its sagas in a database of its own on the SQL Server of the platform, and needs a primary on
+// SQL Server storage to report to.
+if (storageOptions.Type == StorageType.SqlServer)
+{
+    var sqlServer = builder.CreateResourceBuilder((SqlServerServerResource)builder.Resources.Single(x => x.Name == "sqlserver"));
+    var sagaTimeoutsDatabase = sqlServer.AddDatabase("saga-timeouts", "SagaTimeouts");
+    testingTool.WithReference(sagaTimeoutsDatabase, "sagatimeouts").WaitFor(sagaTimeoutsDatabase);
+}
 
 // --- Optional: override ServiceControl image tag for prerelease testing ---
 builder.UseServiceControlImageTag(imageTag);

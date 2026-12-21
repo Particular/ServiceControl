@@ -3,6 +3,7 @@ using TestingTool;
 using TestingTool.Auditing;
 using TestingTool.Contracts;
 using TestingTool.Jobs;
+using TestingTool.SagaTimeouts;
 using TestingTool.Scenarios;
 using TestingTool.Smoke;
 
@@ -33,6 +34,9 @@ builder.Services.AddSingleton<IScenario>(_ => new PoisonMessageScenario(shardId)
 builder.Services.AddSingleton<IScenario>(_ => new DeserializationScenario(shardId));
 builder.Services.AddSingleton<IScenario>(_ => new RandomBackgroundNoiseScenario(shardId));
 builder.Services.AddSingleton<IScenario>(_ => new LargeMessagesScenario(shardId));
+// Registered last so it is never the bypass default, which is the first scenario. The endpoint behind it starts on the first start.
+builder.Services.AddSingleton<IScenario>(_ => new SagaTimeoutsScenario(shardId));
+builder.Services.AddSagaTimeoutsEndpoint();
 
 builder.Services.AddSingleton<IScenarioRegistry, ScenarioRegistry>();
 builder.Services.AddSingleton<ScenarioRunner>();
@@ -163,13 +167,16 @@ app.MapGet("/api/status", () => Results.Ok(new TestingToolStatus
     Uptime = (DateTimeOffset.UtcNow - startedAt).ToString(@"h\h\ m\m\ s\s")
 }));
 
-app.MapPost("/api/scenarios/{name}/start", (string name, StartScenarioRequest? request, ScenarioRunner runner) =>
+app.MapPost("/api/scenarios/{name}/start", async (string name, StartScenarioRequest? request, ScenarioRunner runner, CancellationToken ct) =>
 {
     var duration = request?.DurationSeconds is { } secs and > 0
         ? TimeSpan.FromSeconds(secs)
         : (TimeSpan?)null;
+    var interval = request?.IntervalSeconds is { } intervalSecs and > 0
+        ? TimeSpan.FromSeconds(intervalSecs)
+        : (TimeSpan?)null;
 
-    if (!runner.TryStart(name, request?.Rate, duration, out var error))
+    if (await runner.StartAsync(name, request?.Rate, interval, duration, ct) is { } error)
         return Results.BadRequest(new { error });
 
     var snapshot = runner.GetSnapshot()
