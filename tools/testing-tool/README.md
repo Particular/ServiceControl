@@ -84,6 +84,20 @@ failed message and groups it like the equivalent handler failure. Control via:
 - `POST /api/bypass/stop`
 - `GET /api/bypass/status`
 
+### Direct timeout-queue writer
+
+Loads the timeout database of ServiceControl without any saga or endpoint. It writes the protocol events of whole timeout lifecycles to the timeout ingestion queue. It has its own start, stop and status, and runs independently of the error and audit writers: each can run at the same time, and stopping one does not touch the others. Control via:
+
+- `POST /api/timeout-bypass/start` — `{ "rate": 10, "parallelism": 4, "durationSeconds": 60 }`
+- `POST /api/timeout-bypass/stop`
+- `GET /api/timeout-bypass/status`
+
+- The writer reads `TimeoutManagementQueue` from `GET /api/connection` and sends the protocol events to that queue over the transport. It does not touch the database or call the timeout API. The start fails with an error and writes nothing when ServiceControl cannot be reached or advertises no timeout queue; see [saga timeouts scenario](#saga-timeouts-scenario) for what the primary needs.
+- The rate is timeout lifecycles per second, default 10, and `achievedRate` in the status has the same unit. Every lifecycle is three wire events of protocol `saga-timeouts/1.0`: requested at version 1, rescheduled at version 2, then canceled at version 2 for odd lifecycles and triggered at version 2 for even ones. The default rate of 10 is 30 events per second. Triggered means that one timeout fired. The saga does not complete, so no saga completed event is sent.
+- On transports that support delayed delivery, the writer sends the request immediately and schedules the reschedule and terminal event for about 10 and 20 seconds later. Otherwise it sends all three back-to-back. Stop prevents new sends; it does not retract events already scheduled on the transport. If a send fails, the writer counts it in `eventsFailed` and skips the remaining events in that lifecycle.
+- The status keeps `eventsWritten` and `eventsFailed`, totals since process start, after the run stops.
+- The events come from the synthetic endpoint `TestingTool.SagaTimeoutLoad-<shard>` with `controlCommands: false`, so ServiceControl never sends it a command. Timeout ids and saga ids are stable per lifecycle and differ between runs, because ServiceControl ignores an event whose version is not above the stored one.
+
 ### Direct audit-queue writer
 
 The audit-queue counterpart of the bypass writer. It writes audit envelopes straight to the ServiceControl.Audit instance's audit queue, so audit ingestion can be loaded without any endpoint ever processing a message. Control via:

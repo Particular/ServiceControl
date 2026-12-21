@@ -43,6 +43,8 @@ builder.Services.AddSingleton<ScenarioRunner>();
 builder.Services.AddSingleton<DirectErrorQueueWriter>();
 builder.Services.AddSingleton(_ => new AuditMessageFactory(shardId));
 builder.Services.AddSingleton<DirectAuditQueueWriter>();
+builder.Services.AddSingleton(_ => new SagaTimeoutLoadMessageFactory(shardId, TimeProvider.System));
+builder.Services.AddSingleton<DirectTimeoutQueueWriter>();
 builder.Services.AddSingleton<TestingToolMetrics>();
 
 // --- Recoverability/search jobs (Phase 4) ---
@@ -129,6 +131,7 @@ app.Lifetime.ApplicationStopping.Register(() =>
     jobRunner.StopAll();
     app.Services.GetRequiredService<DirectErrorQueueWriter>().Stop();
     app.Services.GetRequiredService<DirectAuditQueueWriter>().Stop();
+    app.Services.GetRequiredService<DirectTimeoutQueueWriter>().Stop();
 });
 
 // --- Health endpoints (Phase 6) ---
@@ -290,6 +293,31 @@ app.MapPost("/api/audit-bypass/start", (StartAuditBypassRequest? request, Direct
 });
 
 app.MapPost("/api/audit-bypass/stop", (DirectAuditQueueWriter writer) =>
+{
+    writer.Stop();
+    return Results.Ok(writer.GetStatus());
+});
+
+// --- Timeout bypass endpoints (direct timeout-queue writer) ---
+// Writes saga timeout protocol events straight to the timeout ingestion queue of ServiceControl.
+// It runs independently of the error and audit bypass writers.
+
+app.MapGet("/api/timeout-bypass/status", (DirectTimeoutQueueWriter writer) => Results.Ok(writer.GetStatus()));
+
+app.MapPost("/api/timeout-bypass/start", async (StartTimeoutBypassRequest? request, DirectTimeoutQueueWriter writer, CancellationToken ct) =>
+{
+    var rate = request?.Rate ?? 10;
+    var duration = request?.DurationSeconds is { } secs and > 0
+        ? TimeSpan.FromSeconds(secs)
+        : (TimeSpan?)null;
+
+    if (await writer.TryStartAsync(rate, duration, request?.Parallelism, ct) is { } error)
+        return Results.BadRequest(new { error });
+
+    return Results.Ok(writer.GetStatus());
+});
+
+app.MapPost("/api/timeout-bypass/stop", (DirectTimeoutQueueWriter writer) =>
 {
     writer.Stop();
     return Results.Ok(writer.GetStatus());

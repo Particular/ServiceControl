@@ -5,7 +5,9 @@ using Amazon.SQS;
 using Microsoft.Data.SqlClient;
 using Microsoft.Extensions.Options;
 using NServiceBus;
+using NServiceBus.Configuration.AdvancedExtensibility;
 using NServiceBus.Features;
+using NServiceBus.Transport;
 using Npgsql;
 using TestingTool.Auditing;
 using TestingTool.Smoke;
@@ -185,7 +187,7 @@ public static class NServiceBusEndpointExtensions
                 "Initial Catalog/Database for SQL Server, a PostgreSQL connection string with Host for PostgreSQL, Region=...[;QueueNamePrefix=...][;TopicNamePrefix=...] for Amazon SQS, or ProjectId=...[;ResourceNamePrefix=...] for Google Cloud Pub/Sub. Leave it unset to use the Learning transport.");
         }
 
-        return new SelectedTransport(transportName);
+        return new SelectedTransport(transportName, config.GetSettings().Get<TransportDefinition>().SupportsDelayedDelivery);
     }
 
     static bool IsAzureServiceBusConnectionString(string connectionString)
@@ -269,4 +271,4 @@ public static class NServiceBusEndpointExtensions
 }
 
 /// <summary>The transport the load endpoint was configured with, for startup logging.</summary>
-public sealed record SelectedTransport(string Name);
+public sealed record SelectedTransport(string Name, bool SupportsDelayedDelivery);
