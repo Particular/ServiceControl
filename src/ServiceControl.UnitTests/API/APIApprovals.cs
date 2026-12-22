@@ -121,7 +121,8 @@
         static IEnumerable<Assembly> GetControllerAssemblies() =>
         [
             typeof(Program).Assembly,
-            typeof(MyRoutesController).Assembly
+            typeof(MyRoutesController).Assembly,
+            typeof(ServiceControl.TimeoutManagement.TimeoutManagementSettings).Assembly
         ];
 
         [Test]

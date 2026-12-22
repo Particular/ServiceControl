@@ -41,6 +41,17 @@
     <Project Path="ServiceControl.Monitoring.AcceptanceTests/ServiceControl.Monitoring.AcceptanceTests.csproj" />
     <Project Path="ServiceControl.Monitoring.UnitTests/ServiceControl.Monitoring.UnitTests.csproj" />
   </Folder>
+  <Folder Name="/Instances/TimeoutManagement/">
+    <Project Path="ServiceControl.TimeoutManagement/ServiceControl.TimeoutManagement.csproj" />
+    <Project Path="ServiceControl.TimeoutManagement.Persistence.EFCore.PostgreSql/ServiceControl.TimeoutManagement.Persistence.EFCore.PostgreSql.csproj" />
+    <Project Path="ServiceControl.TimeoutManagement.Persistence.EFCore.SqlServer/ServiceControl.TimeoutManagement.Persistence.EFCore.SqlServer.csproj" />
+    <Project Path="ServiceControl.TimeoutManagement.Persistence.EFCore/ServiceControl.TimeoutManagement.Persistence.EFCore.csproj" />
+    <Project Path="ServiceControl.TimeoutManagement.Persistence.InMemory/ServiceControl.TimeoutManagement.Persistence.InMemory.csproj" />
+    <Project Path="ServiceControl.TimeoutManagement.Persistence/ServiceControl.TimeoutManagement.Persistence.csproj" />
+    <Project Path="ServiceControl.TimeoutManagement.Persistence.Tests.PostgreSql/ServiceControl.TimeoutManagement.Persistence.Tests.PostgreSql.csproj" />
+    <Project Path="ServiceControl.TimeoutManagement.Persistence.Tests.SqlServer/ServiceControl.TimeoutManagement.Persistence.Tests.SqlServer.csproj" />
+    <Project Path="ServiceControl.TimeoutManagement.Tests/ServiceControl.TimeoutManagement.Tests.csproj" />
+  </Folder>
   <Folder Name="/Instances/Primary/">
     <Project Path="ServiceControl/ServiceControl.csproj" />
   </Folder>

@@ -23,6 +23,7 @@ public static class RolePermissions
         Permissions.ErrorQueuesView,
         Permissions.ErrorConnectionsView,
         Permissions.ErrorMigrationView,
+        Permissions.TimeoutsView,
         Permissions.AuditMessageView,
         Permissions.AuditConnectionView,
         Permissions.AuditEndpointView,
@@ -66,6 +67,7 @@ public static class RolePermissions
         Permissions.ErrorThroughputManage,
         Permissions.ErrorRetentionPurge,
         Permissions.ErrorMigrationManage,
+        Permissions.TimeoutsManage,
     ];
 
     public static readonly FrozenDictionary<string, FrozenSet<string>> Roles =

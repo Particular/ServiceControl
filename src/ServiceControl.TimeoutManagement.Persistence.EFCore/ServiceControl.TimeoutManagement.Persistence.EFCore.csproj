@@ -1,0 +1,37 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <CopyLocalLockFileAssemblies>true</CopyLocalLockFileAssemblies>
+    <DisableTransitiveProjectReferences>true</DisableTransitiveProjectReferences>
+  </PropertyGroup>
+
+  <ItemGroup Condition="'$(Configuration)' == 'Release'">
+    <!-- The host owns these assemblies, so the persister folder must not carry a second copy. See ServiceControl.Persistence.EFCore.SqlServer -->
+    <ProjectReference Include="../ServiceControl.TimeoutManagement.Persistence/ServiceControl.TimeoutManagement.Persistence.csproj" Private="false" ExcludeAssets="runtime" />
+    <ProjectReference Include="../ServiceControl.Infrastructure/ServiceControl.Infrastructure.csproj" Private="false" ExcludeAssets="runtime" />
+    <ProjectReference Include="../ServiceControl.Configuration/ServiceControl.Configuration.csproj" Private="false" ExcludeAssets="runtime" />
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(Configuration)' != 'Release'">
+    <ProjectReference Include="../ServiceControl.TimeoutManagement.Persistence/ServiceControl.TimeoutManagement.Persistence.csproj" />
+    <ProjectReference Include="../ServiceControl.Infrastructure/ServiceControl.Infrastructure.csproj" />
+    <ProjectReference Include="../ServiceControl.Configuration/ServiceControl.Configuration.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.EntityFrameworkCore" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Relational" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="ServiceControl.TimeoutManagement.Persistence.EFCore.PostgreSql" />
+    <InternalsVisibleTo Include="ServiceControl.TimeoutManagement.Persistence.EFCore.SqlServer" />
+    <InternalsVisibleTo Include="ServiceControl.TimeoutManagement.Persistence.Tests.PostgreSql" />
+    <InternalsVisibleTo Include="ServiceControl.TimeoutManagement.Persistence.Tests.SqlServer" />
+    <InternalsVisibleTo Include="ServiceControl.TimeoutManagement.Tests" />
+  </ItemGroup>
+
+</Project>

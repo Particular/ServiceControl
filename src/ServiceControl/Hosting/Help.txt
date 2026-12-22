@@ -23,6 +23,18 @@ This mode runs no setup, so combining it with --setup or --setup-and-run is refu
 Message bodies must be stored somewhere every host can read, so this mode should not be combined with
 file system body storage unless the path is a shared mount.
 
+TIMEOUT MANAGEMENT ONLY
+
+   ServiceControl.exe --timeout-management-only
+
+Runs a host that only runs saga timeout management: it receives timeout events on the timeout management queue
+(the primary queue name followed by .timeouts, or TimeoutManagement/Queue), serves /api/timeouts, sends operator
+commands to endpoints and runs the retention jobs. It runs no error ingestion, retries, heartbeat monitoring or
+integration events. Requires SQL Server or PostgreSQL storage. Several of these hosts can share one database and
+queue. Run --setup --timeout-management-only once to create the queue and the timeouts schema. The primary hosts
+the same component unless TimeoutManagement/Enabled is false, so run only one of them for a queue unless they
+are meant to share it. Cannot be combined with --error-ingestion-only.
+
 MIGRATION
 
    ServiceControl.exe --start-data-migration [--non-interactive] [--abandon=<category>]...

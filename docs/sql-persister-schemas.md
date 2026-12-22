@@ -14,3 +14,5 @@ The SQL Server and PostgreSQL persisters keep all of an instance's tables in one
 ServiceControl does not rename or move existing schemas or tables. An instance that already holds data in a named schema, such as `sc_primary` or a custom schema, must set `Database/Schema` to that schema. Otherwise, the instance uses the default schema instead of the schema containing its existing data.
 
 The primary instance records applied migrations in the `__ErrorMigrationsHistory` table of its schema, as the audit instance does with `__AuditMigrationsHistory`.
+
+The timeout management component keeps its tables in the separate `timeouts` schema, with its own history table `__TimeoutsMigrationsHistory`. `TimeoutManagement/Database/Schema` changes it. It never shares a schema with the primary, and setup creates it with the other migrations. See [Timeout management](timeout-management.md).

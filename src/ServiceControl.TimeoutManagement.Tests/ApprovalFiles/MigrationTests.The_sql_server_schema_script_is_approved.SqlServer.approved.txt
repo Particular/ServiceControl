@@ -1,0 +1,144 @@
+IF OBJECT_ID(N'[__TimeoutsMigrationsHistory]') IS NULL
+BEGIN
+    CREATE TABLE [__TimeoutsMigrationsHistory] (
+        [MigrationId] nvarchar(150) NOT NULL,
+        [ProductVersion] nvarchar(32) NOT NULL,
+        CONSTRAINT [PK___TimeoutsMigrationsHistory] PRIMARY KEY ([MigrationId])
+    );
+END;
+GO
+
+BEGIN TRANSACTION;
+CREATE TABLE [ActiveTimeouts] (
+    [TimeoutId] nvarchar(64) COLLATE Latin1_General_100_BIN2 NOT NULL,
+    [Version] bigint NOT NULL,
+    [Rank] tinyint NOT NULL,
+    [State] tinyint NOT NULL,
+    [EndpointName] nvarchar(400) NOT NULL,
+    [SagaType] nvarchar(400) NULL,
+    [SagaId] nvarchar(64) COLLATE Latin1_General_100_BIN2 NULL,
+    [TimeoutType] nvarchar(400) NULL,
+    [DueUtc] datetime2 NULL,
+    [RequestedUtc] datetime2 NULL,
+    [LastChangedUtc] datetime2 NOT NULL,
+    [TerminalUtc] datetime2 NULL,
+    [ControlQueue] nvarchar(400) NULL,
+    [Routing] nvarchar(2000) NULL,
+    [MessageId] nvarchar(64) COLLATE Latin1_General_100_BIN2 NULL,
+    [CorrelationValue] nvarchar(1024) NULL,
+    [PayloadContentType] nvarchar(128) NULL,
+    [Payload] varbinary(max) NULL,
+    [DetailsVersion] bigint NULL,
+    CONSTRAINT [PK_ActiveTimeouts] PRIMARY KEY ([TimeoutId])
+);
+
+CREATE TABLE [ComponentState] (
+    [Key] nvarchar(100) NOT NULL,
+    [Value] bigint NOT NULL,
+    CONSTRAINT [PK_ComponentState] PRIMARY KEY ([Key])
+);
+
+CREATE TABLE [EndpointInstances] (
+    [EndpointName] nvarchar(400) NOT NULL,
+    [HostId] nvarchar(64) COLLATE Latin1_General_100_BIN2 NOT NULL,
+    [ProtocolMajor] int NOT NULL,
+    [ProtocolMinor] int NOT NULL,
+    [LastSentUtc] datetime2 NOT NULL,
+    [LastReceivedUtc] datetime2 NOT NULL,
+    CONSTRAINT [PK_EndpointInstances] PRIMARY KEY ([EndpointName], [HostId])
+);
+
+CREATE TABLE [Leases] (
+    [Name] nvarchar(100) NOT NULL,
+    [Owner] nvarchar(64) NOT NULL,
+    [ExpiresUtc] datetime2 NOT NULL,
+    CONSTRAINT [PK_Leases] PRIMARY KEY ([Name])
+);
+
+CREATE TABLE [Operations] (
+    [OperationId] nvarchar(64) COLLATE Latin1_General_100_BIN2 NOT NULL,
+    [TimeoutId] nvarchar(64) COLLATE Latin1_General_100_BIN2 NOT NULL,
+    [Kind] tinyint NOT NULL,
+    [ExpectedVersion] bigint NOT NULL,
+    [Status] tinyint NOT NULL,
+    [Reason] nvarchar(256) NULL,
+    [CreatedUtc] datetime2 NOT NULL,
+    [CompletedUtc] datetime2 NULL,
+    CONSTRAINT [PK_Operations] PRIMARY KEY ([OperationId])
+);
+
+CREATE TABLE [Parked] (
+    [Seq] bigint NOT NULL IDENTITY,
+    [ReceivedUtc] datetime2 NOT NULL,
+    [Reason] tinyint NOT NULL,
+    [Protocol] nvarchar(64) NOT NULL,
+    [MessageType] nvarchar(400) NULL,
+    [EndpointName] nvarchar(400) NULL,
+    [HostId] nvarchar(64) NULL,
+    [SentUtc] datetime2 NULL,
+    [ProtocolMajor] int NOT NULL,
+    [ProtocolMinor] int NOT NULL,
+    [Headers] nvarchar(max) NOT NULL,
+    [Body] varbinary(max) NOT NULL,
+    [Size] int NOT NULL,
+    CONSTRAINT [PK_Parked] PRIMARY KEY ([Seq])
+);
+
+CREATE TABLE [SagaTombstones] (
+    [EndpointName] nvarchar(400) NOT NULL,
+    [SagaId] nvarchar(64) COLLATE Latin1_General_100_BIN2 NOT NULL,
+    [CreatedUtc] datetime2 NOT NULL,
+    CONSTRAINT [PK_SagaTombstones] PRIMARY KEY ([EndpointName], [SagaId])
+);
+
+CREATE TABLE [TimeoutHistory] (
+    [TimeoutId] nvarchar(64) COLLATE Latin1_General_100_BIN2 NOT NULL,
+    [Version] bigint NOT NULL,
+    [EventType] tinyint NOT NULL,
+    [OperationKey] nvarchar(64) COLLATE Latin1_General_100_BIN2 NOT NULL,
+    [ReceivedUtc] datetime2 NOT NULL,
+    [SentUtc] datetime2 NOT NULL,
+    [DueUtc] datetime2 NULL,
+    [OperationId] nvarchar(64) COLLATE Latin1_General_100_BIN2 NULL,
+    [Reason] nvarchar(256) NULL,
+    [RequestedChange] nvarchar(256) NULL,
+    CONSTRAINT [PK_TimeoutHistory] PRIMARY KEY NONCLUSTERED ([TimeoutId], [Version], [EventType], [OperationKey])
+);
+
+CREATE INDEX [IX_ActiveTimeouts_EndpointName_SagaId] ON [ActiveTimeouts] ([EndpointName], [SagaId]);
+
+CREATE INDEX [IX_ActiveTimeouts_EndpointName_State_DueUtc] ON [ActiveTimeouts] ([EndpointName], [State], [DueUtc]);
+
+CREATE INDEX [IX_ActiveTimeouts_State_DueUtc] ON [ActiveTimeouts] ([State], [DueUtc]);
+
+CREATE INDEX [IX_ActiveTimeouts_State_TerminalUtc] ON [ActiveTimeouts] ([State], [TerminalUtc]);
+
+CREATE INDEX [IX_EndpointInstances_LastReceivedUtc] ON [EndpointInstances] ([LastReceivedUtc]);
+
+CREATE INDEX [IX_Operations_CreatedUtc] ON [Operations] ([CreatedUtc]);
+
+CREATE INDEX [IX_Operations_TimeoutId_Status] ON [Operations] ([TimeoutId], [Status]);
+
+CREATE INDEX [IX_Parked_ReceivedUtc] ON [Parked] ([ReceivedUtc]);
+
+CREATE INDEX [IX_SagaTombstones_CreatedUtc] ON [SagaTombstones] ([CreatedUtc]);
+
+CREATE CLUSTERED INDEX [IX_TimeoutHistory_ReceivedUtc_TimeoutId] ON [TimeoutHistory] ([ReceivedUtc], [TimeoutId]);
+
+INSERT INTO [__TimeoutsMigrationsHistory] ([MigrationId], [ProductVersion])
+VALUES (N'20261211113107_Initial', N'10.0.16');
+
+COMMIT;
+GO
+
+BEGIN TRANSACTION;
+ALTER TABLE [EndpointInstances] ADD [ControlCommands] bit NOT NULL DEFAULT CAST(1 AS bit);
+
+ALTER TABLE [ActiveTimeouts] ADD [ControlCommands] bit NOT NULL DEFAULT CAST(1 AS bit);
+
+INSERT INTO [__TimeoutsMigrationsHistory] ([MigrationId], [ProductVersion])
+VALUES (N'20261211155827_AddControlCommands', N'10.0.16');
+
+COMMIT;
+GO
+

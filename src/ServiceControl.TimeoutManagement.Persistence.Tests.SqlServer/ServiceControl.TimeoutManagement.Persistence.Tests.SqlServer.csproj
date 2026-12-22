@@ -1,0 +1,32 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <TestCategory>SqlServer</TestCategory>
+    <Nullable>disable</Nullable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\ServiceControl.TimeoutManagement\ServiceControl.TimeoutManagement.csproj" />
+    <ProjectReference Include="..\ServiceControl.TimeoutManagement.Persistence.InMemory\ServiceControl.TimeoutManagement.Persistence.InMemory.csproj" />
+    <ProjectReference Include="..\ServiceControl.TimeoutManagement.Persistence.EFCore.SqlServer\ServiceControl.TimeoutManagement.Persistence.EFCore.SqlServer.csproj" />
+    <ProjectReference Include="..\ServiceControl.Infrastructure\ServiceControl.Infrastructure.csproj" />
+    <ProjectReference Include="..\TestHelper\TestHelper.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="GitHubActionsTestLogger" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" />
+    <PackageReference Include="NUnit" />
+    <PackageReference Include="NUnit.Analyzers" />
+    <PackageReference Include="NUnit3TestAdapter" />
+    <PackageReference Include="Testcontainers.MsSql" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Compile Include="..\ServiceControl.TimeoutManagement.Persistence.Tests\**\*.cs" LinkBase="Shared" />
+    <Compile Include="..\ServiceControl.TimeoutManagement.Tests\NUnitParallelRunnerSettings.cs" LinkBase="Shared" />
+    <Compile Include="..\ServiceControl.TimeoutManagement.Tests\TestData.cs" LinkBase="Shared" />
+  </ItemGroup>
+
+</Project>

@@ -7,7 +7,8 @@ using System.Reflection;
 /// <summary>
 /// Catalogue of all known permission constants in the format <c>instance:resource:action</c>.
 /// Each ServiceControl instance (error/audit/monitoring) is a separate process and namespaces its
-/// permissions with an instance prefix.
+/// permissions with an instance prefix. The timeout component is hosted by the primary instance or by its own
+/// process, so its permissions have no instance prefix and use <c>resource:action</c>.
 /// <para>
 /// The <see cref="All"/> set is automatically derived from all <c>public const string</c>
 /// fields on this class, so adding a new constant is sufficient — no separate registration needed.
@@ -97,6 +98,13 @@ public static class Permissions
     public const string ErrorConnectionsView = "error:connections:view";
     /// <inheritdoc cref="ErrorConnectionsView"/>
     public const string ErrorConnectionsManage = "error:connections:manage";
+
+    // ───────────────────────────── Timeout management component ─────────────────────────────
+
+    /// <summary>Timeouts area — viewing saga timeouts, their history and their operations.</summary>
+    public const string TimeoutsView = "timeouts:view";
+    /// <summary>Timeouts area — rescheduling, canceling, triggering and forgetting timeouts.</summary>
+    public const string TimeoutsManage = "timeouts:manage";
 
     // ───────────────────────────── Audit instance ─────────────────────────────
 
