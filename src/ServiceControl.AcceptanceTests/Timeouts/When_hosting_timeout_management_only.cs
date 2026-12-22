@@ -12,6 +12,7 @@ namespace ServiceControl.AcceptanceTests.Timeouts
     using Microsoft.Extensions.Hosting;
     using Microsoft.Extensions.Logging;
     using NServiceBus;
+    using NServiceBus.CustomChecks;
     using NUnit.Framework;
     using Particular.ServiceControl.Hosting;
     using ServiceBus.Management.Infrastructure.Settings;
@@ -69,7 +70,7 @@ namespace ServiceControl.AcceptanceTests.Timeouts
         }
 
         [Test]
-        public async Task A_primary_that_started_before_setup_leaves_the_component_inactive()
+        public async Task A_primary_that_started_before_setup_leaves_the_component_inactive_and_reports_it()
         {
             var settings = await CreateSettings();
             var hostBuilder = Host.CreateApplicationBuilder();
@@ -82,6 +83,17 @@ namespace ServiceControl.AcceptanceTests.Timeouts
                 Assert.That(hostBuilder.Services.Any(d => d.ServiceType == typeof(ITimeoutManagementStore)), Is.False);
                 Assert.That(hostBuilder.Services.Any(d => d.ServiceType == typeof(IProvidePlatformConnectionDetails)), Is.False, "no timeout queue is advertised");
                 Assert.That(hostBuilder.Services.Any(d => d.ServiceType == typeof(IConfigureOptions<MvcOptions>)), Is.True, "the routes are removed");
+            }
+
+            using var provider = hostBuilder.Services.BuildServiceProvider();
+            var check = provider.GetServices<ICustomCheck>().Single();
+            var result = await check.PerformCheck();
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(check.Id, Is.EqualTo("TimeoutManagement.Availability"));
+                Assert.That(result.HasFailed, Is.True, "an enabled component that did not start is reported, so the operator can act on it");
+                Assert.That(result.FailureReason, Does.Contain("--setup"));
             }
         }
 

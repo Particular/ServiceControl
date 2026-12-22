@@ -21,8 +21,9 @@ public static class TimeoutManagementServiceCollectionExtensions
     /// <param name="settings">The settings of the component.</param>
     /// <param name="persistence">The storage of the component.</param>
     /// <param name="isDedicatedHost">
-    /// Whether the host exists to run the component, as <c>--timeout-management-only</c> does. Only then does a failing receiver make
-    /// the host unready. The component is optional in the primary, so a fault of it must not take the primary out of rotation.
+    /// Whether the host exists to run the component, as <c>--timeout-management-only</c> does. Only then does a receiver that cannot start stop the host,
+    /// and only then does a failing receiver make the host unready. The component is optional in the primary, so a fault of it must neither stop the primary
+    /// nor take it out of rotation.
     /// </param>
     public static void AddTimeoutManagement(this IHostApplicationBuilder hostBuilder, TimeoutManagementSettings settings, ITimeoutManagementPersistence persistence, bool isDedicatedHost = false)
     {
@@ -38,6 +39,7 @@ public static class TimeoutManagementServiceCollectionExtensions
         persistence.AddPersistence(services);
 
         services.AddSingleton<TimeoutIngestionState>();
+        services.AddSingleton(new TimeoutIngestionHost(isDedicatedHost));
         services.AddSingleton<TimeoutBatchProcessor>();
         services.AddSingleton<Commands.TimeoutCommandService>();
 
@@ -47,11 +49,19 @@ public static class TimeoutManagementServiceCollectionExtensions
         services.AddHostedService<TimeoutRetentionService>();
 
         services.TryAddEnumerable(ServiceDescriptor.Singleton<ICustomCheck, ParkedMessagesCustomCheck>());
+        services.AddSingleton<ICustomCheck>(provider =>
+            TimeoutManagementAvailabilityCustomCheck.ForReceiver(provider.GetRequiredService<TimeoutIngestionState>(), settings.Queue));
 
         // The tag is the one ServiceControl's readiness endpoint selects. Without it the check is still registered, but only
         // a dedicated host answers readiness for the component.
         services.AddHealthChecks().AddCheck<TimeoutManagementHealthCheck>("timeout-ingestion", tags: isDedicatedHost ? [ReadyTag] : []);
     }
+
+    /// <summary>
+    /// Reports an inactive component without starting any of its services. A null reason means it is disabled by choice.
+    /// </summary>
+    public static void AddInactiveTimeoutManagementCheck(this IServiceCollection services, string? failureReason) =>
+        services.AddSingleton<ICustomCheck>(TimeoutManagementAvailabilityCustomCheck.ForInactiveComponent(failureReason));
 
     /// <summary>Adds what setup needs: the storage installer. The queue is provisioned by the host.</summary>
     public static void AddTimeoutManagementInstaller(this IHostApplicationBuilder hostBuilder, TimeoutManagementSettings settings, ITimeoutManagementPersistence persistence)

@@ -24,6 +24,7 @@ class TimeoutIngestion : BackgroundService
         TransportSettings transportSettings,
         TimeoutBatchProcessor processor,
         TimeoutIngestionState state,
+        TimeoutIngestionHost host,
         IHostApplicationLifetime applicationLifetime,
         ILogger<TimeoutIngestion> logger)
     {
@@ -31,6 +32,7 @@ class TimeoutIngestion : BackgroundService
         this.transportCustomization = transportCustomization;
         this.processor = processor;
         this.state = state;
+        this.host = host;
         this.applicationLifetime = applicationLifetime;
         this.logger = logger;
 
@@ -60,8 +62,22 @@ class TimeoutIngestion : BackgroundService
 
     public override async Task StartAsync(CancellationToken cancellationToken = default)
     {
-        await watchdog.Start(() => applicationLifetime.StopApplication(), cancellationToken);
+        await watchdog.Start(OnFailedOnStartup, cancellationToken);
         await base.StartAsync(cancellationToken);
+    }
+
+    void OnFailedOnStartup()
+    {
+        if (host.IsDedicated)
+        {
+            applicationLifetime.StopApplication();
+            return;
+        }
+
+        // The watchdog does not try again after a failed first start. The component is optional in the primary, so the primary keeps running
+        // and the availability custom check reports the failure.
+        logger.LogError("Timeout event ingestion on queue {Queue} did not start and is not retried. ServiceControl keeps running without it", settings.Queue);
+        state.ReportError($"{state.LastFailure?.TrimEnd('.', ' ')}. The receiver is not retried. Check that the queue exists and that the transport is reachable, then restart ServiceControl");
     }
 
     protected override Task ExecuteAsync(CancellationToken cancellationToken = default) => pipeline.Run(cancellationToken);
@@ -247,6 +263,7 @@ class TimeoutIngestion : BackgroundService
     readonly TransportSettings transportSettings;
     readonly TimeoutBatchProcessor processor;
     readonly TimeoutIngestionState state;
+    readonly TimeoutIngestionHost host;
     readonly IHostApplicationLifetime applicationLifetime;
     readonly ILogger<TimeoutIngestion> logger;
     readonly IngestionPipeline pipeline;
