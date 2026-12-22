@@ -4,6 +4,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
+using System.Threading;
 using System.Threading.Tasks;
 using NUnit.Framework;
 using ServiceControl.TimeoutManagement.Persistence;
@@ -1014,6 +1015,253 @@ abstract class TimeoutStoreContractTests
             Assert.That(await Get("again"), Is.Not.Null);
             Assert.That(await Store.GetEndpointProtocol("Sales"), Is.Not.Null.And.Property("InstanceCount").EqualTo(1), "the old instance went and the new one was seen");
         });
+    }
+
+    // ------------------------------------------------------------------ parked messages and retention
+
+    static readonly ParkingLimits SixtyDays = new(10_000_000, TimeSpan.FromDays(60));
+
+    ParkedMessage ParkedAt(DateTime received, DateTime? sent = null) => Park("request", received) with { SentUtc = sent };
+
+    Task ParkAt(DateTime received, DateTime? sent = null) => Parked.Park(ParkedAt(received, sent), SixtyDays, received);
+
+    // The terminal event of t1 arrived 9 days ago, so it is past the terminal retention of 7 days. A request that is parked since 10 days
+    // may have been sent before it.
+    [TestCase(-10, null, true, TestName = "Retention_keeps_a_finished_timeout_that_a_parked_message_received_before_it_may_precede")]
+    [TestCase(-9, null, true, TestName = "Retention_keeps_a_finished_timeout_that_a_parked_message_received_at_the_same_time_may_precede")]
+    [TestCase(-1, -10, true, TestName = "Retention_keeps_a_finished_timeout_that_a_parked_message_sent_before_it_may_precede_even_when_received_later")]
+    [TestCase(-1, -400, true, TestName = "Retention_keeps_a_finished_timeout_that_a_parked_message_with_an_old_send_time_may_precede_within_the_parking_age")]
+    [TestCase(-10, 5, true, TestName = "Retention_does_not_take_a_send_time_after_the_receive_time_as_newer")]
+    [TestCase(-1, null, false, TestName = "Retention_deletes_a_finished_timeout_when_a_parked_message_without_a_send_time_is_newer")]
+    [TestCase(-1, -1, false, TestName = "Retention_deletes_a_finished_timeout_when_newer_traffic_is_parked")]
+    [TestCase(-8, -8, false, TestName = "Retention_deletes_a_finished_timeout_when_a_parked_message_is_newer_by_receive_and_send_time")]
+    public async Task Retention_keeps_a_finished_timeout_only_while_a_parked_message_is_not_newer(int receivedDays, int? sentDays, bool kept)
+    {
+        await Ingest(Event(TimeoutEventType.Canceled, sent: Now.AddDays(-9), received: Now.AddDays(-9)));
+        await ParkAt(Now.AddDays(receivedDays), sentDays is { } d ? Now.AddDays(d) : null);
+
+        await Maintenance.RunRetention(Policy(Now) with { Parking = SixtyDays });
+
+        Assert.That(await Get(), kept ? Is.Not.Null : Is.Null);
+    }
+
+    // The saga completed 40 days ago, so its tombstone is past the tombstone retention of 30 days.
+    [TestCase(-45, null, true)]
+    [TestCase(-40, null, true)]
+    [TestCase(-5, -45, true)]
+    [TestCase(-5, -400, true)]
+    [TestCase(-35, null, false)]
+    [TestCase(-5, null, false)]
+    public async Task Retention_keeps_a_saga_tombstone_only_while_a_parked_message_is_not_newer(int receivedDays, int? sentDays, bool kept)
+    {
+        await Ingest(Event(TimeoutEventType.SagaCompleted, sagaId: "saga-9", sent: Now.AddDays(-40), received: Now.AddDays(-40)));
+        await ParkAt(Now.AddDays(receivedDays), sentDays is { } d ? Now.AddDays(d) : null);
+
+        await Maintenance.RunRetention(Policy(Now) with { Parking = SixtyDays });
+        await Ingest(Event(TimeoutEventType.Requested, timeoutId: "late", sagaId: "saga-9"));
+
+        Assert.That(await Get("late"), kept ? Is.Null : Is.Not.Null, "a request is late while the tombstone exists");
+    }
+
+    [Test]
+    public async Task Retention_does_not_hold_back_for_a_parked_message_that_expired()
+    {
+        await Ingest(Event(TimeoutEventType.Canceled, sent: Now.AddDays(-9), received: Now.AddDays(-9)));
+        await ParkAt(Now.AddDays(-31));
+
+        var result = await Maintenance.RunRetention(Policy(Now));
+
+        Assert.Multiple(async () =>
+        {
+            Assert.That(result.ParkedDropped, Is.EqualTo(1));
+            Assert.That(await Get(), Is.Null);
+        });
+    }
+
+    // A sender clock that is far in the past, or a stream of unsupported messages, can only hold a row until its terminal or creation time
+    // plus Parking/MaxAge. The finished timeout is created 9 days before Now and the tombstone 40 days before, so with 60 days they go
+    // on day 51 and day 20 after Now. Every day a new message arrives that was sent a year earlier.
+    [TestCase(false, -9, 51, TestName = "Continuous parked arrivals with old send times hold a finished timeout only until the parking age after its terminal time")]
+    [TestCase(true, -40, 20, TestName = "Continuous parked arrivals with old send times hold a saga tombstone only until the parking age after its creation")]
+    public async Task Parked_arrivals_with_old_send_times_hold_a_row_only_until_the_parking_age_after_its_creation(bool tombstone, int createdDays, int lastHeldDay)
+    {
+        var created = Now.AddDays(createdDays);
+        await Ingest(tombstone
+            ? Event(TimeoutEventType.SagaCompleted, sagaId: "saga-9", sent: created, received: created)
+            : Event(TimeoutEventType.Canceled, sent: created, received: created));
+
+        async Task<bool> Kept(int day)
+        {
+            if (!tombstone)
+            {
+                return await Get() is not null;
+            }
+
+            await Ingest(Event(TimeoutEventType.Requested, timeoutId: $"probe-{day}", sagaId: "saga-9"));
+            return await Get($"probe-{day}") is null;
+        }
+
+        for (var day = 0; day <= lastHeldDay + 3; day++)
+        {
+            var now = Now.AddDays(day);
+            await Parked.Park(ParkedAt(now, now.AddDays(-365)), SixtyDays, now);
+            await Maintenance.RunRetention(Policy(now) with { Parking = SixtyDays });
+
+            if (day == lastHeldDay)
+            {
+                Assert.That(await Kept(day), Is.True, "the message that is received now holds the row until the parking age has passed since its creation");
+            }
+
+            if (day == lastHeldDay + 3)
+            {
+                Assert.That(await Kept(day), Is.False, "new parked messages do not extend the hold");
+            }
+        }
+
+        Assert.That((await Parked.GetSummary()).Count, Is.GreaterThan(0), "unsupported traffic is still parked");
+    }
+
+    [Test]
+    public async Task A_parked_message_with_an_old_send_time_does_not_hold_a_row_that_is_older_than_the_parking_age()
+    {
+        await Ingest(Event(TimeoutEventType.Canceled, sent: Now.AddDays(-61), received: Now.AddDays(-61)));
+        await ParkAt(Now.AddDays(-1), Now.AddDays(-400));
+
+        await Maintenance.RunRetention(Policy(Now) with { Parking = SixtyDays });
+
+        Assert.That(await Get(), Is.Null);
+    }
+
+    [Test]
+    public async Task Retention_that_is_longer_than_the_parking_age_is_not_shortened_by_parked_messages()
+    {
+        await Ingest(Event(TimeoutEventType.Canceled, sent: Now.AddDays(-80), received: Now.AddDays(-80)));
+        await ParkAt(Now.AddDays(-1), Now.AddDays(-365));
+
+        await Maintenance.RunRetention(Policy(Now) with { TerminalRetention = TimeSpan.FromDays(90), Parking = SixtyDays });
+
+        Assert.That(await Get(), Is.Not.Null);
+    }
+
+    [Test]
+    public async Task A_replayed_request_meets_the_finished_timeout_that_retention_kept_for_it()
+    {
+        await Ingest(Event(TimeoutEventType.Canceled, sent: Now.AddDays(-9), received: Now.AddDays(-9)));
+        await ParkAt(Now.AddDays(-10));
+        await Maintenance.RunRetention(Policy(Now) with { Parking = SixtyDays });
+        var page = await Parked.Get(0, 10);
+
+        var applied = await Parked.IngestParked([page[0].Seq], [Event(TimeoutEventType.Requested, sent: Now.AddDays(-10), received: Now.AddDays(-10))]);
+
+        Assert.Multiple(async () =>
+        {
+            Assert.That(applied, Is.True);
+            Assert.That((await Get()).Summary.State, Is.EqualTo(TimeoutState.Canceled), "the request is late");
+            Assert.That(await Parked.Get(0, 10), Is.Empty, "the message left the table with its events");
+        });
+
+        await Maintenance.RunRetention(Policy(Now) with { Parking = SixtyDays });
+        Assert.That(await Get(), Is.Null, "nothing parked holds the finished timeout back any more");
+    }
+
+    [Test]
+    public async Task A_page_that_lost_a_message_to_the_parking_limits_is_not_applied()
+    {
+        var limits = new ParkingLimits(3000, TimeSpan.FromDays(30));
+        for (var i = 0; i < 8; i++)
+        {
+            await Parked.Park(Park(new string((char)('a' + i), 1000)), limits, Now);
+        }
+
+        var page = await Parked.Get(0, 100);
+        await Maintenance.RunRetention(Policy(Now) with { Parking = limits });
+
+        var applied = await Parked.IngestParked([page[0].Seq, page[7].Seq], [Event(TimeoutEventType.Requested, timeoutId: "first"), Event(TimeoutEventType.Requested, timeoutId: "last")]);
+
+        Assert.Multiple(async () =>
+        {
+            Assert.That(applied, Is.False);
+            Assert.That(await Get("first"), Is.Null);
+            Assert.That(await Get("last"), Is.Null, "the whole page is applied or none of it");
+            Assert.That((await Parked.Get(0, 100)).Select(p => p.Seq), Does.Contain(page[7].Seq), "the page that is still parked stays parked");
+        });
+    }
+
+    [Test]
+    public async Task A_request_of_a_page_read_before_retention_dropped_it_does_not_resurrect_a_deleted_finished_timeout()
+    {
+        await Ingest(Event(TimeoutEventType.Canceled, sent: Now.AddDays(-9), received: Now.AddDays(-9)));
+        await ParkAt(Now.AddDays(-31), Now.AddDays(-31));
+        var page = await Parked.Get(0, 10);
+
+        // The sweep drops the expired message and then, with nothing parked, deletes the finished timeout that the message would have met.
+        await Maintenance.RunRetention(Policy(Now));
+        Assert.That(await Get(), Is.Null, "the sweep deleted the finished timeout");
+
+        var applied = await Parked.IngestParked([page[0].Seq], [Event(TimeoutEventType.Requested, sent: Now.AddDays(-31), received: Now.AddDays(-31))]);
+
+        Assert.Multiple(async () =>
+        {
+            Assert.That(applied, Is.False);
+            Assert.That(await Get(), Is.Null);
+        });
+    }
+
+    [Test]
+    public async Task Replay_pages_that_race_with_retention_never_leave_a_pending_timeout_behind()
+    {
+        const int timeouts = 20;
+
+        for (var round = 0; round < 5; round++)
+        {
+            var ids = Enumerable.Range(0, timeouts).Select(i => $"r{round}-{i}").ToArray();
+            foreach (var id in ids)
+            {
+                await Ingest(Event(TimeoutEventType.Canceled, timeoutId: id, sagaId: $"saga-{id}", sent: Now.AddDays(-9), received: Now.AddDays(-9)));
+                await Parked.Park(Park(id, received: Now.AddDays(-10)), SixtyDays, Now.AddDays(-10));
+            }
+
+            // Three weeks later the parked messages are over the age limit. History keeps its partitions, so the race is about parked messages only.
+            var later = Policy(Now.AddDays(21)) with { HistoryRetention = TimeSpan.FromDays(365) };
+            var replayDone = false;
+
+            var replay = Task.Run(async () =>
+            {
+                try
+                {
+                    while (true)
+                    {
+                        var page = await Parked.Get(0, 5);
+                        if (page.Count == 0)
+                        {
+                            return;
+                        }
+
+                        var events = page
+                            .Select(p => Encoding.UTF8.GetString(p.Body))
+                            .Select(id => Event(TimeoutEventType.Requested, timeoutId: id, sagaId: $"saga-{id}", sent: Now.AddDays(-10), received: Now.AddDays(-10)))
+                            .ToArray();
+                        await Parked.IngestParked([.. page.Select(p => p.Seq)], events);
+                    }
+                }
+                finally
+                {
+                    replayDone = true;
+                }
+            });
+
+            var retention = Task.Run(async () =>
+            {
+                do
+                {
+                    await Maintenance.RunRetention(later);
+                } while (!Volatile.Read(ref replayDone));
+            });
+
+            await Task.WhenAll(replay, retention);
+
+            Assert.That((await Store.List(Query(TimeoutStatusFilter.Pending))).TotalCount, Is.EqualTo(0), $"round {round}");
+        }
     }
 
     // ------------------------------------------------------------------ concurrency and volume

@@ -65,6 +65,13 @@ public interface IParkedMessageStore
     Task<IReadOnlyList<ParkedMessage>> Get(long afterSeq, int take, CancellationToken cancellationToken = default);
 
     Task Remove(IReadOnlyCollection<long> seqs, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Applies <paramref name="events"/>, the parsed form of the parked messages <paramref name="seqs"/>, and removes those messages, in one
+    /// transaction. Returns false and applies nothing when one of the messages is no longer parked, because a limit dropped it or another host
+    /// replayed it, and then the caller reads the page again, so a message that retention dropped is never applied.
+    /// </summary>
+    Task<bool> IngestParked(IReadOnlyCollection<long> seqs, IReadOnlyList<TimeoutEvent> events, CancellationToken cancellationToken = default);
 }
 
 /// <summary>Retention and leases. Several hosts share one store, so a job claims a lease before it runs.</summary>
@@ -75,6 +82,9 @@ public interface ITimeoutMaintenanceStore
 
     Task ReleaseLease(string name, string owner, CancellationToken cancellationToken = default);
 
-    /// <summary>Deletes one bounded batch of expired data. <see cref="RetentionResult.MoreWork"/> tells the caller to run again.</summary>
+    /// <summary>
+    /// Deletes one bounded batch of expired data. <see cref="RetentionResult.MoreWork"/> tells the caller to run again.
+    /// Finished timeouts and saga tombstones are kept while a parked message could still need them, see <see cref="RetentionPolicy"/>.
+    /// </summary>
     Task<RetentionResult> RunRetention(RetentionPolicy policy, CancellationToken cancellationToken = default);
 }
