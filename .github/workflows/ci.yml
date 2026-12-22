@@ -185,7 +185,7 @@ jobs:
       - name: Wait for build
         wait: build
       - name: Azure login
-        uses: azure/login@v3.1.0
+        uses: azure/login@v3.1.1
         if: matrix.test-category == 'AzureServiceBus' || matrix.test-category == 'AzureStorageQueues'
         with:
           creds: ${{ secrets.AZURE_ACI_CREDENTIALS }}
