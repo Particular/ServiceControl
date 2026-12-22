@@ -534,6 +534,21 @@ public sealed class InMemoryTimeoutManagementStore : ITimeoutManagementStore, IP
         }
     }
 
+    public Task<bool> IngestParked(IReadOnlyCollection<long> seqs, IReadOnlyList<TimeoutEvent> events, CancellationToken cancellationToken = default)
+    {
+        lock (gate)
+        {
+            if (!seqs.All(seq => parked.Any(p => p.Seq == seq)))
+            {
+                return Task.FromResult(false);
+            }
+
+            parked.RemoveAll(p => seqs.Contains(p.Seq));
+            _ = Ingest(events, cancellationToken);
+            return Task.FromResult(true);
+        }
+    }
+
     public Task<bool> TryAcquireLease(string name, string owner, TimeSpan duration, DateTime nowUtc, CancellationToken cancellationToken = default)
     {
         lock (gate)
@@ -573,14 +588,20 @@ public sealed class InMemoryTimeoutManagementStore : ITimeoutManagementStore, IP
                 historyKeys.Remove((h.TimeoutId, h.Version, h.EventType, h.OperationKey));
             }
 
-            var terminalCutoff = policy.NowUtc - policy.TerminalRetention;
+            var dropped = DropParkedOverAge(policy.Parking, policy.NowUtc) + DropParkedOverBudget(policy.Parking);
+
+            // A finished timeout or a tombstone stays while a parked message is as old as it, by the earlier of receive and send time.
+            DateTime? oldestParked = parked.Count == 0 ? null : parked.Min(p => p.SentUtc < p.ReceivedUtc ? p.SentUtc.Value : p.ReceivedUtc);
+
+            var terminalCutoff = policy.CutoffWithParkedHold(policy.TerminalRetention, oldestParked);
             var oldRows = rows.Values.Where(r => r.State != TimeoutState.Pending && r.TerminalUtc < terminalCutoff).Take(policy.BatchSize).ToList();
             foreach (var r in oldRows)
             {
                 rows.Remove(r.TimeoutId);
             }
 
-            var oldTombstones = tombstones.Where(t => t.Value < policy.NowUtc - policy.TombstoneRetention).Select(t => t.Key).Take(policy.BatchSize).ToList();
+            var tombstoneCutoff = policy.CutoffWithParkedHold(policy.TombstoneRetention, oldestParked);
+            var oldTombstones = tombstones.Where(t => t.Value < tombstoneCutoff).Select(t => t.Key).Take(policy.BatchSize).ToList();
             foreach (var t in oldTombstones)
             {
                 tombstones.Remove(t);
@@ -599,8 +620,6 @@ public sealed class InMemoryTimeoutManagementStore : ITimeoutManagementStore, IP
             {
                 instances.Remove(i);
             }
-
-            var dropped = DropParkedOverAge(policy.Parking, policy.NowUtc) + DropParkedOverBudget(policy.Parking);
 
             var more = oldHistory.Count == policy.BatchSize || oldRows.Count == policy.BatchSize || oldTombstones.Count == policy.BatchSize
                 || oldOperations.Count == policy.BatchSize || oldInstances.Count == policy.BatchSize;

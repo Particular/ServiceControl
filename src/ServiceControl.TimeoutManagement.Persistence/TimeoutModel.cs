@@ -285,6 +285,13 @@ public sealed record ParkedSummary(long Count, long Bytes, long DroppedTotal, Da
     public static ParkedSummary Empty { get; } = new(0, 0, 0, null, []);
 }
 
+/// <summary>
+/// A finished timeout or a saga tombstone is deleted only when it is older than its retention and older than the oldest parked message, so a
+/// parked request that was sent before the finished state was recorded does not meet a store that has forgotten it. The age of a parked message
+/// is the earlier of its receive time and the send time the sender wrote, and it is never taken as older than <c>NowUtc - Parking.MaxAge</c>.
+/// That floor makes the hold end at the creation or terminal time plus <see cref="ParkingLimits.MaxAge"/>, however old the send times are or
+/// how many messages keep arriving. The floor does not shorten a retention that is longer than that.
+/// </summary>
 public sealed record RetentionPolicy
 {
     public required DateTime NowUtc { get; init; }
@@ -295,6 +302,24 @@ public sealed record RetentionPolicy
     public required TimeSpan InstanceRetention { get; init; }
     public required ParkingLimits Parking { get; init; }
     public int BatchSize { get; init; } = 5000;
+
+    /// <summary>
+    /// Returns the time before which a finished timeout or a tombstone may be deleted: the cutoff of its <paramref name="retention"/>, or an
+    /// earlier one while a parked message holds it. <paramref name="oldestParkedUtc"/> is the earlier of receive and send time of the parked
+    /// message that is oldest by that measure, or null when nothing is parked.
+    /// </summary>
+    public DateTime CutoffWithParkedHold(TimeSpan retention, DateTime? oldestParkedUtc)
+    {
+        var cutoff = NowUtc - retention;
+        if (oldestParkedUtc is not { } oldest)
+        {
+            return cutoff;
+        }
+
+        var floor = NowUtc - Parking.MaxAge;
+        var held = oldest > floor ? oldest : floor;
+        return held < cutoff ? held : cutoff;
+    }
 }
 
 public sealed record RetentionResult(

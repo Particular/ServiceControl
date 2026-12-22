@@ -12,10 +12,11 @@ using ServiceControl.TimeoutManagement.Persistence;
 /// <summary>
 /// Replays parked messages when the host starts, before the receiver does. A message that this version understands goes
 /// through the regular ingestion and leaves the parking table, in the order it was received. A message that still needs a later
-/// version stays. Events that arrive late are safe because every event carries a version.
+/// version stays. Events replayed after newer ones are safe because every event carries a version, and a request that is older than the finished
+/// state that retention kept for it meets that state. Retention keeps that state for at most the parking age. A page is applied and removed in one transaction,
+/// so a message that retention dropped in the meantime is not applied.
 /// </summary>
 sealed class ParkedMessageReplayService(
-    ITimeoutManagementStore store,
     IParkedMessageStore parkedStore,
     ITimeoutMaintenanceStore maintenanceStore,
     TimeProvider timeProvider,
@@ -71,10 +72,9 @@ sealed class ParkedMessageReplayService(
                 break;
             }
 
-            afterSeq = page[^1].Seq;
-
             var understood = new List<(long Seq, TimeoutEvent Event)>();
-            var done = new List<long>();
+            var invalid = new List<(long Seq, string Reason)>();
+            var needLaterVersion = 0;
 
             foreach (var message in page)
             {
@@ -85,27 +85,36 @@ sealed class ParkedMessageReplayService(
                         understood.Add((message.Seq, u.Event with { ReceivedUtc = message.ReceivedUtc }));
                         break;
                     case ParseResult.Park:
-                        stillParked++;
+                        needLaterVersion++;
                         break;
-                    case ParseResult.Invalid invalid:
-                        logger.LogError("Dropping parked message {Seq} that cannot be read by any version: {Reason}", message.Seq, invalid.Reason);
-                        done.Add(message.Seq);
+                    case ParseResult.Invalid i:
+                        invalid.Add((message.Seq, i.Reason));
                         break;
                     default:
                         throw new InvalidOperationException("Unknown parse result.");
                 }
             }
 
-            if (understood.Count > 0)
+            // The page is applied and removed in one transaction. A message that a parking limit dropped after the page was read is not applied,
+            // because retention may have deleted the finished state that would have made it harmless. The page is read again without it.
+            if (understood.Count > 0
+                && !await parkedStore.IngestParked([.. understood.Select(x => x.Seq)], [.. understood.Select(x => x.Event)], cancellationToken).ConfigureAwait(false))
             {
-                await store.Ingest([.. understood.Select(x => x.Event)], cancellationToken).ConfigureAwait(false);
-                done.AddRange(understood.Select(x => x.Seq));
-                replayed += understood.Count;
+                continue;
             }
 
-            if (done.Count > 0)
+            replayed += understood.Count;
+            stillParked += needLaterVersion;
+            afterSeq = page[^1].Seq;
+
+            foreach (var (seq, reason) in invalid)
             {
-                await parkedStore.Remove(done, cancellationToken).ConfigureAwait(false);
+                logger.LogError("Dropping parked message {Seq} that cannot be read by any version: {Reason}", seq, reason);
+            }
+
+            if (invalid.Count > 0)
+            {
+                await parkedStore.Remove([.. invalid.Select(x => x.Seq)], cancellationToken).ConfigureAwait(false);
             }
         }
 

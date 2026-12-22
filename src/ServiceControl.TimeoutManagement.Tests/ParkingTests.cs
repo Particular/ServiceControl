@@ -1,7 +1,9 @@
 namespace ServiceControl.TimeoutManagement.Tests;
 
 using System;
+using System.Collections.Generic;
 using System.Text;
+using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
@@ -50,7 +52,7 @@ class ParkingTests
     {
         // A message an earlier ServiceControl parked, which this one understands: the headers say 1.0.
         await store.Park(Parked("t1"), Limits, TestData.Now);
-        var replay = new ParkedMessageReplayService(store, store, store, time, NullLogger<ParkedMessageReplayService>.Instance);
+        var replay = new ParkedMessageReplayService(store, store, time, NullLogger<ParkedMessageReplayService>.Instance);
 
         await replay.StartAsync();
 
@@ -66,7 +68,7 @@ class ParkingTests
     {
         var future = Parked("t1") with { Headers = TestData.Headers(SagaTimeoutsProtocol.WireNames.TimeoutRequested, "saga-timeouts/2.0") };
         await store.Park(future, Limits, TestData.Now);
-        var replay = new ParkedMessageReplayService(store, store, store, time, NullLogger<ParkedMessageReplayService>.Instance);
+        var replay = new ParkedMessageReplayService(store, store, time, NullLogger<ParkedMessageReplayService>.Instance);
 
         await replay.StartAsync();
 
@@ -82,7 +84,7 @@ class ParkingTests
     {
         await store.Park(Parked("t1") with { Body = Encoding.UTF8.GetBytes(TestData.RequestedBody("t1", 2)) }, Limits, TestData.Now);
         await store.Park(Parked("t1"), Limits, TestData.Now);
-        var replay = new ParkedMessageReplayService(store, store, store, time, NullLogger<ParkedMessageReplayService>.Instance);
+        var replay = new ParkedMessageReplayService(store, store, time, NullLogger<ParkedMessageReplayService>.Instance);
 
         await replay.StartAsync();
 
@@ -91,11 +93,49 @@ class ParkingTests
     }
 
     [Test]
+    public async Task Replay_does_not_apply_a_message_that_retention_dropped_after_the_page_was_read()
+    {
+        await store.Park(Parked("t1", received: TestData.Now.AddDays(-31)), Limits, TestData.Now.AddDays(-31));
+        var parkedStore = new DroppingAfterReadStore(store, () => store.RunRetention(PolicyWith(new ParkingLimits(1024 * 1024, TimeSpan.FromDays(30)))));
+        var replay = new ParkedMessageReplayService(parkedStore, store, time, NullLogger<ParkedMessageReplayService>.Instance);
+
+        await replay.Replay(1);
+
+        Assert.Multiple(async () =>
+        {
+            Assert.That(await store.Get("t1", TimeSpan.Zero, TestData.Now), Is.Null);
+            Assert.That((await store.GetSummary()).Count, Is.EqualTo(0));
+        });
+    }
+
+    sealed class DroppingAfterReadStore(InMemoryTimeoutManagementStore inner, Func<Task> afterFirstRead) : IParkedMessageStore
+    {
+        bool read;
+
+        public async Task<IReadOnlyList<ParkedMessage>> Get(long afterSeq, int take, CancellationToken cancellationToken = default)
+        {
+            var page = await inner.Get(afterSeq, take, cancellationToken);
+            if (!read)
+            {
+                read = true;
+                await afterFirstRead();
+            }
+
+            return page;
+        }
+
+        public Task<int> Park(ParkedMessage message, ParkingLimits limits, DateTime nowUtc, CancellationToken cancellationToken = default) => inner.Park(message, limits, nowUtc, cancellationToken);
+        public Task<ParkedSummary> GetSummary(CancellationToken cancellationToken = default) => inner.GetSummary(cancellationToken);
+        public Task Remove(IReadOnlyCollection<long> seqs, CancellationToken cancellationToken = default) => inner.Remove(seqs, cancellationToken);
+        public Task<bool> IngestParked(IReadOnlyCollection<long> seqs, IReadOnlyList<TimeoutEvent> events, CancellationToken cancellationToken = default) => inner.IngestParked(seqs, events, cancellationToken);
+    }
+
+    [Test]
     public async Task Replay_skips_when_another_host_holds_the_lease()
     {
         await store.Park(Parked("t1"), Limits, TestData.Now);
         await store.TryAcquireLease(ParkedMessageReplayService.LeaseName, "other-host", TimeSpan.FromMinutes(5), TestData.Now);
-        var replay = new ParkedMessageReplayService(store, store, store, time, NullLogger<ParkedMessageReplayService>.Instance);
+        var replay = new ParkedMessageReplayService(store, store, time, NullLogger<ParkedMessageReplayService>.Instance);
 
         await replay.StartAsync();
 

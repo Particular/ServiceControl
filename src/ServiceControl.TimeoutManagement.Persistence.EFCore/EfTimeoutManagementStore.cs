@@ -40,11 +40,17 @@ public sealed class EfTimeoutManagementStore(ITimeoutsDbContextFactory contextFa
             return new IngestResult(0, 0, 0, 0);
         }
 
+        return (await IngestWithRetry(events, null, cancellationToken).ConfigureAwait(false))!;
+    }
+
+    // Null means that a parked message of the claim is gone and nothing was applied.
+    async Task<IngestResult?> IngestWithRetry(IReadOnlyList<TimeoutEvent> events, IReadOnlyCollection<long>? parkedClaim, CancellationToken cancellationToken)
+    {
         for (var attempt = 1; ; attempt++)
         {
             try
             {
-                return await IngestOnce(events, cancellationToken).ConfigureAwait(false);
+                return await IngestOnce(events, parkedClaim, cancellationToken).ConfigureAwait(false);
             }
             // Two writers that insert the same new timeout, or the same tombstone, collide on the key. Neither may lose its batch, and the
             // second attempt finds the row and updates it. A deadlock victim is retried for the same reason.
@@ -56,7 +62,7 @@ public sealed class EfTimeoutManagementStore(ITimeoutsDbContextFactory contextFa
         }
     }
 
-    async Task<IngestResult> IngestOnce(IReadOnlyList<TimeoutEvent> events, CancellationToken cancellationToken)
+    async Task<IngestResult?> IngestOnce(IReadOnlyList<TimeoutEvent> events, IReadOnlyCollection<long>? parkedClaim, CancellationToken cancellationToken)
     {
         await using var db = contextFactory.Create();
         var connection = db.Database.GetDbConnection();
@@ -65,10 +71,23 @@ public sealed class EfTimeoutManagementStore(ITimeoutsDbContextFactory contextFa
 
         var strategy = db.Database.CreateExecutionStrategy();
 
-        return await strategy.ExecuteAsync(async token =>
+        return await strategy.ExecuteAsync<IngestResult?>(async token =>
         {
             await using var transaction = await db.Database.BeginTransactionAsync(token).ConfigureAwait(false);
             var dbTransaction = transaction.GetDbTransaction();
+
+            // Deleting the parked rows first takes their row locks, so retention cannot drop a message between this claim and the commit,
+            // and a row that retention already dropped is not claimed.
+            if (parkedClaim is not null)
+            {
+                var seqs = parkedClaim.ToList();
+                var claimed = await db.Parked.Where(p => seqs.Contains(p.Seq)).ExecuteDeleteAsync(token).ConfigureAwait(false);
+
+                if (claimed != seqs.Count)
+                {
+                    return null;
+                }
+            }
 
             await dialect.Stage(connection, dbTransaction, events, token).ConfigureAwait(false);
 
@@ -467,6 +486,16 @@ public sealed class EfTimeoutManagementStore(ITimeoutsDbContextFactory contextFa
         await Ingest(batch, cancellationToken).ConfigureAwait(false);
     }
 
+    public async Task<bool> IngestParked(IReadOnlyCollection<long> seqs, IReadOnlyList<TimeoutEvent> events, CancellationToken cancellationToken = default)
+    {
+        if (seqs.Count == 0)
+        {
+            return true;
+        }
+
+        return await IngestWithRetry(events, seqs, cancellationToken).ConfigureAwait(false) is not null;
+    }
+
     async Task<int> DropParkedOverAge(TimeoutsDbContext db, ParkingLimits limits, DateTime nowUtc, CancellationToken cancellationToken)
     {
         var ageCutoff = nowUtc - limits.MaxAge;
@@ -633,16 +662,33 @@ public sealed class EfTimeoutManagementStore(ITimeoutsDbContextFactory contextFa
 
         var history = await dialect.DeleteExpiredHistory(db, policy.NowUtc - policy.HistoryRetention, batch, cancellationToken).ConfigureAwait(false);
 
-        var terminal = await Delete(db, "$Timeouts", "\"State\" <> 0 AND \"TerminalUtc\" < {0}", policy.NowUtc - policy.TerminalRetention, batch, cancellationToken).ConfigureAwait(false);
-        var tombstones = await Delete(db, "$Tombstones", "\"CreatedUtc\" < {0}", policy.NowUtc - policy.TombstoneRetention, batch, cancellationToken).ConfigureAwait(false);
-        var operations = await Delete(db, "$Operations", "\"CreatedUtc\" < {0}", policy.NowUtc - policy.OperationRetention, batch, cancellationToken).ConfigureAwait(false);
-        var instances = await Delete(db, "$Instances", "\"LastReceivedUtc\" < {0}", policy.NowUtc - policy.InstanceRetention, batch, cancellationToken).ConfigureAwait(false);
         var parked = await DropParkedOverAge(db, policy.Parking, policy.NowUtc, cancellationToken).ConfigureAwait(false);
         parked += await DropParkedOverBudget(db, policy.Parking, cancellationToken).ConfigureAwait(false);
         await AddDropped(db, parked, cancellationToken).ConfigureAwait(false);
 
+        // After the drops, so a message that a limit dropped no longer holds anything back. A parked message that arrives after this read
+        // is no different from one that arrives after the delete.
+        var oldestParked = await OldestParkedUtc(db, cancellationToken).ConfigureAwait(false);
+
+        var terminal = await Delete(db, "$Timeouts", "\"State\" <> 0 AND \"TerminalUtc\" < {0}", policy.CutoffWithParkedHold(policy.TerminalRetention, oldestParked), batch, cancellationToken).ConfigureAwait(false);
+        var tombstones = await Delete(db, "$Tombstones", "\"CreatedUtc\" < {0}", policy.CutoffWithParkedHold(policy.TombstoneRetention, oldestParked), batch, cancellationToken).ConfigureAwait(false);
+        var operations = await Delete(db, "$Operations", "\"CreatedUtc\" < {0}", policy.NowUtc - policy.OperationRetention, batch, cancellationToken).ConfigureAwait(false);
+        var instances = await Delete(db, "$Instances", "\"LastReceivedUtc\" < {0}", policy.NowUtc - policy.InstanceRetention, batch, cancellationToken).ConfigureAwait(false);
+
         var more = history >= batch || terminal >= batch || tombstones >= batch || operations >= batch || instances >= batch;
         return new RetentionResult(history, terminal, tombstones, operations, instances, parked, more);
+    }
+
+    // The earlier of the receive time and the send time of the parked message that is oldest by that measure. The send time is the sender's clock,
+    // which is why the policy bounds the result.
+    static async Task<DateTime?> OldestParkedUtc(TimeoutsDbContext db, CancellationToken cancellationToken)
+    {
+        var oldest = await db.Parked.AsNoTracking()
+            .Select(p => p.SentUtc < p.ReceivedUtc ? p.SentUtc : p.ReceivedUtc)
+            .MinAsync(cancellationToken)
+            .ConfigureAwait(false);
+
+        return oldest is { } value ? DateTime.SpecifyKind(value, DateTimeKind.Utc) : null;
     }
 
     async Task<int> Delete(TimeoutsDbContext db, string tableToken, string where, DateTime cutoff, int batch, CancellationToken cancellationToken) =>
