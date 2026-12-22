@@ -41,6 +41,7 @@ class TimeoutManagementAvailabilityTests
             Assert.That(lifetime.StopRequested, Is.False, "the component is optional in the primary");
             Assert.That(result.HasFailed, Is.True);
             Assert.That(result.FailureReason, Does.Contain("primary.timeouts").And.Contain("The queue is missing"));
+            Assert.That(result.FailureReason, Does.Contain("The receiver is not retried").And.Not.Contain("retry automatically"), "a first start that fails is not retried");
         }
     }
 

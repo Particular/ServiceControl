@@ -54,7 +54,7 @@ class TimeoutIngestion : BackgroundService
             "timeout event ingestion",
             EnsureStarted,
             EnsureStopped,
-            state.ReportError,
+            ReportFailure,
             state.Clear,
             settings.TimeToRestartIngestionAfterFailure,
             logger);
@@ -80,6 +80,12 @@ class TimeoutIngestion : BackgroundService
         state.ReportError($"{state.LastFailure?.TrimEnd('.', ' ')}. The receiver is not retried. Check that the queue exists and that the transport is reachable, then restart ServiceControl");
     }
 
+    // A failure after the receiver has run is retried by the watchdog, so its advice differs from the advice for a first start that is not retried.
+    void ReportFailure(string failure) =>
+        state.ReportError(hasStarted
+            ? $"{failure.TrimEnd('.', ' ')}. ServiceControl will retry automatically. If retries keep failing, check the ServiceControl logs and verify that the queue exists and the transport is reachable."
+            : failure);
+
     protected override Task ExecuteAsync(CancellationToken cancellationToken = default) => pipeline.Run(cancellationToken);
 
     async Task IngestBatch(List<MessageContext> contexts, CancellationToken cancellationToken)
@@ -103,7 +109,7 @@ class TimeoutIngestion : BackgroundService
         }
     }
 
-    async Task EnsureStarted(CancellationToken cancellationToken)
+    internal async Task EnsureStarted(CancellationToken cancellationToken = default)
     {
         await startStopSemaphore.WaitAsync(cancellationToken);
 
@@ -134,14 +140,27 @@ class TimeoutIngestion : BackgroundService
 
                 messageReceiver = transportInfrastructure.Receivers[settings.Queue];
                 messageDispatcher = transportInfrastructure.Dispatcher;
-                state.Dispatcher = messageDispatcher;
 
                 await messageReceiver.StartReceive(cancellationToken);
+
+                // Commands are accepted only once the receiver runs. The batch processor needs the dispatcher as soon as messages arrive.
+                state.Dispatcher = messageDispatcher;
+                hasStarted = true;
 
                 logger.LogInformation("Started timeout event ingestion");
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
+                try
+                {
+                    // Cleanup must run even though the start token has expired.
+                    await TearDown(CancellationToken.None);
+                }
+                catch (Exception tearDownException)
+                {
+                    logger.LogWarning(tearDownException, "Tearing down the timeout event ingestion after a cancelled start failed");
+                }
+
                 throw;
             }
             catch (Exception e)
@@ -273,4 +292,5 @@ class TimeoutIngestion : BackgroundService
     IMessageDispatcher? messageDispatcher;
     string errorQueueAddress = string.Empty;
     bool receiveStopped;
+    volatile bool hasStarted;
 }
