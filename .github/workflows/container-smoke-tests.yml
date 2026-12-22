@@ -223,7 +223,7 @@ jobs:
       # Each cloud resource below is created after the login that its teardown needs, and the
       # teardown of every post step runs in reverse order.
       - name: Azure login
-        uses: azure/login@v3.1.0
+        uses: azure/login@v3.1.1
         if: matrix.AzureLogin
         with:
           creds: ${{ secrets.AZURE_ACI_CREDENTIALS }}
