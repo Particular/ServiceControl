@@ -30,6 +30,10 @@ A host that starts activates the component only when that record exists. Otherwi
 
 The `timeout-ingestion` health check reports the receiver and the parked messages. It takes part in `/health/ready` on a `--timeout-management-only` host only, because ingesting is the work of that host. In the primary the component is optional, so a failing receiver does not make the primary unready. The check is still registered there, without the `ready` tag.
 
+A primary that has the component enabled on supported storage, but cannot activate it because the record is missing or the schema cannot be read, also fails the custom check `TimeoutManagement.Availability`, which ServicePulse shows as an internal check of the category "Timeout management". The text names the reason and says a restart is needed after the cause is resolved. Switching the component off clears the failure after restart; unsupported storage does not report a failure.
+
+The receiver is optional in the primary and required in the dedicated host. If the receiver cannot start, for example because the timeout queue does not exist after `--setup --skip-queue-creation`, `--timeout-management-only` stops. The primary keeps running, does not retry the receiver until the next start, and fails `TimeoutManagement.Availability` with the transport's message. A receiver that fails after it started is restarted by the watchdog in both hosts. The check then names the failure, says the attempts continue, and tells the operator to check the queue, the transport and the ServiceControl logs. It passes again once the receiver runs. Commands to endpoints answer `NotAvailable` until the receiver has started, and again after it stopped or a start was cancelled.
+
 The ingestion receiver is raw transport infrastructure, as the error ingestion receiver is, and not an NServiceBus endpoint with handlers. A handler pipeline takes one message at a time, and ingestion writes batches. Command dispatch uses the dispatcher of the same infrastructure.
 
 ## Settings
@@ -183,7 +187,7 @@ The component is on by default, so `--setup` of an existing instance on SQL Serv
 
 The login of the setup needs these rights beyond the ones the instance already needs: create a schema in the database (`CREATE SCHEMA` on SQL Server, `CREATE` on the database on PostgreSQL) and create tables in it, and create queues on the transport. A login without them does not fail the setup. Setup logs a warning that names the schema or the queue, and the component stays inactive. Grant the right, or create the schema and the queue yourself and grant the login rights to create tables in the schema, and run `--setup` again. Running the setup with another login for this one step works as well.
 
-Without a successful setup the instance starts as before. The log says that timeout management is inactive and why, and no timeout queue appears in the connection details. Endpoints that report timeouts to this instance start sending after the next restart that finds the finished setup.
+Without a successful setup the instance starts as before. The log says that timeout management is inactive and why, the custom check `TimeoutManagement.Availability` fails with the same reason, and no timeout queue appears in the connection details. Endpoints that report timeouts to this instance start sending after the next restart that finds the finished setup.
 
 To keep the component off, set `TimeoutManagement/Enabled` to `false`. Setup then creates neither the schema nor the queue. Setting it back to `true` and running `--setup` turns the component on.
 

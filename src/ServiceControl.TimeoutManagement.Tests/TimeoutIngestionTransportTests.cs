@@ -28,7 +28,7 @@ class TimeoutIngestionTransportTests
         var store = new InMemoryTimeoutManagementStore();
         var processor = new TimeoutBatchProcessor(store, store, settings, new FakeTimeProvider(TestData.Now), NullLogger<TimeoutBatchProcessor>.Instance);
 
-        using var ingestion = new TimeoutIngestion(settings, transport, primarySettings, processor, new TimeoutIngestionState(), new StubLifetime(), NullLogger<TimeoutIngestion>.Instance);
+        using var ingestion = new TimeoutIngestion(settings, transport, primarySettings, processor, new TimeoutIngestionState(), new TimeoutIngestionHost(IsDedicated: true), new StubLifetime(), NullLogger<TimeoutIngestion>.Instance);
         await ingestion.StartAsync(CancellationToken.None);
         var call = await transport.Created.Task.WaitAsync(TimeSpan.FromSeconds(30));
         await ingestion.StopAsync(CancellationToken.None);

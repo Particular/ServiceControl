@@ -44,6 +44,7 @@ namespace ServiceControl.Contracts.CustomChecks
                 "ServiceControl body storage",   // EF Core persisters
                 "Dead Letter Queue",             // ASBS / IBMMQ / MSMQ
                 "ServiceControl Retention",      // EF Core persisters
+                "TimeoutManagement.Availability", // timeout management component
 
                 // ----- Audit instance (forwarded to the primary via ReportCustomCheckResult) -----
                 "Audit Message Ingestion",

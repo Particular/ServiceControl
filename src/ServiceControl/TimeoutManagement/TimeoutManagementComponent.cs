@@ -36,6 +36,13 @@ class TimeoutManagementComponent : ServiceControlComponent
         {
             // The routes are removed too, so an inactive component answers 404 on /api/timeouts/protocol and is not offered in /api/my/routes.
             hostBuilder.Services.Configure<MvcOptions>(options => options.Conventions.Add(new RemoveTimeoutManagementRoutesConvention()));
+
+            if (runtime.IsActive || !runtime.TimeoutSettings.Enabled)
+            {
+                // Report a pass when disabled to clear any previously persisted failure.
+                hostBuilder.Services.AddInactiveTimeoutManagementCheck(runtime.NotReadyReason);
+            }
+
             return;
         }
 
