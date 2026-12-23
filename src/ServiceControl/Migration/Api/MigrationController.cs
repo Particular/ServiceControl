@@ -83,20 +83,11 @@ public class MigrationController(IMigrationApi migrationApi, OpenIdConnectSettin
     [HttpPut]
     public async Task<IActionResult> ChangeCopiesFrom(string categoryId, [FromBody] MigrationCopiesFromRequest request, CancellationToken cancellationToken = default)
     {
-        var user = userAccessor.Resolve(User);
-        var operationId = this.AuditOperationId();
-        var success = false;
-
-        try
-        {
-            var response = await migrationApi.ChangeCopiesFrom(categoryId, request.CopiesFrom, cancellationToken);
-            success = response.Outcome is MigrationCopiesFromOutcome.Changed or MigrationCopiesFromOutcome.Unchanged;
-            return ToActionResult(response);
-        }
-        finally
-        {
-            auditLog.Operation(user, MessageActionKind.Edit, Permissions.ErrorMigrationManage, MessageActionScope.Single, DateResource("copies-from", categoryId, request.CopiesFrom, "none"), null, operationId, success);
-        }
+        var response = await auditLog.AuditedOperation(userAccessor.Resolve(User), MessageActionKind.Edit, Permissions.ErrorMigrationManage, MessageActionScope.Single,
+            DateResource("copies-from", categoryId, request.CopiesFrom, "none"), null, this.AuditOperationId(),
+            token => migrationApi.ChangeCopiesFrom(categoryId, request.CopiesFrom, token),
+            r => r.Outcome is MigrationCopiesFromOutcome.Changed or MigrationCopiesFromOutcome.Unchanged, cancellationToken);
+        return ToActionResult(response);
     }
 
     // The value the API validated and stored, not the bound value: an offset binds as local time and would print the server's zone and fractional seconds.
@@ -112,23 +103,11 @@ public class MigrationController(IMigrationApi migrationApi, OpenIdConnectSettin
         return $"migration:{action}:{categoryId}={value}";
     }
 
-    // Logged directly rather than through AuditedOperation, which records every result that does not throw as a success, so a 409 would read as one.
     async Task<IActionResult> Audited(string resource, MessageActionScope scope, Func<CancellationToken, Task<MigrationActionResponse>> action, CancellationToken cancellationToken)
     {
-        var user = userAccessor.Resolve(User);
-        var operationId = this.AuditOperationId();
-        var success = false;
-
-        try
-        {
-            var response = await action(cancellationToken);
-            success = response.Outcome == MigrationActionOutcome.Accepted;
-            return ToActionResult(response);
-        }
-        finally
-        {
-            auditLog.Operation(user, MessageActionKind.Edit, Permissions.ErrorMigrationManage, scope, resource, null, operationId, success);
-        }
+        var response = await auditLog.AuditedOperation(userAccessor.Resolve(User), MessageActionKind.Edit, Permissions.ErrorMigrationManage, scope, resource, null, this.AuditOperationId(),
+            action, r => r.Outcome == MigrationActionOutcome.Accepted, cancellationToken);
+        return ToActionResult(response);
     }
 
     IActionResult ToActionResult(MigrationActionResponse response) => response.Outcome switch
