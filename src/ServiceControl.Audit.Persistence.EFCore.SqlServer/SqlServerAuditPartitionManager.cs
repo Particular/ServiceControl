@@ -40,6 +40,14 @@ class SqlServerAuditPartitionManager : IAuditPartitionManager
         }
     }
 
+    public Task<DateTime?> OldestExpired(AuditDbContext dbContext, AuditRetentionEntity entity, DateTime keepFrom, CancellationToken cancellationToken = default) =>
+        entity switch
+        {
+            AuditRetentionEntity.AuditMessages => dbContext.AuditMessages.Where(message => message.CreatedOn < keepFrom).OrderBy(message => message.CreatedOn).Select(message => (DateTime?)message.CreatedOn).FirstOrDefaultAsync(cancellationToken),
+            AuditRetentionEntity.SagaSnapshots => dbContext.SagaSnapshots.Where(snapshot => snapshot.CreatedOn < keepFrom).OrderBy(snapshot => snapshot.CreatedOn).Select(snapshot => (DateTime?)snapshot.CreatedOn).FirstOrDefaultAsync(cancellationToken),
+            _ => throw new ArgumentOutOfRangeException(nameof(entity))
+        };
+
     public Task DeleteBodies(IAuditBodyStoragePersistence bodyStorage, DateTime hour, CancellationToken cancellationToken = default) =>
         bodyStorage.DeleteBodiesForHour(hour, cancellationToken);
 
